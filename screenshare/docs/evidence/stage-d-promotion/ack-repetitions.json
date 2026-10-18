@@ -1,0 +1,20 @@
+[
+  {
+    "case": "stage_b_snapshot_ack_waits_for_newer_dirty_unread",
+    "runs": 100,
+    "passed": 100,
+    "failed": []
+  },
+  {
+    "case": "stage_b_snapshot_ack_with_runtime_load",
+    "runs": 100,
+    "passed": 100,
+    "failed": []
+  },
+  {
+    "case": "stage_b_snapshot_ack_with_overlapping_refresh",
+    "runs": 100,
+    "passed": 100,
+    "failed": []
+  }
+]

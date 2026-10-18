@@ -269,6 +269,19 @@ fn demo_call_snapshot(contact: &str, elapsed: std::time::Duration) -> CallSnapsh
         },
     }
 }
+fn capture_pending_or_active(phase: &str) -> bool {
+    matches!(phase, "requested" | "starting" | "active")
+}
+fn capture_phase_label(phase: &str) -> &str {
+    match phase {
+        "requested" => "permission/request pending",
+        "starting" => "starting",
+        "active" => "active",
+        "stopping" => "stopping",
+        "failed" => "failed — retry after checking permissions",
+        _ => "off",
+    }
+}
 fn call_duration(seconds: u64) -> String {
     if seconds >= 3600 {
         format!(
@@ -386,6 +399,13 @@ pub trait ChatBackend {
     /// Queue a call for this stable contact ID; return immediately.
     fn start_call(&mut self, _contact: &str) -> Result<(), String> {
         Err("Calling is not connected yet. A call service is needed to start this call.".into())
+    }
+    /// Native capture state, confirmed by the owning media SDK. Desktop keeps its existing path.
+    fn local_capture_phases(&self) -> Option<(String, String)> {
+        None
+    }
+    fn local_screen_audio_active(&self) -> bool {
+        false
     }
     /// Return cached call state without blocking the UI.
     fn call_snapshot(&self, _contact: &str) -> Option<CallSnapshot> {
@@ -1644,6 +1664,7 @@ fn clear_call(app: &AppWindow) {
     app.set_call_muted(false);
     app.set_call_camera(false);
     app.set_call_sharing(false);
+    app.set_call_capture_status("".into());
     app.set_call_local_preview(slint::Image::default());
     app.set_call_local_preview_status("".into());
     app.set_call_stream_diagnostics("".into());
@@ -1810,7 +1831,11 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
         if !app.get_call_active() {
             return;
         }
-        let stopping = app.get_call_sharing();
+        let native = sharing_state.borrow().backend.local_capture_phases();
+        let stopping = native
+            .as_ref()
+            .map(|(_, phase)| capture_pending_or_active(phase))
+            .unwrap_or(app.get_call_sharing());
         let settings = CaptureSettings::from_app(&app);
         let result = if stopping {
             sharing_state
@@ -1825,7 +1850,9 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
         };
         match result {
             Ok(()) => {
-                app.set_call_sharing(!stopping);
+                if native.is_none() {
+                    app.set_call_sharing(!stopping);
+                }
                 app.set_call_stream_diagnostics(if stopping {
                     "".into()
                 } else {
@@ -1913,7 +1940,11 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
         if !app.get_call_active() {
             return;
         }
-        let enabled = !app.get_call_camera();
+        let native = camera_state.borrow().backend.local_capture_phases();
+        let enabled = !native
+            .as_ref()
+            .map(|(phase, _)| capture_pending_or_active(phase))
+            .unwrap_or(app.get_call_camera());
         let settings = enabled.then(|| CameraSettings::from_app(&app));
         match camera_state
             .borrow_mut()
@@ -1921,7 +1952,9 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
             .set_camera(&app.get_call_peer().id, settings)
         {
             Ok(()) => {
-                app.set_call_camera(enabled);
+                if native.is_none() {
+                    app.set_call_camera(enabled);
+                }
                 app.set_calling_feedback("".into());
             }
             Err(error) => app.set_calling_feedback(error.into()),
@@ -2646,6 +2679,26 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                         );
                     }
                     app.set_call_stream_diagnostics(diagnostics.label().into());
+                }
+                if let Some((camera, screen)) = state.backend.local_capture_phases() {
+                    app.set_call_camera(camera == "active");
+                    app.set_call_sharing(screen == "active");
+                    app.set_call_capture_status(
+                        format!(
+                            "Camera: {} · Screen: {} · App sound: {}",
+                            capture_phase_label(&camera),
+                            capture_phase_label(&screen),
+                            if state.backend.local_screen_audio_active() {
+                                "active"
+                            } else {
+                                "off"
+                            }
+                        )
+                        .into(),
+                    );
+                    if screen != "active" {
+                        app.set_call_local_preview(slint::Image::default());
+                    }
                 }
                 if let Some(snapshot) = state.backend.call_snapshot(&app.get_call_peer().id) {
                     if snapshot.accepted && state.ringing_started.is_some() {

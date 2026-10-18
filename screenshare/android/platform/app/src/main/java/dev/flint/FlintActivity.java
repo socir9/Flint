@@ -44,8 +44,12 @@ public class FlintActivity extends NativeActivity {
     public boolean isRtcPreviewVisible() { return rtcPreviewVisible; }
     private SessionStore sessions;
     private AndroidUpdater updater;
-    private String rtcShareId;
-    private long rtcShareGeneration;
+    private static final class RtcShareRequest {
+        final String id; final long generation;
+        RtcShareRequest(String id,long generation){this.id=id;this.generation=generation;}
+    }
+    private final Map<Integer,RtcShareRequest> rtcShares = new HashMap<>();
+    private int nextRtcShareCode = 1000;
     private final AtomicInteger micGeneration = new AtomicInteger();
 
     @Override public void onCreate(Bundle state) {
@@ -69,6 +73,8 @@ public class FlintActivity extends NativeActivity {
         if(notificationSound!=null) { notificationSound.release(); notificationSound=null; }
         if(pendingTicket!=null) results.put(pendingTicket,"ERROR:File selection cancelled because the activity closed.");
         synchronized(decoders) { for(MediaMetadataRetriever decoder:decoders.values()) { try { decoder.release(); } catch(Exception ignored){} } decoders.clear(); }
+        rtcShares.clear();
+        stopService(new Intent(this,CaptureService.class));
         rtc.destroy();
         nativeClearActivity(this);
         super.onDestroy();
@@ -154,15 +160,18 @@ public class FlintActivity extends NativeActivity {
         micError="Microphone test stopped for the call.";
     }
 
-    public void requestRtcShare(String id,long generation){
-        rtcShareId=id;rtcShareGeneration=generation;
-        MediaProjectionManager manager=(MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE);
-        // This control shares the entire phone, including audio from the next app.
-        // Keep the OS consent dialog; avoid accidentally selecting Flint alone.
-        Intent consent = Build.VERSION.SDK_INT>=34
-            ? manager.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay())
-            : manager.createScreenCaptureIntent();
-        startActivityForResult(consent,73);
+    public boolean requestRtcShare(String id,long generation){
+        // Each OS result retains its original owner. Never overwrite one shared ticket.
+        if(rtcShares.size()>=8)return false;
+        int code=nextRtcShareCode++;
+        if(nextRtcShareCode>=65535)nextRtcShareCode=1000;
+        while(rtcShares.containsKey(code)){code=nextRtcShareCode++;if(nextRtcShareCode>=65535)nextRtcShareCode=1000;}
+        rtcShares.put(code,new RtcShareRequest(id,generation));
+        try {
+            MediaProjectionManager manager=(MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE);
+            startActivityForResult(manager.createScreenCaptureIntent(),code);
+            return true;
+        } catch(Exception failure){rtcShares.remove(code);return false;}
     }
     private synchronized String picker(String mime,String source,String name) {
         if(pendingTicket!=null)return "ERROR:A file picker is already open.";
@@ -181,7 +190,8 @@ public class FlintActivity extends NativeActivity {
     private synchronized void finishPicker(String ticket,String result){results.put(ticket,result);if(ticket.equals(pendingTicket)){pendingTicket=null;pendingSavePath=null;}}
     @Override protected void onActivityResult(int code,int result,Intent data) {
         super.onActivityResult(code,result,data);
-        if(code==73){rtc.screenResult(rtcShareId,rtcShareGeneration,result,data);return;}
+        RtcShareRequest share=rtcShares.remove(code);
+        if(share!=null){rtc.screenResult(share.id,share.generation,result,data);return;}
         if(code==72){
             if(!CaptureService.state.equals("pending"))return;
             if(result!=RESULT_OK||data==null){CaptureService.state="denied";return;}

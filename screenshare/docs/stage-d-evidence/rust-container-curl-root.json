@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"docker\", \"exec\", \"--user\", \"0\", \"orbitchat-stage-d-rust\", \"sh\", \"-c\", \"apt-get -o APT::Sandbox::User=root -o Acquire::https::CaInfo=/run/proxy-ca.crt update && apt-get -o APT::Sandbox::User=root -o Acquire::https::CaInfo=/run/proxy-ca.crt install -y --no-install-recommends curl\"]",
+  "started": "2026-10-17T10:41:53.473444+00:00",
+  "finished": "2026-10-17T10:41:58.493567+00:00",
+  "duration_seconds": 5.019566,
+  "exitCode": 100,
+  "result": "FAIL",
+  "container_cpu": {
+    "limit": "400000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 3321608,
+    "nr_periods_delta": 50,
+    "nr_throttled_delta": 0,
+    "throttled_usec_delta": 0
+  }
+}

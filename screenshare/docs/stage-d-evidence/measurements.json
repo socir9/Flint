@@ -1,0 +1,46 @@
+{
+  "scope": "synthetic JVM SDK mocks and PCM callback; no device/encoder/RTP measurement",
+  "before": {
+    "unexpected_screen_disable_on_camera_stop": 1,
+    "late_stop_forwarded_after_new_generation": 1,
+    "native_gain_25_reported_percent": 100,
+    "device_camera_screen_permission_gain_latency_ms": null
+  },
+  "after": {
+    "unexpected_screen_disable_on_camera_stop": 0,
+    "late_stop_forwarded_after_new_generation": 0,
+    "camera_cycles": 100,
+    "screen_cycles": 100,
+    "stale_stops_rejected_in_camera_stress": 99,
+    "active_simulated_capture_publications_after_stop": 0,
+    "device_camera_screen_permission_gain_latency_ms": null
+  },
+  "pcm": [
+    {
+      "gain_percent": 0,
+      "peak_s16": 0,
+      "rms": 0.0
+    },
+    {
+      "gain_percent": 25,
+      "peak_s16": 3000,
+      "rms": 1814.6567168475694
+    },
+    {
+      "gain_percent": 50,
+      "peak_s16": 6000,
+      "rms": 3629.326271844404
+    },
+    {
+      "gain_percent": 100,
+      "peak_s16": 12000,
+      "rms": 7258.6499691747085
+    }
+  ],
+  "notes": [
+    "Before counts come from witnessed RED assertions, not a physical benchmark.",
+    "After stress durations and outputs are preserved in kotlin-results.json; mock/JIT timings are not meaningful hardware latency.",
+    "Gain change is observed in the first subsequent synthetic SDK callback; physical scheduling latency is not measured.",
+    "No claimed native zero-resource count."
+  ]
+}

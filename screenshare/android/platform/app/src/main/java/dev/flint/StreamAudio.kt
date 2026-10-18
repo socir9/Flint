@@ -12,7 +12,7 @@ import io.livekit.android.room.track.Track
 import livekit.org.webrtc.audio.JavaAudioDeviceModule
 
 /** Android's ADM supplies one input mix. Keep its microphone gate independent of screen audio. */
-internal class StreamAudio(private val activity: FlintActivity, private val room: Room) {
+internal class StreamAudio(private val activity: FlintActivity, private val room: Room, private val microphoneGain: MicrophoneGain) {
     private var capturer: ScreenAudioCapturer? = null
     @Volatile private var track: LocalAudioTrack? = null
     private val captured = java.util.concurrent.atomic.AtomicLong(0)
@@ -38,7 +38,7 @@ internal class StreamAudio(private val activity: FlintActivity, private val room
             val output = room.localParticipant.createAudioTrack("screen-playback",
                 LocalAudioTrackOptions(noiseSuppression=false,echoCancellation=false,autoGainControl=false,highPassFilter=false,typingNoiseDetection=false))
             track = output
-            output.setAudioBufferCallback(object : io.livekit.android.audio.MixerAudioBufferCallback() {
+            output.setAudioBufferCallback(MicrophoneMixer(microphoneGain, object : io.livekit.android.audio.MixerAudioBufferCallback() {
                 override fun onBufferRequest(originalBuffer: java.nio.ByteBuffer, audioFormat: Int, channelCount: Int, sampleRate: Int, bytesRead: Int, captureTimeNs: Long): BufferResponse? {
                     val response = try { input.onBufferRequest(originalBuffer,audioFormat,channelCount,sampleRate,bytesRead,captureTimeNs) }
                         catch (_: Exception) { captureState="unavailable"; null }
@@ -57,7 +57,7 @@ internal class StreamAudio(private val activity: FlintActivity, private val room
                     if(now-lastLog>5000) {lastLog=now;android.util.Log.i("FlintAudio","screen_capture frames=${captured.get()} nonzero=${nonzero.get()} peak=$peak state=$captureState")}
                     return response
                 }
-            })
+            }))
             check(room.localParticipant.publishAudioTrack(output, AudioTrackPublishOptions(
                 source=Track.Source.SCREEN_SHARE_AUDIO, audioBitrate=bitrate.coerceIn(64000,320000), dtx=false, red=true)))
             android.util.Log.i("FlintAudio", "screen_audio_started microphone=$microphone")
@@ -65,10 +65,10 @@ internal class StreamAudio(private val activity: FlintActivity, private val room
     }
     fun microphone(enabled: Boolean) { module.setAudioRecordEnabled(enabled) }
     fun close() {
-        track?.setAudioBufferCallback(null)
+        track?.setAudioBufferCallback(microphoneGain)
         track?.let { room.localParticipant.unpublishTrack(it, true) }; track = null
         capturer?.releaseAudioResources(); capturer = null
-        module.setAudioRecordEnabled(true)
+        module.setAudioRecordEnabled(false)
         activity.stopService(Intent(activity, ScreenAudioService::class.java))
     }
 }

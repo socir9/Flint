@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-17T10:32:42.762053+00:00",
+  "finished": "2026-10-17T10:33:11.361947+00:00",
+  "child_wall_seconds": 28.598384,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "kotlin-isolation-green.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

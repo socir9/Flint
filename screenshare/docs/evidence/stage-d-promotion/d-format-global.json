@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"cargo\", \"fmt\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--all\", \"--\", \"--check\"]",
+  "started": "2026-10-17T16:36:24.425582+00:00",
+  "finished": "2026-10-17T16:36:27.052473+00:00",
+  "duration_seconds": 2.626405,
+  "exitCode": 1,
+  "result": "FAIL",
+  "container_cpu": {
+    "limit": "200000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 2601966,
+    "nr_periods_delta": 26,
+    "nr_throttled_delta": 0,
+    "throttled_usec_delta": 0
+  }
+}

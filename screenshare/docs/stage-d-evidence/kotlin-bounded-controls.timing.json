@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-17T10:44:37.713878+00:00",
+  "finished": "2026-10-17T10:45:14.100665+00:00",
+  "child_wall_seconds": 36.385314,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "kotlin-bounded-controls.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

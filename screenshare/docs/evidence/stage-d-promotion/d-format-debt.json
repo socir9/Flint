@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"python3\", \"/workspace/OrbitChat/work/promote-d/format-debt.py\"]",
+  "started": "2026-10-17T16:36:27.116026+00:00",
+  "finished": "2026-10-17T16:36:28.089917+00:00",
+  "duration_seconds": 0.973389,
+  "exitCode": 1,
+  "result": "FAIL",
+  "container_cpu": {
+    "limit": "200000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 966238,
+    "nr_periods_delta": 10,
+    "nr_throttled_delta": 0,
+    "throttled_usec_delta": 0
+  }
+}

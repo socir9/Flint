@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-17T10:48:48.863289+00:00",
+  "finished": "2026-10-17T10:49:22.575010+00:00",
+  "child_wall_seconds": 33.710017,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "kotlin-complete.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}
