@@ -157,16 +157,14 @@ class CallSession private constructor(override val applicationContext: Context) 
             if (owner?.id != id) return
             detachOwnerLocked()
         }
-        cleanup(old, SecurityException("Microphone service unavailable"))
-        bridge.closeIfOwned(id)
+        cleanup(old, SecurityException("Microphone service unavailable"), closeMedia = true)
     }
     fun serviceDestroyed(id: String, value: CallForegroundService) {
         val old = synchronized(ownership) {
             if (owner?.id != id || owner?.service !== value) return
             detachOwnerLocked()
         }
-        cleanup(old)
-        bridge.closeIfOwned(id)
+        cleanup(old, closeMedia = true)
     }
     fun canStartService(id: String): Boolean {
         val permission = checkSelfPermission(Manifest.permission.RECORD_AUDIO)
@@ -202,12 +200,17 @@ class CallSession private constructor(override val applicationContext: Context) 
         owner = null
         return Cleanup(old, old.pending, old.service).also { old.pending = null; old.service = null }
     }
-    private fun cleanup(old: Cleanup?, failure: Exception? = null) {
+    private fun cleanup(old: Cleanup?, failure: Exception? = null, closeMedia: Boolean = false) {
         if (old == null) return
         if (failure == null) old.pending?.ready?.cancel() else old.pending?.ready?.completeExceptionally(failure)
-        old.service?.finish(old.owner.id)
-        // Never reenter Rust while a native rtc.cancel/session mutex is held.
-        main.post { nativeEndCall(old.owner.id) }
+        try {
+            // Preserve End's media-before-FGS ordering without holding ownership.
+            if (closeMedia) bridge.closeIfOwned(old.owner.id)
+        } finally {
+            try { old.service?.finish(old.owner.id) }
+            // Never reenter Rust while a native rtc.cancel/session mutex is held.
+            finally { main.post { nativeEndCall(old.owner.id) } }
+        }
     }
     override fun callClosed(id: String) {
         val old = synchronized(ownership) {
@@ -222,8 +225,7 @@ class CallSession private constructor(override val applicationContext: Context) 
             if (owner !== current) return
             detachOwnerLocked()
         }
-        cleanup(old)
-        bridge.closeIfOwned(current.id)
+        cleanup(old, closeMedia = true)
     }
     fun end(id: String) {
         val current = synchronized(ownership) { owner?.takeIf { it.id == id } }

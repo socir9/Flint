@@ -146,13 +146,22 @@ class CallSessionTest {
         private val executor = java.util.concurrent.Executors.newFixedThreadPool(2)
         class Task<T>(val thread: java.util.concurrent.atomic.AtomicReference<Thread>, val future: java.util.concurrent.Future<T>) {
             fun result(): T = future.get(10, java.util.concurrent.TimeUnit.SECONDS)
-            fun awaitBlocked() {
+            fun awaitBlocked(expectedLock: Any) {
                 val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10)
                 while (thread.get()?.state != Thread.State.BLOCKED) {
                     check(!future.isDone) { "competing transition escaped serialization" }
                     check(System.nanoTime() < deadline) { "competing transition did not contend" }
                     Thread.yield()
                 }
+                // Android's compile bootclasspath omits java.management; this is
+                // a JVM-only probe, so load its public interfaces reflectively.
+                val bean = Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null)
+                val blocked = Class.forName("java.lang.management.ThreadMXBean")
+                    .getMethod("getThreadInfo", java.lang.Long.TYPE).invoke(bean, thread.get().id)
+                val lock = Class.forName("java.lang.management.ThreadInfo").getMethod("getLockInfo").invoke(blocked)
+                val lockHash = Class.forName("java.lang.management.LockInfo").getMethod("getIdentityHashCode").invoke(lock)
+                assertEquals("must contend on Session ownership, not the Lifecycle spy monitor",
+                    System.identityHashCode(expectedLock), lockHash)
             }
         }
         fun <T> fork(action: () -> T): Task<T> {
@@ -211,7 +220,7 @@ class CallSessionTest {
                 else { if (replace) session.start("new") else session.callClosed("old"); false }
             }
             try {
-                second.awaitBlocked()
+                second.awaitBlocked(field(session, "ownership")!!)
             } finally { gate.release.countDown() }
             assertEquals(ackFirst, if (ackFirst) first.result() else second.result())
             first.result(); second.result()
@@ -261,7 +270,7 @@ class CallSessionTest {
             repeat(1_000) { round -> interleave(session, lifecycle, workers, round % 4 < 2, round % 2 == 0, round) }
         }
         verify(context, times(1_500)).startForegroundService(any())
-        println("P2 stress rounds=1000 ack_before_replace=250 ack_before_close=250 replace_before_ack=250 close_before_ack=250 finish_old=1000 finish_new=500 service_start_requests=1500 created_service_doubles=2000 pending=0 phase=${lifecycle.phase}")
+        println("P2 stress rounds=1000 ack_before_replace=250 ack_before_close=250 replace_before_ack=250 close_before_ack=250 finish_old=1000 finish_new=500 service_start_requests=1500 created_service_doubles=2000 created_pending_deferred=1500 completed_or_cancelled=1500 pending=0 phase=${lifecycle.phase}")
     }
     @Test fun oldTimeoutCancellationCannotClearNewPendingAck() = withOwner { session, context ->
         session.start("old")
@@ -395,5 +404,18 @@ class CallSessionTest {
         queued.get().run()
         assertEquals("new", token.get(service))
         verify(service, never()).stopForeground(anyInt()); verify(service, never()).stopSelfResult(anyInt())
+    }
+    @Test fun endClosesMediaBeforeFinishingForegroundService() = withOwner { session, _ ->
+        session.start("old")
+        val pending = async { session.requireForeground("old") }; runCurrent()
+        val service = mock(CallForegroundService::class.java)
+        assertTrue(session.deliverAck("old", service)); pending.await()
+        val room = mock(Room::class.java, RETURNS_DEEP_STUBS)
+        session.bridge.javaClass.getDeclaredField("room").also { it.isAccessible = true }.set(session.bridge, room)
+        session.end("old")
+        val order = inOrder(room, service)
+        order.verify(room).disconnect(); order.verify(room).release(); order.verify(service).finish("old")
+        session.end("old"); finishCounts(service, 1, 0)
+        assertEquals(CallLifecycle.Phase.Idle, session.lifecycle.phase)
     }
 }
