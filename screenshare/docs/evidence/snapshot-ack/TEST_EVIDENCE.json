@@ -1,0 +1,123 @@
+{
+  "version": 1,
+  "tests": [
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--bin\", \"screenshare\", \"backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\", \"--\", \"--exact\", \"--nocapture\"]",
+      "environment": "Linux x86_64 Docker Debian 13; Rust 1.98.0, owned HTTP/WS loopback, no production accounts.",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/snapshot-ack/ack-clean-integration.json",
+      "exit_code": 101,
+      "reason": "RED before fixture synchronization; original assertions retained. See checkpoint and repetition logs."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"/workspace/OrbitChat/work/final-stabilization/repeat.py\", \"/workspace/OrbitChat/work/final-stabilization/baseline-integration-tests\", \"100\", \"integration-14a5b5a\"]",
+      "environment": "Linux x86_64 Docker Debian 13; Rust 1.98.0, owned HTTP/WS loopback, no production accounts.",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/snapshot-ack/ack-clean-100.json",
+      "exit_code": 1,
+      "reason": "RED before fixture synchronization; original assertions retained. See checkpoint and repetition logs."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--bin\", \"screenshare\", \"backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\", \"--\", \"--exact\", \"--nocapture\"]",
+      "environment": "Linux x86_64 Docker Debian 13; Rust 1.98.0, owned HTTP/WS loopback, no production accounts.",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/snapshot-ack/ack-named-checkpoint.json",
+      "exit_code": 101,
+      "reason": "RED before fixture synchronization; original assertions retained. See checkpoint and repetition logs."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--bin\", \"screenshare\", \"backend::stage_b_tests::stage_b_snapshot_ack\", \"--\", \"--test-threads=1\", \"--nocapture\"]",
+      "environment": "Linux x86_64 Docker Debian 13; Rust 1.98.0, owned HTTP/WS loopback, no production accounts.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/snapshot-ack/ack-green-cases.json",
+      "exit_code": 0
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"/workspace/OrbitChat/work/final-stabilization/repeat-green.py\", \"/workspace/orbitchat-cloud/cache/target/debug/deps/screenshare-e8c9fd59ed84f843\", \"100\", \"/workspace/OrbitChat/work/final-stabilization/ack-evidence/green-repetitions.json\"]",
+      "environment": "Linux x86_64 Docker Debian 13; Rust 1.98.0, owned HTTP/WS loopback, no production accounts.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/snapshot-ack/ack-green-300.json",
+      "exit_code": 0
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"/workspace/orbitchat-cloud/cache/target/debug/deps/screenshare-e8c9fd59ed84f843\", \"--test-threads=1\"]",
+      "environment": "Linux x86_64 Docker Debian 13; Rust 1.98.0, owned HTTP/WS loopback, no production accounts.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/snapshot-ack/ack-main-serial.json",
+      "exit_code": 0
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"/workspace/orbitchat-cloud/cache/target/debug/deps/screenshare-e8c9fd59ed84f843\", \"backend::stage_b_tests\", \"--test-threads=3\"]",
+      "environment": "Linux x86_64 Docker Debian 13; Rust 1.98.0, owned HTTP/WS loopback, no production accounts.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/snapshot-ack/ack-b-parallel.json",
+      "exit_code": 0
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"rustfmt\", \"--edition\", \"2021\", \"--check\", \"/workspace/OrbitChat/work/final-stabilization/ack-tail.rs\"]",
+      "environment": "Linux x86_64 Docker Debian 13; Rust 1.98.0, owned HTTP/WS loopback, no production accounts.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/snapshot-ack/ack-format.json",
+      "exit_code": 0
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "NOT RUN \u2014 native platform regression",
+      "environment": "No native Windows runner",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none",
+      "reason": "No native Windows runner"
+    },
+    {
+      "platform": "Other",
+      "kind": "automated",
+      "area": "client",
+      "command": "NOT RUN \u2014 native platform regression",
+      "environment": "Android device/emulator unavailable; shared test fixture only",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none",
+      "reason": "Android device/emulator unavailable; shared test fixture only"
+    }
+  ],
+  "limitations": [
+    "Local process evidence is not hosted CI authority.",
+    "No native Windows or physical Android acceptance.",
+    "Startup counter results from the initial wrong-checkout runner are excluded from clean-integration evidence."
+  ]
+}

@@ -1,0 +1,257 @@
+{
+  "runs": 100,
+  "passed": 50,
+  "failed": [
+    {
+      "iteration": 2,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.11s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (15) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 5,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.06s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (33) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 7,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.10s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (45) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 10,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.10s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (63) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 11,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.10s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (86) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 12,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.10s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (92) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 14,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.11s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (104) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 17,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.10s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (122) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 20,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.11s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (140) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 23,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.07s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (161) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 25,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.11s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (177) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 26,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.10s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (189) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 29,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.11s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (211) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 30,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.10s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (231) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 31,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.10s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (237) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 33,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.10s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (249) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 34,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.10s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (255) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 37,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.10s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (273) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 41,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.10s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (297) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 42,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.06s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (320) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 44,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.10s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (332) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 47,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.10s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (350) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 50,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.10s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (368) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 53,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.10s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (386) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 59,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.10s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (426) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 63,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.11s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (455) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 66,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.08s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (478) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 67,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.13s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (494) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 68,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.10s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (517) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 69,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.10s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (523) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 71,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.10s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (535) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 74,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.18s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (768) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 78,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.18s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (1095) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 80,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.16s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (1389) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 81,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.19s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (1604) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 83,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.13s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (1912) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 84,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.18s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (2081) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 85,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.19s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (2268) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 87,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.12s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (2491) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 88,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.11s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (2723) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 89,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.10s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (2731) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 90,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.10s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (2845) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 91,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.10s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (2851) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 92,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.10s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (2857) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 94,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.11s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (2971) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 95,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.10s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (2977) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 97,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.10s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (2990) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 98,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.10s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (2996) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 99,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.06s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (3002) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    },
+    {
+      "iteration": 100,
+      "exit_code": 101,
+      "output": "\nrunning 1 test\ntest backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread ... FAILED\n\nfailures:\n\nfailures:\n    backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 101 filtered out; finished in 5.10s\n\n\nthread 'backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread' (3008) panicked at src/backend/stage_b_tests.rs:40:6:\ncontrolled fixture did not reach its checkpoint: Elapsed(())\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+    }
+  ],
+  "mode": "integration-14a5b5a"
+}

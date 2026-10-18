@@ -1001,42 +1001,162 @@ fn stage_b_server_resync_baseline_is_acked_only_after_snapshot_and_accepts_next_
     });
 }
 
+async fn checkpoint(f: &Fixture, name: &str, mut ready: impl FnMut() -> bool) {
+    if tokio::time::timeout(Duration::from_secs(5), async {
+        while !ready() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .is_err()
+    {
+        panic!(
+            "checkpoint {name}: reads={}, refresh_pending={}, refresh_revision={}, acks={:?}",
+            f.reads.load(Ordering::SeqCst),
+            f.hub.refresh_pending.load(Ordering::Acquire),
+            f.hub.refresh_revision.load(Ordering::Acquire),
+            f.acks.lock().unwrap()
+        );
+    }
+}
+
 #[test]
 fn stage_b_snapshot_ack_waits_for_newer_dirty_unread() {
+    snapshot_ack_scenario(0);
+}
+
+#[test]
+fn stage_b_snapshot_ack_with_runtime_load() {
+    snapshot_ack_scenario(1);
+}
+
+#[test]
+fn stage_b_snapshot_ack_with_overlapping_refresh() {
+    snapshot_ack_scenario(2);
+}
+
+fn snapshot_ack_scenario(mode: u8) {
     let f = Fixture::new();
+    let mut load = Vec::new();
+    if mode == 1 {
+        for _ in 0..24 {
+            load.push(f.hub.runtime.spawn(async {
+                for _ in 0..4096 {
+                    tokio::task::yield_now().await;
+                }
+            }));
+        }
+    }
     let scope = Uuid::new_v4();
     f.hub.authenticated(f.hub.current_user().unwrap());
     f.hub.runtime.block_on(async {
-        until(|| {
-            f.connections.load(Ordering::SeqCst) == 1
-                && !f.hub.refresh_pending.load(Ordering::Acquire)
+        // Observe a marker through the same ordered pump as connection.ready.
+        // The server connection counter precedes the client's connected refresh.
+        let marker = Uuid::new_v4();
+        f.wire
+            .send(Wire::Event(envelope(
+                "presence.changed",
+                json!({"user_id":marker,"status":"online"}),
+            )))
+            .await
+            .unwrap();
+        checkpoint(&f, "connected marker applied", || {
+            f.hub.presence.lock().unwrap().contains_key(&marker)
         })
         .await;
+        checkpoint(&f, "bootstrap refresh drained", || {
+            !f.hub.refresh_pending.load(Ordering::Acquire) && !f.hub.pending_work()
+        })
+        .await;
+        assert_eq!(f.reads.load(Ordering::SeqCst), 0);
+        let bootstrap_revision = f.hub.refresh_revision.load(Ordering::Acquire);
         f.scopes.lock().unwrap().push(scope);
         let old = Arc::new(Semaphore::new(0));
         let new = Arc::new(Semaphore::new(0));
-        f.read_schedule
-            .lock()
-            .unwrap()
-            .insert(scope, VecDeque::from([old.clone(), new.clone()]));
+        let latest_snapshot = Arc::new(Semaphore::new(0));
+        let latest_unread = Arc::new(Semaphore::new(0));
+        let mut schedule = VecDeque::from([old.clone(), new.clone()]);
+        if mode == 2 {
+            schedule.extend([latest_snapshot.clone(), latest_unread.clone()]);
+        }
+        f.read_schedule.lock().unwrap().insert(scope, schedule);
         let mut event = envelope("conversation.updated", json!({"id":scope}));
         event.sequence = 1;
         f.wire.send(Wire::Event(event)).await.unwrap();
-        until(|| f.reads.load(Ordering::SeqCst) == 1).await;
+        checkpoint(&f, "first read-state", || {
+            f.reads.load(Ordering::SeqCst) == 1
+        })
+        .await;
         f.read_value.store(4, Ordering::SeqCst);
         let remote = message(scope, Uuid::new_v4(), "during snapshot");
+        let message_id = remote.id;
         let mut event = envelope("message.created", serde_json::to_value(remote).unwrap());
         event.sequence = 2;
         f.wire.send(Wire::Event(event)).await.unwrap();
-        until(|| f.reads.load(Ordering::SeqCst) == 2).await;
+        checkpoint(&f, "second read-state", || {
+            f.reads.load(Ordering::SeqCst) == 2
+        })
+        .await;
+        assert_eq!(
+            f.hub.refresh_revision.load(Ordering::Acquire),
+            bootstrap_revision + 1
+        );
+        assert!(
+            f.acks.lock().unwrap().is_empty(),
+            "neither GET may be acknowledged while gated"
+        );
+        if mode == 2 {
+            // A legitimate refresh during the snapshot forces another snapshot
+            // and invalidates the in-flight unread ticket. Gate both extra GETs.
+            f.hub.request_refresh(f.hub.api.epoch());
+        }
         old.add_permits(1);
-        until(|| !f.hub.refresh_pending.load(Ordering::Acquire)).await;
+        if mode == 2 {
+            checkpoint(&f, "replacement snapshot", || {
+                f.reads.load(Ordering::SeqCst) == 3
+            })
+            .await;
+            assert!(f.acks.lock().unwrap().is_empty());
+            latest_snapshot.add_permits(1);
+        }
+        checkpoint(&f, "snapshot finished after old gate release", || {
+            !f.hub.refresh_pending.load(Ordering::Acquire)
+        })
+        .await;
         assert!(
             f.acks.lock().unwrap().is_empty(),
             "snapshot ACK must wait for its newer dirty unread state"
         );
         new.add_permits(1);
-        until(|| f.acks.lock().unwrap().last() == Some(&2)).await;
+        if mode == 2 {
+            checkpoint(&f, "replacement unread", || {
+                f.reads.load(Ordering::SeqCst) == 4
+            })
+            .await;
+            assert!(f.acks.lock().unwrap().is_empty());
+            latest_unread.add_permits(1);
+        }
+        checkpoint(&f, "ACK 2 after new gate release", || {
+            f.acks.lock().unwrap().last() == Some(&2)
+        })
+        .await;
         assert_eq!(f.hub.reconciliation.lock().unwrap().unread[&scope], 4);
+        assert!(f
+            .hub
+            .remote_messages
+            .lock()
+            .unwrap()
+            .contains_key(&message_id));
+        assert_eq!(
+            f.reads.load(Ordering::SeqCst),
+            if mode == 2 { 4 } else { 2 }
+        );
+        assert_eq!(
+            f.hub.refresh_revision.load(Ordering::Acquire),
+            bootstrap_revision + if mode == 2 { 3 } else { 1 }
+        );
+        for task in load {
+            task.await.unwrap();
+        }
     });
 }
