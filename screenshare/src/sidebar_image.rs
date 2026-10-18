@@ -94,6 +94,11 @@ fn decode(path: &Path) -> Result<image::RgbaImage, String> {
     }
     let pixels = screenshare::media_types::original_image(path)
         .map_err(|_| "This image could not be loaded.")?;
+    // This is a maximum decode size, not a request to enlarge small artwork.
+    // Slint already scales it to the requested sidebar geometry at render time.
+    if pixels.width() <= 2048 && pixels.height() <= 2048 {
+        return Ok(pixels);
+    }
     Ok(image::DynamicImage::ImageRgba8(pixels)
         .resize(2048, 2048, image::imageops::FilterType::Lanczos3)
         .into_rgba8())
@@ -289,7 +294,11 @@ mod tests {
         prefs.normalize();
         assert_eq!((prefs.size, prefs.x, prefs.opacity), (200., -300., 100.));
         let decoded = decode(&image).unwrap();
-        assert_eq!(decoded.dimensions().0 * 2, decoded.dimensions().1);
+        assert_eq!(
+            decoded.dimensions(),
+            (30, 60),
+            "small artwork must retain native pixels instead of allocating a 2048px image"
+        );
         assert_eq!(decoded.get_pixel(0, 0)[3], 0);
         let path = dir.path().join("sidebar-image.json");
         save(&path, &prefs).unwrap();

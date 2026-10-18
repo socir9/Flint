@@ -1,0 +1,407 @@
+{
+  "started": "2026-10-17T18:43:51.103267+00:00",
+  "finished": "2026-10-17T21:20:28.725535+00:00",
+  "boundary_basis": "explicit task boundaries",
+  "wall_seconds": 9397.622268,
+  "command_seconds_sum": 6184.83252,
+  "measured_wall_seconds": 4094.382962,
+  "unmeasured_wall_seconds": 5303.239306,
+  "note": "Unmeasured time includes analysis, editing, transfers and unrecorded operations; it is not idle time.",
+  "slowest": [
+    {
+      "name": "fix-video-ff5-heavy4",
+      "seconds": 733.747775,
+      "result": "PASS"
+    },
+    {
+      "name": "final-workspace",
+      "seconds": 717.045594,
+      "result": "PASS"
+    },
+    {
+      "name": "cd-workspace-clang21",
+      "seconds": 689.56676,
+      "result": "FAIL"
+    },
+    {
+      "name": "e-workspace",
+      "seconds": 616.744725,
+      "result": "FAIL"
+    },
+    {
+      "name": "e-ack-workspace",
+      "seconds": 577.464482,
+      "result": "PASS"
+    },
+    {
+      "name": "final-clippy",
+      "seconds": 437.101647,
+      "result": "PASS"
+    },
+    {
+      "name": "e-workspace-nss",
+      "seconds": 264.15544,
+      "result": "FAIL"
+    },
+    {
+      "name": "fix-focused-targets",
+      "seconds": 125.900851,
+      "result": "PASS"
+    },
+    {
+      "name": "cd-diagnostic-build",
+      "seconds": 111.105146,
+      "result": "PASS"
+    },
+    {
+      "name": "e-video-ff7-low-clean",
+      "seconds": 108.245373,
+      "result": "PASS"
+    },
+    {
+      "name": "fix-video-ff7-low",
+      "seconds": 93.413153,
+      "result": "PASS"
+    },
+    {
+      "name": "e-diagnostic-build",
+      "seconds": 89.440271,
+      "result": "PASS"
+    },
+    {
+      "name": "cd-workspace",
+      "seconds": 88.174617,
+      "result": "FAIL"
+    },
+    {
+      "name": "e-diagnostic-ui-low",
+      "seconds": 63.146827,
+      "result": "FAIL"
+    },
+    {
+      "name": "fix-video-ff7-heavy4",
+      "seconds": 58.645447,
+      "result": "PASS"
+    },
+    {
+      "name": "fix-ui-heavy4",
+      "seconds": 57.14498,
+      "result": "PASS"
+    },
+    {
+      "name": "e-diagnostic-ui-high",
+      "seconds": 56.249434,
+      "result": "FAIL"
+    },
+    {
+      "name": "e-ack-ui-heavy4",
+      "seconds": 51.50972,
+      "result": "FAIL"
+    },
+    {
+      "name": "fix-ui-high",
+      "seconds": 47.795382,
+      "result": "PASS"
+    },
+    {
+      "name": "e-ack-standard",
+      "seconds": 46.05182,
+      "result": "FAIL"
+    },
+    {
+      "name": "e-diagnostic-video-ff7-high",
+      "seconds": 45.857713,
+      "result": "PASS"
+    },
+    {
+      "name": "final-ack-300",
+      "seconds": 43.974478,
+      "result": "PASS"
+    },
+    {
+      "name": "fix-video-ff7-high",
+      "seconds": 43.69945,
+      "result": "PASS"
+    },
+    {
+      "name": "fix-ui-low",
+      "seconds": 43.154357,
+      "result": "PASS"
+    },
+    {
+      "name": "e-diagnostic-ui-isolated-high",
+      "seconds": 38.300642,
+      "result": "FAIL"
+    },
+    {
+      "name": "cd-diagnostic-video-ff7-high-extra",
+      "seconds": 37.114066,
+      "result": "FAIL"
+    },
+    {
+      "name": "cd-diagnostic-video-ff7-high",
+      "seconds": 35.252312,
+      "result": "PASS"
+    },
+    {
+      "name": "e-diagnostic-video-ff7-high-extra",
+      "seconds": 34.649894,
+      "result": "PASS"
+    },
+    {
+      "name": "e-diagnostic-video-ff5-high",
+      "seconds": 34.222613,
+      "result": "PASS"
+    },
+    {
+      "name": "cd-diagnostic-ui-heavy4",
+      "seconds": 33.408302,
+      "result": "FAIL"
+    },
+    {
+      "name": "fix-video-ff5-high",
+      "seconds": 32.857458,
+      "result": "PASS"
+    },
+    {
+      "name": "final-ui-heavy4",
+      "seconds": 32.708205,
+      "result": "PASS"
+    },
+    {
+      "name": "e-diagnostic-ui-heavy4",
+      "seconds": 31.952204,
+      "result": "FAIL"
+    },
+    {
+      "name": "cd-ack-standard",
+      "seconds": 31.780395,
+      "result": "FAIL"
+    },
+    {
+      "name": "fix-video-ff5-low",
+      "seconds": 31.41165,
+      "result": "PASS"
+    },
+    {
+      "name": "e-diagnostic-video-ff5-high-extra",
+      "seconds": 29.448733,
+      "result": "FAIL"
+    },
+    {
+      "name": "e-diagnostic-video-ff5-low",
+      "seconds": 29.353997,
+      "result": "PASS"
+    },
+    {
+      "name": "final-video-ff7-low",
+      "seconds": 29.289451,
+      "result": "PASS"
+    },
+    {
+      "name": "e-diagnostic-video-ff5-heavy4",
+      "seconds": 29.099474,
+      "result": "FAIL"
+    },
+    {
+      "name": "e-diagnostic-video-ff7-heavy4",
+      "seconds": 29.049405,
+      "result": "FAIL"
+    },
+    {
+      "name": "final-source-identity",
+      "seconds": 28.477066,
+      "result": "PASS"
+    },
+    {
+      "name": "e-ack-ui-high",
+      "seconds": 27.690219,
+      "result": "PASS"
+    },
+    {
+      "name": "final-video-ff7-heavy4",
+      "seconds": 26.132371,
+      "result": "PASS"
+    },
+    {
+      "name": "cd-ui-high",
+      "seconds": 25.59894,
+      "result": "FAIL"
+    },
+    {
+      "name": "cd-diagnostic-ui-high",
+      "seconds": 24.588631,
+      "result": "FAIL"
+    },
+    {
+      "name": "e-ui-high",
+      "seconds": 22.647275,
+      "result": "FAIL"
+    },
+    {
+      "name": "cd-diagnostic-video-ff5-high",
+      "seconds": 20.403088,
+      "result": "PASS"
+    },
+    {
+      "name": "cd-diagnostic-ui-low",
+      "seconds": 20.359158,
+      "result": "PASS"
+    },
+    {
+      "name": "cd-diagnostic-video-ff7-heavy4",
+      "seconds": 20.099564,
+      "result": "PASS"
+    },
+    {
+      "name": "cd-ui-low",
+      "seconds": 19.793713,
+      "result": "PASS"
+    },
+    {
+      "name": "cd-diagnostic-video-ff5-high-extra",
+      "seconds": 18.912286,
+      "result": "PASS"
+    },
+    {
+      "name": "e-ack-ui-low",
+      "seconds": 18.729518,
+      "result": "PASS"
+    },
+    {
+      "name": "e-ui-low",
+      "seconds": 18.623378,
+      "result": "PASS"
+    },
+    {
+      "name": "cd-diagnostic-video-ff5-low",
+      "seconds": 18.417682,
+      "result": "PASS"
+    },
+    {
+      "name": "cd-diagnostic-video-ff5-heavy4",
+      "seconds": 17.941112,
+      "result": "PASS"
+    },
+    {
+      "name": "final-video-ff5-heavy4",
+      "seconds": 17.617762,
+      "result": "PASS"
+    },
+    {
+      "name": "updater-nss-focused",
+      "seconds": 14.344943,
+      "result": "PASS"
+    },
+    {
+      "name": "e-video-ff7-high-clean",
+      "seconds": 14.087807,
+      "result": "PASS"
+    },
+    {
+      "name": "cd-diagnostic-ui-isolated-high",
+      "seconds": 10.497174,
+      "result": "FAIL"
+    },
+    {
+      "name": "e-diagnostic-video-ff7-low",
+      "seconds": 8.041473,
+      "result": "PASS"
+    },
+    {
+      "name": "sidebar-resize-contention",
+      "seconds": 6.342964,
+      "result": "PASS"
+    },
+    {
+      "name": "final-ui-isolated",
+      "seconds": 5.360581,
+      "result": "PASS"
+    },
+    {
+      "name": "cd-diagnostic-video-ff7-low",
+      "seconds": 4.460023,
+      "result": "PASS"
+    },
+    {
+      "name": "e-video-ff7-high",
+      "seconds": 4.342702,
+      "result": "FAIL"
+    },
+    {
+      "name": "cd-video-ff5-high",
+      "seconds": 4.030394,
+      "result": "FAIL"
+    },
+    {
+      "name": "e-video-ff7-low",
+      "seconds": 3.685205,
+      "result": "PASS"
+    },
+    {
+      "name": "cd-video-ff7-high",
+      "seconds": 3.600083,
+      "result": "PASS"
+    },
+    {
+      "name": "final-video-ff5-low",
+      "seconds": 3.589508,
+      "result": "PASS"
+    },
+    {
+      "name": "e-ack-video-ff7-high",
+      "seconds": 3.499332,
+      "result": "PASS"
+    },
+    {
+      "name": "e-video-ff5-high",
+      "seconds": 3.445676,
+      "result": "PASS"
+    },
+    {
+      "name": "e-ack-video-ff5-high",
+      "seconds": 3.26101,
+      "result": "PASS"
+    },
+    {
+      "name": "e-video-ff5-low",
+      "seconds": 3.195527,
+      "result": "PASS"
+    },
+    {
+      "name": "cd-video-ff5-low",
+      "seconds": 3.188568,
+      "result": "PASS"
+    },
+    {
+      "name": "cd-video-ff7-low",
+      "seconds": 3.104312,
+      "result": "PASS"
+    },
+    {
+      "name": "e-ack-video-ff5-low",
+      "seconds": 3.05089,
+      "result": "PASS"
+    },
+    {
+      "name": "e-ack-video-ff7-low",
+      "seconds": 2.947328,
+      "result": "PASS"
+    },
+    {
+      "name": "e-ack-ack-standard",
+      "seconds": 1.06946,
+      "result": "PASS"
+    },
+    {
+      "name": "source-history-review",
+      "seconds": 0.291271,
+      "result": "PASS"
+    },
+    {
+      "name": "scoped-rustfmt",
+      "seconds": 0.130283,
+      "result": "PASS"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "platform": "Linux-6.18.55-x86_64-with-glibc2.41",
+  "architecture": "x86_64",
+  "host_cpu_max": "200000 100000",
+  "host_memory_max": "8589934592",
+  "reported_cpu_count": 3,
+  "compiler": "rustc 1.98.0 (88d9e12ae 2026-08-18)",
+  "slint": "1.18.1",
+  "ffmpeg": [
+    "5.1.9-0+deb12u1",
+    "7.1.5-0+deb13u1"
+  ],
+  "clang": "21.1.8",
+  "load": "low: no task-generated background CPU load; high: two Python CPU workers; all tests headless, SDL audio/video dummy",
+  "nested_cgroup_limitation": "Nested Docker reports cpu.max=max; it still inherits the managed executor ancestor quota."
+}
