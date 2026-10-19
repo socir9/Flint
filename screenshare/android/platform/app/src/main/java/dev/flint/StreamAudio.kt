@@ -125,8 +125,18 @@ internal class StreamAudio @JvmOverloads constructor(private val activity: RtcHo
         // Replace this detached output's callback with its own irreversible zero gate.
         val cleanup = SdkCleanup(cleanupDiagnostics)
             .step("stream.callback", retry = true) { output?.setAudioBufferCallback(closedGain) }
+        var unpublished = false
         val unpublish = SdkCleanup(cleanupDiagnostics)
-            .step("stream.unpublish") { if (output != null) room.localParticipant.unpublishTrack(output, true) }
+            .step("stream.unpublish") {
+                if (output != null) room.localParticipant.unpublishTrack(output, true)
+                unpublished = true
+            }
+            .step("stream.stop.fallback", retry = true) {
+                // SDK removes membership before removing its sender/stopping.
+                // Either kind of unpublish failure must still silence that output,
+                // including if the Room's ADM callback is later reused for voice.
+                if (!unpublished && output != null && output.rtcTrack?.isDisposed != true) output.stop()
+            }
             .step("stream.dispose") {
                 if (output != null && output.rtcTrack?.isDisposed != true) {
                     // A failed unpublish may leave SDK ownership intact. Its cleanup

@@ -122,6 +122,7 @@ class StreamAudioDisposalTest {
         val disposed=java.util.concurrent.atomic.AtomicBoolean()
         val tokenDisposed=java.util.concurrent.atomic.AtomicBoolean()
         val nativeDisposals=java.util.concurrent.atomic.AtomicInteger()
+        val nativeEnabled=java.util.concurrent.atomic.AtomicBoolean(true)
         val capturerReleases=java.util.concurrent.atomic.AtomicInteger()
         val order=java.util.Collections.synchronizedList(mutableListOf<String>())
         val callback=java.util.concurrent.atomic.AtomicReference<io.livekit.android.audio.AudioBufferCallback>()
@@ -141,6 +142,7 @@ class StreamAudioDisposalTest {
             doReturn(native).`when`(output).rtcTrack;doReturn(token).`when`(output).rtcThreadToken
             `when`(token.isDisposed).thenAnswer{tokenDisposed.get()};`when`(native.isDisposed).thenAnswer{disposed.get()}
             field(output,"trackSinks",mutableSetOf<livekit.org.webrtc.AudioTrackSink>())
+            doAnswer{nativeEnabled.set(it.getArgument(0));true}.`when`(native).setEnabled(anyBoolean())
             doAnswer{callback.set(it.getArgument(0));reenter?.invoke();null}.`when`(output).setAudioBufferCallback(any())
             doAnswer {
                 assertFalse("SDK still owns pending publish",inPublish);assertFalse("RTC token released too soon",tokenDisposed.get())
@@ -306,7 +308,8 @@ class StreamAudioDisposalTest {
         f.audio.close();f.audio.close();assertFalse(f.publications.isEmpty());verify(f.output,never()).dispose();assertEquals(0,f.nativeDisposals.get())
         assertEquals(listOf("stream.unpublish","stream.dispose"),f.audio.cleanupDiagnostics.failures().map{it.step})
         assertTrue(f.audio.cleanupDiagnostics.failures().last().uncertain)
-        f.participant.cleanup();f.audio.close();f.assertDisposed();verify(f.output,times(1)).stop()
+        verify(f.output,times(1)).stop() // independent fallback before SDK handoff
+        f.participant.cleanup();f.audio.close();f.assertDisposed();verify(f.output,times(2)).stop()
         verify(f.participant,times(1)).unpublishTrack(f.output,true);verify(f.participant,times(1)).unpublishTrack(f.output,false)
         verify(f.module,times(1)).setAudioRecordEnabled(false)
     }
@@ -399,4 +402,16 @@ class StreamAudioDisposalTest {
         f.assertDisposed();verify(f.room,times(1)).release();verify(service,times(1)).finish("old")
         assertTrue(f.order.indexOf("dispose")<f.order.indexOf("room"));verify(f.module,times(2)).setAudioRecordEnabled(false)
     }
+
+    private fun failedUnpublishMustStop(beforeRemoval:Boolean) = withOwner {session,_->
+        val f=Output(session);f.detached();f.published()
+        if(beforeRemoval)doThrow(IllegalStateException("before removal")).`when`(f.participant).unpublishTrack(f.output,true)
+        else f.engine.javaClass.methods.first{it.name.startsWith("removeTrack") && it.parameterCount==1}
+            .invoke(doThrow(IllegalStateException("sender removal failed")).`when`(f.engine),f.native)
+        f.audio.close()
+        assertFalse("unpublish failure must not leave detached output enabled",f.nativeEnabled.get())
+        verify(f.output,times(1)).stop();assertEquals(if(beforeRemoval)0 else 1,f.nativeDisposals.get())
+    }
+    @Test fun unpublishBeforeRemovalFailureStillStopsSdkOwnedOutput() = failedUnpublishMustStop(true)
+    @Test fun unpublishAfterRemovalFailureStopsSenderBeforeDisposingOwnHandle() = failedUnpublishMustStop(false)
 }
