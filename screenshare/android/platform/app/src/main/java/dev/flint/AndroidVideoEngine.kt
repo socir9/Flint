@@ -8,7 +8,7 @@ import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Per-call Android MediaCodec factories and bounded GPU readback workers. */
-internal class AndroidVideoEngine(remote: (ByteArray) -> Unit, local: (ByteArray) -> Unit,
+internal class AndroidVideoEngine @JvmOverloads constructor(remote: (ByteArray) -> Unit, local: (ByteArray) -> Unit,
     private val diagnostics: CleanupDiagnostics = CleanupDiagnostics()) {
     private val root = EglBase.create()
     val context: EglBase.Context get() = root.eglBaseContext

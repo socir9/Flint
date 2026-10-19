@@ -11,7 +11,7 @@ import io.livekit.android.room.track.Track
 import livekit.org.webrtc.audio.JavaAudioDeviceModule
 
 /** Android's ADM supplies one input mix. Keep its microphone gate independent of screen audio. */
-internal class StreamAudio(private val activity: RtcHost, private val room: Room, private val microphoneGain: MicrophoneGain, private val callId: String, internal val cleanupDiagnostics: CleanupDiagnostics = CleanupDiagnostics(),
+internal class StreamAudio @JvmOverloads constructor(private val activity: RtcHost, private val room: Room, private val microphoneGain: MicrophoneGain, private val callId: String, internal val cleanupDiagnostics: CleanupDiagnostics = CleanupDiagnostics(),
     private val playbackSupported: Boolean = Build.VERSION.SDK_INT >= 29,
     private val createCapturer: (VideoTrack) -> ScreenAudioCapturer? = { ScreenAudioCapturer.createFromScreenShareTrack(it) }) {
     private var capturer: ScreenAudioCapturer? = null
