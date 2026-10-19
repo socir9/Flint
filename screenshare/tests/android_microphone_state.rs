@@ -1,6 +1,6 @@
 //! Exercise the production Android Rust adapter with a fake JNI boundary.
 //! No device, permissions, microphone, network or speaker access.
-pub use screenshare::{diagnostics, media_stats};
+pub use screenshare::{diagnostics, media_join, media_stats};
 #[allow(dead_code)]
 #[path = "../android/src/rtc.rs"]
 mod android_rtc;
@@ -17,6 +17,7 @@ mod native {
         pub failure: u64,
         pub requires_user_action: bool,
         pub connections: usize,
+        pub active: String,
         pub commands: Vec<Value>,
     }
     thread_local! { pub static STATE: RefCell<Boundary> = RefCell::new(Boundary::default()); }
@@ -24,13 +25,21 @@ mod native {
         STATE.with(|state| {
             let mut state = state.borrow_mut();
             match action {
-                "rtcConnect" => { state.connections += 1; Ok("OK".into()) }
+                "rtcConnect" => {
+                    state.connections += 1;
+                    state.active = serde_json::from_str::<Value>(payload).unwrap()["id"].as_str().unwrap().to_owned();
+                    state.enabled = false;
+                    Ok("OK".into())
+                }
                 "rtcState" => Ok(json!({"connected":true,"remoteVideo":false,
                     "microphoneRequiresUserAction":state.requires_user_action,
                     "microphoneEnabled":state.enabled,"microphoneFailureRequest":state.failure,
                     "error":if state.failure>0 {"Microphone permission was denied."} else {""}})
                 .to_string()),
                 "rtcMute" | "rtcVideo" | "rtcVideoStop" | "rtcCaptureRequest" | "rtcInputGain" | "rtcClose" => {
+                    if action == "rtcClose" && payload == state.active {
+                        state.active.clear(); state.enabled = false;
+                    }
                     state.commands.push(json!({"action":action,"payload":serde_json::from_str::<Value>(payload).unwrap_or(json!(payload))}));
                     Ok("OK".into())
                 }
@@ -54,7 +63,7 @@ async fn connect() -> std::sync::Arc<android_rtc::Rtc> {
         false,
         "",
         48000,
-        tokio_util::sync::CancellationToken::new(),
+        media_join::MediaJoin::new(),
     )
     .await
     .unwrap()
@@ -274,3 +283,36 @@ slint::include_modules!();
 mod capture_thumbnail;
 #[path = "../src/thumbnail_ui.rs"]
 mod thumbnail_ui;
+
+#[tokio::test(flavor = "current_thread")]
+async fn cancelled_late_grant_cannot_replace_an_active_unmuted_call() {
+    let current = connect().await;
+    current.set_muted_explicit(false).unwrap();
+    let active = native::STATE.with(|s| {
+        let mut state = s.borrow_mut();
+        state.enabled = true;
+        state.active.clone()
+    });
+    let cancelled = media_join::MediaJoin::new();
+    cancelled.cancel(); // A ended while its already-issued media grant was delayed.
+    assert!(android_rtc::Rtc::connect_with_microphone(
+        "fixture",
+        "late-grant-A",
+        false,
+        "",
+        48000,
+        cancelled,
+    )
+    .await
+    .is_err());
+    native::STATE.with(|s| {
+        let state = s.borrow();
+        assert_eq!(
+            state.active, active,
+            "stale A must not enter rtcConnect or close active B"
+        );
+        assert!(state.enabled);
+        assert_eq!(state.connections, 1);
+        assert!(!state.commands.iter().any(|c| c["action"] == "rtcClose"));
+    });
+}

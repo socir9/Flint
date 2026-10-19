@@ -147,15 +147,34 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
     @Volatile private var microphoneGain = MicrophoneGain()
 
     private suspend fun applyMicrophone(current: Room, enabled: Boolean) {
-        if (enabled) {
-            val owner = id; val epoch = connectionEpoch.get(); val intent = microphoneIntent.get()
-            activity.requireForeground(owner)
-            check(room === current && id == owner && epoch == connectionEpoch.get() && intent == microphoneIntent.get()) { "Microphone request was superseded." }
+        val owner: String; val epoch: Long; val intent: Long; val gain: MicrophoneGain
+        synchronized(this) {
+            check(room === current) { "Microphone request was superseded." }
+            owner = id; epoch = connectionEpoch.get(); intent = microphoneIntent.get(); gain = microphoneGain
         }
-        if (!enabled) microphoneGain.muted = true
-        (current.lkObjects.audioDeviceModule as? JavaAudioDeviceModule)?.setAudioRecordEnabled(enabled)
-        if (enabled) current.localParticipant.getOrCreateDefaultAudioTrack().setAudioBufferCallback(microphoneGain)
-        check(current.localParticipant.setMicrophoneEnabled(enabled)) { "Microphone publication failed" }
+        fun owns() = room === current && id == owner && epoch == connectionEpoch.get() && intent == microphoneIntent.get()
+        if (enabled) activity.requireForeground(owner)
+        synchronized(this) {
+            check(owns()) { "Microphone request was superseded." }
+            if (!enabled) gain.muted = true
+            // Serialize the final enable with synchronous teardown, not just
+            // the check before a JNI worker can replace this Room.
+            (current.lkObjects.audioDeviceModule as? JavaAudioDeviceModule)?.setAudioRecordEnabled(enabled)
+            if (enabled) current.localParticipant.getOrCreateDefaultAudioTrack().setAudioBufferCallback(gain)
+        }
+        val published = current.localParticipant.setMicrophoneEnabled(enabled)
+        val stale = synchronized(this) {
+            (!owns()).also { stale -> if (stale) {
+                if (room !== current || epoch != connectionEpoch.get()) gain.retire() else gain.muted = true
+                (current.lkObjects.audioDeviceModule as? JavaAudioDeviceModule)?.setAudioRecordEnabled(false)
+            } }
+        }
+        if (stale) {
+            // Only the captured Room: a late SDK completion must not touch new.
+            current.localParticipant.setMicrophoneEnabled(false)
+            return
+        }
+        check(published) { "Microphone publication failed" }
     }
 
     /** Final startup admission; no suspended ACK/publication may restore revoked intent. */
@@ -173,11 +192,14 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
             applyMicrophone(current, false)
             if (!owns()) return
         }
-        microphoneWanted = enabled; microphoneGain.muted = !enabled
-        activity.microphoneChanged(owner, enabled)
-        // A reconnect that interrupted startup must finish through Reconnected,
-        // rather than being reported ready by this older startup completion.
-        if (transport == transportEpoch.get()) connected = true
+        synchronized(this) {
+            if (!owns()) return
+            if (enabled && !unchanged()) return
+            microphoneWanted = enabled; microphoneGain.muted = !enabled
+            activity.microphoneChanged(owner, enabled)
+            // A reconnect interrupted startup must finish through Reconnected.
+            if (transport == transportEpoch.get()) connected = true
+        }
     }
 
     private fun refreshPreview(current: Room) {
@@ -305,6 +327,8 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
         val data = if (payload.startsWith("{")) JSONObject(payload) else JSONObject().put("id", payload)
         val commandId = data.getString("id")
         if (action == "rtcConnect") {
+            // Reject malformed requests before retiring a valid existing call.
+            check(commandId.isNotEmpty() && data.getString("url").isNotBlank() && data.getString("token").isNotBlank()) { "Invalid media connection." }
             activity.callStarting(commandId)
             connected = false
             val microphone = data.optBoolean("microphone", false)
@@ -501,10 +525,14 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                                 error = "Call reconnected during microphone activation. Tap Unmute again."
                                 return@withLock
                             }
-                            microphoneWanted = enabled
-                            microphoneGain.muted = !enabled
-                            if (enabled) microphoneRequiresUserAction = false
-                            activity.microphoneChanged(commandId, enabled)
+                            synchronized(this@RealtimeBridge) {
+                                if (room !== current || commandEpoch != connectionEpoch.get() || muteIntent != microphoneIntent.get() ||
+                                    (enabled && commandTransport != transportEpoch.get())) return@withLock
+                                microphoneWanted = enabled
+                                microphoneGain.muted = !enabled
+                                if (enabled) microphoneRequiresUserAction = false
+                                activity.microphoneChanged(commandId, enabled)
+                            }
                         }
                         "rtcVolumes" -> {
                             screenGain=data.optDouble("screen",1.0).coerceIn(0.0,1.0)
@@ -735,7 +763,8 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
         val closing = id
         if (closing.isNotEmpty()) closedId = closing
         connectionEpoch.incrementAndGet()
-        captures.close(); microphoneGain.muted = true; microphoneWanted = false
+        microphoneIntent.incrementAndGet()
+        captures.close(); microphoneGain.retire(); microphoneWanted = false
         (room?.lkObjects?.audioDeviceModule as? JavaAudioDeviceModule)?.setAudioRecordEnabled(false)
         releaseResources()
         activity.callClosed(closing)

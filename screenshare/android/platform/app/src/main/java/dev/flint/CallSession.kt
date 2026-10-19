@@ -102,7 +102,9 @@ class CallSession private constructor(override val applicationContext: Context) 
             owner = Owner(id)
             cleanup
         }
-        cleanup(old)
+        // Replacement must retire the old Bridge/Room before finish can run on
+        // Main, including when this call arrived synchronously from JNI.
+        cleanup(old, closeMedia = true)
     }
     override suspend fun requireForeground(id: String) {
         // Permission and clock calls are outside the transaction; admission is

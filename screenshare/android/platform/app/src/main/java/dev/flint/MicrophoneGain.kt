@@ -9,13 +9,18 @@ import kotlin.math.roundToInt
 
 /** Linear PCM amplitude, 0..1; one volatile snapshot per audio buffer, never changes mute. */
 internal class MicrophoneGain : AudioBufferCallback {
+    @Volatile private var retired = false
     @Volatile var muted = true
     @Volatile var percent = 100f
         set(value) { field = if (value.isFinite()) value.coerceIn(0f,100f) else 0f }
 
-    override fun onBuffer(buffer: ByteBuffer, audioFormat: Int, channelCount: Int,
+    // A retired Room's callback can outlive publication/Room teardown. Never
+    // reopen it, even if a suspended old operation later writes muted=false.
+    @Synchronized fun retire() { retired = true; muted = true }
+
+    @Synchronized override fun onBuffer(buffer: ByteBuffer, audioFormat: Int, channelCount: Int,
                           sampleRate: Int, bytesRead: Int, captureTimeNs: Long): Long {
-        val scale = if (muted) 0f else percent / 100f
+        val scale = if (retired || muted) 0f else percent / 100f
         val pcm = buffer.duplicate().order(ByteOrder.nativeOrder())
         val bytes = bytesRead.coerceIn(0,pcm.limit())
         when (audioFormat) {

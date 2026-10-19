@@ -82,8 +82,9 @@ impl Rtc {
         microphone: bool,
         device: &str,
         bitrate: u64,
-        cancel: CancellationToken,
+        join: crate::media_join::MediaJoin,
     ) -> Result<Arc<Self>, String> {
+        let cancel = join.token();
         let id = uuid::Uuid::new_v4().to_string();
         let connection = NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed);
         record(
@@ -93,7 +94,7 @@ impl Rtc {
                 ("microphone", Diagnostic::Bool(microphone)),
             ],
         );
-        native::request("rtcConnect", &serde_json::json!({"id":id,"url":url,"token":token,"microphone":microphone,"device":device,"bitrate":bitrate}).to_string())?;
+        join.admit(|| native::request("rtcConnect", &serde_json::json!({"id":id,"url":url,"token":token,"microphone":microphone,"device":device,"bitrate":bitrate}).to_string()))?;
         let rtc = Arc::new(Self {
             id: id.clone(),
             connection,

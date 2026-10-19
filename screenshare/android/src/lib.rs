@@ -15,6 +15,8 @@ pub mod chat;
 pub mod diagnostics;
 #[path = "../../src/login.rs"]
 pub mod login;
+#[path = "../../src/media_join.rs"]
+pub mod media_join;
 pub mod media_stats;
 pub mod mobile;
 pub mod native;

@@ -385,6 +385,32 @@ class MediaIsolationTest {
         assertTrue(f.state().getBoolean("microphoneRequiresUserAction"))
         f.bridge.destroy()
     }
+    @Test fun retiredRoomPublicationCannotRestoreAudioOrTouchReplacement()=runTest {
+        val f=Fixture(this); f.publications()
+        var completion:kotlin.coroutines.Continuation<Boolean>?=null
+        `when`(f.participant.setMicrophoneEnabled(true)).thenAnswer {
+            @Suppress("UNCHECKED_CAST")
+            completion=it.rawArguments.last() as kotlin.coroutines.Continuation<Boolean>
+            kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED
+        }
+        f.mute(false); assertNotNull(completion)
+        f.bridge.close(); assertEquals(0,f.sample())
+        val next=mock(Room::class.java,RETURNS_DEEP_STUBS)
+        val nextModule=mock(livekit.org.webrtc.audio.JavaAudioDeviceModule::class.java)
+        `when`(next.lkObjects.audioDeviceModule).thenReturn(nextModule)
+        val nextGain=MicrophoneGain().also { it.muted=false } // new owner's explicit consent
+        for ((field,value) in listOf("room" to next,"id" to "new","microphoneGain" to nextGain)) {
+            f.bridge.javaClass.getDeclaredField(field).also {it.isAccessible=true}.set(f.bridge,value)
+        }
+        f.microphonePublished=true
+        completion!!.resumeWith(Result.success(true)); advanceUntilIdle()
+        assertFalse(f.microphonePublished); assertEquals(0,f.sample())
+        assertFalse(nextGain.muted)
+        verify(nextModule,never()).setAudioRecordEnabled(anyBoolean())
+        verify(next,never()).disconnect(); verify(next,never()).release()
+        verify(f.room,times(1)).disconnect(); verify(f.room,times(1)).release()
+        f.bridge.destroy()
+    }
     @Test fun reconnectZerosActualOutgoingAudioUntilAnExplicitUnmute()=runTest {
         val f=Fixture(this); f.publications(); f.gain(25); f.mute(false)
         assertEquals(4000,f.sample()); f.bridge.reconnecting(); assertEquals(0,f.sample())
