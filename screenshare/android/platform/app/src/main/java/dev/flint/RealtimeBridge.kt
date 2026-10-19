@@ -48,6 +48,9 @@ private fun nativeEncoderCodecs(camera: Boolean): List<String> {
 class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
     private val encoderCodecs: (Boolean) -> List<String> = ::nativeEncoderCodecs) : VideoSink {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    // A close may have detached fields while screen-audio publish still owns a
+    // native track. Later End must join that same teardown before finishing FGS.
+    private val retiringMedia = java.util.concurrent.ConcurrentHashMap<String, CompletableDeferred<Unit>>()
     // One running and one conflated pending operation per control; never one waiting job per click.
     private val controls = listOf("camera","screen","microphone","volumes").associateWith {
         Channel<suspend () -> Unit>(Channel.CONFLATED)
@@ -137,8 +140,14 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
         (track as? io.livekit.android.room.track.RemoteAudioTrack)?.setVolume(if(source == Track.Source.SCREEN_SHARE_AUDIO) screenGain else voiceGain)
     } }
     private suspend fun stopStreamAudio(current: Room) {
-        val old=streamAudio; streamAudio=null
-        if(old!=null) { old.close(); applyMicrophone(current, microphoneWanted) }
+        val old = synchronized(this) { streamAudio }
+        if (old != null) {
+            // End/replacement must still capture this owner while close is in
+            // SDK unpublish/dispose. Clearing first would let Room.release pass it.
+            old.close()
+            synchronized(this) { if (streamAudio === old) streamAudio = null }
+            applyMicrophone(current, microphoneWanted)
+        }
     }
     @Volatile private var captures = CaptureFence()
     private val mediaMutex = Mutex()
@@ -423,7 +432,7 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                 (closingRoom?.lkObjects?.audioDeviceModule as? JavaAudioDeviceModule)?.setAudioRecordEnabled(false)
             }.run()
             scope.launch { synchronized(this@RealtimeBridge) {
-                if (closingEpoch == connectionEpoch.get() && id == commandId) { closedId = commandId; releaseResources(); activity.callClosed(commandId) }
+                if (closingEpoch == connectionEpoch.get() && id == commandId) { closedId = commandId; close() }
             } }
             return "OK"
         }
@@ -795,15 +804,27 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
     }
     override fun onFrame(input: VideoFrame) { if(activity.isRtcPreviewVisible()) videoEngine?.receive(input) }
     @Synchronized fun closeIfOwned(owner: String) { if (owner.isNotEmpty() && id == owner) close() }
-    @Synchronized fun close() {
+    @Synchronized internal fun closeIfOwned(owner: String, completed: () -> Unit) {
+        if (owner.isNotEmpty() && id == owner) close(completed)
+        else retiringMedia[owner]?.invokeOnCompletion { completed() } ?: completed()
+    }
+    @Synchronized fun close() = close {}
+    private fun close(completed: () -> Unit) {
         val closing = id
         if (closing.isNotEmpty()) closedId = closing
+        val retired = CompletableDeferred<Unit>()
+        if (closing.isNotEmpty()) retiringMedia[closing] = retired
         connectionEpoch.incrementAndGet()
         microphoneIntent.incrementAndGet()
-        releaseResources()
-        SdkCleanup(cleanupDiagnostics).step("call.closed") { activity.callClosed(closing) }.run()
+        releaseResources {
+            SdkCleanup(cleanupDiagnostics).step("call.closed") { activity.callClosed(closing) }
+                .step("media.complete") {
+                    retired.complete(Unit)
+                    if (closing.isNotEmpty()) retiringMedia.remove(closing, retired)
+                }.step("owner.complete", action = completed).run()
+        }
     }
-    private fun releaseResources() {
+    private fun releaseResources(completed: () -> Unit = {}) {
         // Retire before any external operation. Detach ALL fields before SDK callbacks
         // can reenter: every action below closes only its captured old resource.
         microphoneGain.retire()
@@ -843,7 +864,8 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
             .step("renderer.remove", retry = true) { if (sink != null) remote?.removeRenderer(sink) }
             .step("stream.close") { audio?.close() }
         sound.forEach { track -> cleanup.step("sink.remove", retry = true) { track.removeSink(screenAudioSink) } }
-        cleanup.step("room.disconnect", retry = true) { previousRoom?.disconnect() }
+        cleanup.run()
+        val release = SdkCleanup(cleanupDiagnostics).step("room.disconnect", retry = true) { previousRoom?.disconnect() }
             // release may partially dispose native state; one attempt, then engine fallback.
             .step("room.release") { previousRoom?.release(); roomReleased = true }
             .step("adm.mute.fallback", retry = true) {
@@ -853,7 +875,10 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                     (previousRoom?.lkObjects?.audioDeviceModule as? JavaAudioDeviceModule)?.setMicrophoneMute(true)
             }
             .step("engine.close") { engine?.close() }
-            .run()
+            .step("media.complete", action = completed)
+        // Prefix cleanup (PCM/capturer/ADM/sinks) has completed. No Room/token or
+        // FGS teardown may overtake an unfinished publish's disposal owner.
+        if (audio == null) release.run() else audio.beforeRoomRelease { release.run() }
     }
     fun destroy() { close(); controls.values.forEach { it.close() }; scope.cancel() }
 }

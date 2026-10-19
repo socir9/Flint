@@ -205,14 +205,18 @@ class CallSession private constructor(override val applicationContext: Context) 
     }
     private fun cleanup(old: Cleanup?, failure: Exception? = null, closeMedia: Boolean = false) {
         if (old == null) return
+        val finish = SdkCleanup(cleanupDiagnostics).step("owner.service.finish") { old.service?.finish(old.owner.id) }
+            // Never synchronously reenter Rust while native rtc.cancel holds a mutex.
+            .step("owner.native.end") { main.post { nativeEndCall(old.owner.id) } }
         SdkCleanup(cleanupDiagnostics)
             .step("owner.pending") {
                 if (failure == null) old.pending?.ready?.cancel() else old.pending?.ready?.completeExceptionally(failure)
             }
-            .step("owner.media") { if (closeMedia) bridge.closeIfOwned(old.owner.id) }
-            .step("owner.service.finish") { old.service?.finish(old.owner.id) }
-            // Never synchronously reenter Rust while native rtc.cancel holds a mutex.
-            .step("owner.native.end") { main.post { nativeEndCall(old.owner.id) } }
+            .step("owner.media") {
+                try {
+                    if (closeMedia) bridge.closeIfOwned(old.owner.id) { finish.run() } else finish.run()
+                } catch (failure: Exception) { finish.run(); throw failure }
+            }
             .run()
     }
     override fun callClosed(id: String) {

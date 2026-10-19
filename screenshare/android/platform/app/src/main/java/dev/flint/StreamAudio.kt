@@ -9,6 +9,7 @@ import io.livekit.android.room.track.LocalAudioTrackOptions
 import io.livekit.android.room.track.VideoTrack
 import io.livekit.android.room.track.Track
 import livekit.org.webrtc.audio.JavaAudioDeviceModule
+import kotlinx.coroutines.CompletableDeferred
 
 /** Android's ADM supplies one input mix. Keep its microphone gate independent of screen audio. */
 internal class StreamAudio @JvmOverloads constructor(private val activity: RtcHost, private val room: Room, private val microphoneGain: MicrophoneGain, private val callId: String, internal val cleanupDiagnostics: CleanupDiagnostics = CleanupDiagnostics(),
@@ -19,6 +20,9 @@ internal class StreamAudio @JvmOverloads constructor(private val activity: RtcHo
     @Volatile private var closed = false
     private var publishing = false
     private var pendingOutput: SdkCleanup? = null
+    private var closing = false
+    private var finishingOutput = false
+    private val outputClosed = CompletableDeferred<Unit>()
     private val cleanupErrors = mutableListOf<Exception>()
     private val closedGain = MicrophoneGain().also { it.retire() }
     private val captured = java.util.concurrent.atomic.AtomicLong(0)
@@ -81,8 +85,9 @@ internal class StreamAudio @JvmOverloads constructor(private val activity: RtcHo
             } finally {
                 synchronized(this) {
                     publishing = false
-                    pendingOutput?.let { cleanupErrors.addAll(it.run()) }; pendingOutput = null
+                    if (!closing) finishOutputLocked()
                 }
+                signalClosed()
             }
             synchronized(this) { check(!closed) { "Screen audio was superseded." } }
             android.util.Log.i("FlintAudio", "screen_audio_started microphone=$microphone")
@@ -92,9 +97,28 @@ internal class StreamAudio @JvmOverloads constructor(private val activity: RtcHo
         }
     }
     @Synchronized fun microphone(enabled: Boolean) { if (!closed) module.setAudioRecordEnabled(enabled) }
-    @Synchronized fun close(): List<Exception> {
+    /** Room.release invalidates RTCThreadToken: it must wait for this output's last SDK use. */
+    fun beforeRoomRelease(action: () -> Unit) { outputClosed.invokeOnCompletion { action() } }
+    private fun finishOutputLocked() {
+        val pending = pendingOutput ?: return
+        pendingOutput = null // one disposal owner, including reentrant close/finally
+        finishingOutput = true
+        try { cleanupErrors.addAll(pending.run()) } finally { finishingOutput = false }
+    }
+    private fun signalClosed() {
+        val ready = synchronized(this) { closed && !closing && !finishingOutput && !publishing && pendingOutput == null }
+        // Continuations may close Room/FGS. Never invoke them under StreamAudio's monitor.
+        if (ready) outputClosed.complete(Unit)
+    }
+    fun close(): List<Exception> {
+        val errors = synchronized(this) { closeLocked() }
+        signalClosed()
+        return errors
+    }
+    private fun closeLocked(): List<Exception> {
         if (closed) return cleanupErrors.toList()
         closed = true
+        closing = true
         val output = track; track = null
         val input = capturer; capturer = null
         // A screen-only stop must not retire the Room's shared microphone gate.
@@ -103,8 +127,23 @@ internal class StreamAudio @JvmOverloads constructor(private val activity: RtcHo
             .step("stream.callback", retry = true) { output?.setAudioBufferCallback(closedGain) }
         val unpublish = SdkCleanup(cleanupDiagnostics)
             .step("stream.unpublish") { if (output != null) room.localParticipant.unpublishTrack(output, true) }
+            .step("stream.dispose") {
+                if (output != null && output.rtcTrack?.isDisposed != true) {
+                    // A failed unpublish may leave SDK ownership intact. Its cleanup
+                    // then owns disposal; destroying a still registered output here
+                    // would race its use and cause a second dispose during Room cleanup.
+                    check(room.localParticipant.trackPublications.values.none { it.track === output }) {
+                        "Screen audio remains SDK-owned; Room cleanup must retire it."
+                    }
+                    check(output.rtcThreadToken?.isDisposed != true) { "Screen audio RTC thread is unavailable." }
+                    // SDK dispatches to its RTC executor and rechecks its token/native
+                    // handle there. No raw native release and no retry after an exception.
+                    output.dispose()
+                }
+            }
         // Do not dispose a track under an in-flight publish or dispose it twice.
-        // Its completion/finally owns the one late unpublish; Room teardown is fallback.
+        // Its completion/finally owns unpublish + dispose. Room teardown waits for
+        // that owner instead of invalidating its RTC token under the suspended call.
         if (publishing) pendingOutput = unpublish.step("stream.late.adm.disable", retry = true) {
             // Publication may have touched SDK recording state after close.
             // This idempotent fence still targets only the captured old Room.
@@ -113,6 +152,8 @@ internal class StreamAudio @JvmOverloads constructor(private val activity: RtcHo
         cleanup.step("stream.capturer") { input?.releaseAudioResources() }
             .step("stream.adm.disable", retry = true) { module.setAudioRecordEnabled(false) }
         cleanupErrors.addAll(cleanup.run())
+        closing = false
+        if (!publishing) finishOutputLocked()
         return cleanupErrors.toList()
     }
 }
