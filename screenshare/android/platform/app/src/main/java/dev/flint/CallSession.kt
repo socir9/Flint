@@ -29,6 +29,7 @@ class CallSession private constructor(override val applicationContext: Context) 
     // Lock order: RealtimeBridge -> ownership -> CallLifecycle. Never call outward
     // (Bridge, JNI, Android IPC or deferred continuations) while holding ownership.
     private val ownership = Any()
+    internal val cleanupDiagnostics = CleanupDiagnostics()
     private class Pending(val requestedAt: Long) { val ready = CompletableDeferred<Unit>() }
     // Rust supplies a fresh connection UUID per start (also used by Service and
     // immutable PendingIntent). Reconnect keeps this owner; a new call replaces it.
@@ -204,15 +205,15 @@ class CallSession private constructor(override val applicationContext: Context) 
     }
     private fun cleanup(old: Cleanup?, failure: Exception? = null, closeMedia: Boolean = false) {
         if (old == null) return
-        if (failure == null) old.pending?.ready?.cancel() else old.pending?.ready?.completeExceptionally(failure)
-        try {
-            // Preserve End's media-before-FGS ordering without holding ownership.
-            if (closeMedia) bridge.closeIfOwned(old.owner.id)
-        } finally {
-            try { old.service?.finish(old.owner.id) }
-            // Never reenter Rust while a native rtc.cancel/session mutex is held.
-            finally { main.post { nativeEndCall(old.owner.id) } }
-        }
+        SdkCleanup(cleanupDiagnostics)
+            .step("owner.pending") {
+                if (failure == null) old.pending?.ready?.cancel() else old.pending?.ready?.completeExceptionally(failure)
+            }
+            .step("owner.media") { if (closeMedia) bridge.closeIfOwned(old.owner.id) }
+            .step("owner.service.finish") { old.service?.finish(old.owner.id) }
+            // Never synchronously reenter Rust while native rtc.cancel holds a mutex.
+            .step("owner.native.end") { main.post { nativeEndCall(old.owner.id) } }
+            .run()
     }
     override fun callClosed(id: String) {
         val old = synchronized(ownership) {

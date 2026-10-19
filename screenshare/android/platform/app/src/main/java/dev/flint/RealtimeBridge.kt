@@ -142,6 +142,7 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
     }
     @Volatile private var captures = CaptureFence()
     private val mediaMutex = Mutex()
+    internal val cleanupDiagnostics = CleanupDiagnostics()
     private var cameraOwner = 0L
     private var screenOwner = 0L
     @Volatile private var microphoneGain = MicrophoneGain()
@@ -360,7 +361,8 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                 LiveKit.init(activity.applicationContext)
                 lateinit var engine: AndroidVideoEngine
                 engine = AndroidVideoEngine(remote = { pixels -> if (videoEngine === engine) frame.set(pixels) },
-                    local = { pixels -> if (videoEngine === engine) { localFrame = pixels; localFrames.incrementAndGet() } })
+                    local = { pixels -> if (videoEngine === engine) { localFrame = pixels; localFrames.incrementAndGet() } },
+                    diagnostics = cleanupDiagnostics)
                 val next = try { LiveKit.create(activity.applicationContext, overrides = LiveKitOverrides(
                     eglBase = engine.rootEgl(),
                     videoEncoderFactory = engine.encoderFactory,
@@ -415,8 +417,11 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
         if (id != commandId) return "ERROR:Call is no longer active."
         if (action == "rtcClose") {
             val closingEpoch = connectionEpoch.incrementAndGet()
-            captures.close(); microphoneGain.muted = true; microphoneWanted = false
-            (room?.lkObjects?.audioDeviceModule as? JavaAudioDeviceModule)?.setAudioRecordEnabled(false)
+            microphoneGain.retire(); captures.close(); microphoneWanted = false
+            val closingRoom = room
+            SdkCleanup(cleanupDiagnostics).step("adm.disable", retry = true) {
+                (closingRoom?.lkObjects?.audioDeviceModule as? JavaAudioDeviceModule)?.setAudioRecordEnabled(false)
+            }.run()
             scope.launch { synchronized(this@RealtimeBridge) {
                 if (closingEpoch == connectionEpoch.get() && id == commandId) { closedId = commandId; releaseResources(); activity.callClosed(commandId) }
             } }
@@ -678,7 +683,7 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                     val track = current.localParticipant.getTrackPublication(Track.Source.SCREEN_SHARE)?.track as? VideoTrack
                         ?: error("Screen track unavailable")
                     if(captureAudio) {
-                        val audio=StreamAudio(activity,current,microphoneGain,callId); streamAudio=audio
+                        val audio=StreamAudio(activity,current,microphoneGain,callId,cleanupDiagnostics); streamAudio=audio
                         audio.start(track,microphoneWanted,screenAudioBitrate)
                         if (room !== current || epoch != connectionEpoch.get()) return@withLock
                         if (!captures.starting("screen",request)) {
@@ -721,21 +726,30 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
     }
     // Validate and dispatch together: an old callback waiting for this monitor
     // must not apply close/reconnect to a replacement that acquired it first.
-    @Synchronized internal fun handleRoomEvent(next: Room, commandId: String, epoch: Long, event: RoomEvent) {
-        if (room !== next || id != commandId || epoch != connectionEpoch.get()) return
-        when (event) {
-            is RoomEvent.TrackSubscribed -> if (event.track is VideoTrack) {
-                remoteVideoSubscribed(event.track as VideoTrack,event.publication.source)
+    internal fun handleRoomEvent(next: Room, commandId: String, epoch: Long, event: RoomEvent) {
+        // A synchronous SDK callback must unwind its current unpublish/dispose
+        // before it may close the Room/FGS. Dispatch before taking Bridge as a
+        // worker may still hold StreamAudio's monitor. Revalidate when dispatched.
+        if (SdkCleanup.onSdkStack()) {
+            scope.launch(Dispatchers.Main) { yield(); handleRoomEvent(next, commandId, epoch, event) }
+            return
+        }
+        synchronized(this) {
+            if (room !== next || id != commandId || epoch != connectionEpoch.get()) return
+            when (event) {
+                is RoomEvent.TrackSubscribed -> if (event.track is VideoTrack) {
+                    remoteVideoSubscribed(event.track as VideoTrack,event.publication.source)
+                }
+                else if(event.track is AudioTrack){remoteAudioTracks++;remoteSound[event.track as AudioTrack]=event.publication.source;if(event.publication.source==Track.Source.SCREEN_SHARE_AUDIO)(event.track as AudioTrack).addSink(screenAudioSink);applyVolumes()}
+                is RoomEvent.TrackUnsubscribed -> if (event.track is VideoTrack) {
+                    remoteVideoUnsubscribed(event.track as VideoTrack)
+                }
+                else if(event.track is AudioTrack){remoteAudioTracks=maxOf(0,remoteAudioTracks-1);(event.track as AudioTrack).removeSink(screenAudioSink);remoteSound.remove(event.track)}
+                is RoomEvent.Reconnecting -> reconnecting()
+                is RoomEvent.Reconnected -> reconnected()
+                is RoomEvent.Disconnected -> close()
+                else -> Unit
             }
-            else if(event.track is AudioTrack){remoteAudioTracks++;remoteSound[event.track as AudioTrack]=event.publication.source;if(event.publication.source==Track.Source.SCREEN_SHARE_AUDIO)(event.track as AudioTrack).addSink(screenAudioSink);applyVolumes()}
-            is RoomEvent.TrackUnsubscribed -> if (event.track is VideoTrack) {
-                remoteVideoUnsubscribed(event.track as VideoTrack)
-            }
-            else if(event.track is AudioTrack){remoteAudioTracks=maxOf(0,remoteAudioTracks-1);(event.track as AudioTrack).removeSink(screenAudioSink);remoteSound.remove(event.track)}
-            is RoomEvent.Reconnecting -> reconnecting()
-            is RoomEvent.Reconnected -> reconnected()
-            is RoomEvent.Disconnected -> close()
-            else -> Unit
         }
     }
     @Synchronized internal fun reconnecting() {
@@ -786,27 +800,60 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
         if (closing.isNotEmpty()) closedId = closing
         connectionEpoch.incrementAndGet()
         microphoneIntent.incrementAndGet()
-        captures.close(); microphoneGain.retire(); microphoneWanted = false
-        (room?.lkObjects?.audioDeviceModule as? JavaAudioDeviceModule)?.setAudioRecordEnabled(false)
         releaseResources()
-        activity.callClosed(closing)
+        SdkCleanup(cleanupDiagnostics).step("call.closed") { activity.callClosed(closing) }.run()
     }
     private fun releaseResources() {
-        screenWarmup?.cancel();screenWarmup=null
-                        screenJob?.cancel(); screenJob = null
-        microphoneIntent.incrementAndGet(); microphoneFailureRequest = 0L; appliedInputId = ""
-        microphoneCancellation.complete(Unit)
-        microphonePermission?.complete(false); microphonePermission = null
-        eventJob?.cancel(); eventJob = null
-        detachLocalPreview()
-        remoteSink?.let { sink -> video?.removeRenderer(sink) }; remoteSink = null
-        video = null; remoteVideos.clear()
-        streamAudio?.close(); streamAudio=null; remoteSound.keys.forEach { it.removeSink(screenAudioSink) };remoteSound.clear();receivedScreenFrames.set(0);receivedScreenNonzero.set(0); microphoneWanted=false
+        // Retire before any external operation. Detach ALL fields before SDK callbacks
+        // can reenter: every action below closes only its captured old resource.
+        microphoneGain.retire()
+        microphoneIntent.incrementAndGet(); previewEpoch.incrementAndGet()
+        val oldCaptures = captures
+        val warmup = screenWarmup; screenWarmup = null
+        val screen = screenJob; screenJob = null
+        val events = eventJob; eventJob = null
+        val cancellation = microphoneCancellation; microphoneCancellation = CompletableDeferred()
+        val permission = microphonePermission; microphonePermission = null
+        val preview = localVideo; val previewSink = localSink; localVideo = null; localSink = null
+        val remote = video; val sink = remoteSink; video = null; remoteSink = null
+        val audio = streamAudio; streamAudio = null
+        val sound = remoteSound.keys.toList(); remoteSound.clear()
         val previousRoom = room; room = null
-        previousRoom?.disconnect(); previousRoom?.release()
-        val engine = videoEngine; videoEngine = null; engine?.close()
-        connected = false; remoteVideo = false; remoteAudioTracks = 0; frame.set(null); id = ""; cameraOwner = 0; screenOwner = 0; captures.close(); microphoneGain.muted = true
-        senderStats="{}";receiverStats="{}";fallback=""
+        val engine = videoEngine; videoEngine = null
+        remoteVideos.clear(); localFrame = null; localFrames.set(0); lastLocalFrame.set(0)
+        receivedScreenFrames.set(0); receivedScreenNonzero.set(0)
+        microphoneWanted = false; microphoneFailureRequest = 0L; appliedInputId = ""
+        connected = false; remoteVideo = false; remoteAudioTracks = 0; frame.set(null)
+        id = ""; cameraOwner = 0; screenOwner = 0
+        senderStats = "{}"; receiverStats = "{}"; fallback = ""
+        var admDisabled = false
+        var roomReleased = false
+        val cleanup = SdkCleanup(cleanupDiagnostics)
+            .step("adm.disable", retry = true) {
+                (previousRoom?.lkObjects?.audioDeviceModule as? JavaAudioDeviceModule)?.setAudioRecordEnabled(false)
+                admDisabled = true
+            }
+            .step("capture.invalidate") { oldCaptures.close() }
+            .step("warmup.cancel") { warmup?.cancel() }
+            .step("screen.cancel") { screen?.cancel() }
+            .step("microphone.cancel") { cancellation.complete(Unit) }
+            .step("permission.cancel") { permission?.complete(false) }
+            .step("events.cancel") { events?.cancel() }
+            .step("preview.remove", retry = true) { if (previewSink != null) preview?.removeRenderer(previewSink) }
+            .step("renderer.remove", retry = true) { if (sink != null) remote?.removeRenderer(sink) }
+            .step("stream.close") { audio?.close() }
+        sound.forEach { track -> cleanup.step("sink.remove", retry = true) { track.removeSink(screenAudioSink) } }
+        cleanup.step("room.disconnect", retry = true) { previousRoom?.disconnect() }
+            // release may partially dispose native state; one attempt, then engine fallback.
+            .step("room.release") { previousRoom?.release(); roomReleased = true }
+            .step("adm.mute.fallback", retry = true) {
+                // Independent Java-side silence gate if disable/release was uncertain.
+                // Never release an opaque native ADM pointer twice after partial failure.
+                if (!admDisabled || !roomReleased)
+                    (previousRoom?.lkObjects?.audioDeviceModule as? JavaAudioDeviceModule)?.setMicrophoneMute(true)
+            }
+            .step("engine.close") { engine?.close() }
+            .run()
     }
     fun destroy() { close(); controls.values.forEach { it.close() }; scope.cancel() }
 }
