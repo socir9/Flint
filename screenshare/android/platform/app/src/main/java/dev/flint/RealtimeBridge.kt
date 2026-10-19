@@ -347,7 +347,11 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                 }
                 val startingIntent = microphoneIntent.get()
                 if (!ensureMicrophonePermission()) {
-                    if (epoch == connectionEpoch.get()) { close(); id = commandId; error = "Microphone permission was denied or timed out." }
+                    synchronized(this@RealtimeBridge) {
+                        if (epoch == connectionEpoch.get() && id == commandId) {
+                            close(); id = commandId; error = "Microphone permission was denied or timed out."
+                        }
+                    }
                     return@launch
                 }
                 if (epoch != connectionEpoch.get() || id != commandId) return@launch
@@ -371,7 +375,9 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                     screenShareTrackPublishDefaults=VideoTrackPublishDefaults(videoCodec="h264",simulcast=false))) }
                 catch (_: Exception) {
                     engine.close()
-                    if (epoch == connectionEpoch.get() && id == commandId) error = "Android media engine could not start."
+                    synchronized(this@RealtimeBridge) {
+                        if (epoch == connectionEpoch.get() && id == commandId) error = "Android media engine could not start."
+                    }
                     return@launch
                 }
                 synchronized(this@RealtimeBridge) {
@@ -383,29 +389,17 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                 }
                 eventJob = scope.launch {
                     next.events.collect { event ->
-                        if (room !== next || id != commandId || epoch != connectionEpoch.get()) return@collect
-                        when (event) {
-                            is RoomEvent.TrackSubscribed -> if (event.track is VideoTrack) {
-                                remoteVideoSubscribed(event.track as VideoTrack,event.publication.source)
-                            }
-                            else if(event.track is AudioTrack){remoteAudioTracks++;remoteSound[event.track as AudioTrack]=event.publication.source;if(event.publication.source==Track.Source.SCREEN_SHARE_AUDIO)(event.track as AudioTrack).addSink(screenAudioSink);applyVolumes()}
-                            is RoomEvent.TrackUnsubscribed -> if (event.track is VideoTrack) {
-                                remoteVideoUnsubscribed(event.track as VideoTrack)
-                            }
-                            else if(event.track is AudioTrack){remoteAudioTracks=maxOf(0,remoteAudioTracks-1);(event.track as AudioTrack).removeSink(screenAudioSink);remoteSound.remove(event.track)}
-                            is RoomEvent.Reconnecting -> reconnecting()
-                            is RoomEvent.Reconnected -> reconnected()
-                            is RoomEvent.Disconnected -> close()
-                            else -> Unit
-                        }
+                        handleRoomEvent(next, commandId, epoch, event)
                     }
                 }
                 try {
                     next.connect(data.getString("url"), data.getString("token"))
-                    if (room !== next || id != commandId || epoch != connectionEpoch.get()) { next.disconnect(); return@launch }
-                    val input = data.optString("device").ifEmpty { selectedInputId }
-                    if (input.isNotEmpty()) selectedInputId = input
-                    applyInputDevice(next, input)
+                    synchronized(this@RealtimeBridge) {
+                        if (room !== next || id != commandId || epoch != connectionEpoch.get()) { next.disconnect(); return@launch }
+                        val input = data.optString("device").ifEmpty { selectedInputId }
+                        if (input.isNotEmpty()) selectedInputId = input
+                        applyInputDevice(next, input)
+                    }
                     completeStartup(next, commandId, epoch, microphone, startingTransport, startingIntent)
                 } catch (_: Exception) {
                     synchronized(this@RealtimeBridge) {
@@ -591,8 +585,15 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                         if (action == "rtcVideo" || action == "rtcVideoStop") {
                             if (!captures.owns(source,requestGeneration)) return@withLock
                             try { stopSource(current,source) }
-                            catch (_: Exception) { close() }
-                            captures.complete(source,requestGeneration,"failed")
+                            catch (_: Exception) {
+                                synchronized(this@RealtimeBridge) {
+                                    if (id == commandId && commandEpoch == connectionEpoch.get() && room === current) close()
+                                }
+                            }
+                            synchronized(this@RealtimeBridge) {
+                                if (id == commandId && commandEpoch == connectionEpoch.get() && room === current)
+                                    captures.complete(source,requestGeneration,"failed")
+                            }
                         }
                         error = "Android media action failed. Retry after checking permissions."
                         if (action == "rtcMute") {
@@ -629,8 +630,10 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                 }
             }
             catch (_: Exception) {
-                if (id == commandId && commandEpoch == connectionEpoch.get() && room === commandRoom) {
-                    close(); error = "Android media control failed. Reconnect the call."
+                synchronized(this@RealtimeBridge) {
+                    if (id == commandId && commandEpoch == connectionEpoch.get() && room === commandRoom) {
+                        close(); error = "Android media control failed. Reconnect the call."
+                    }
                 }
             }
         }
@@ -714,6 +717,25 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                     }
                 }
             }
+        }
+    }
+    // Validate and dispatch together: an old callback waiting for this monitor
+    // must not apply close/reconnect to a replacement that acquired it first.
+    @Synchronized internal fun handleRoomEvent(next: Room, commandId: String, epoch: Long, event: RoomEvent) {
+        if (room !== next || id != commandId || epoch != connectionEpoch.get()) return
+        when (event) {
+            is RoomEvent.TrackSubscribed -> if (event.track is VideoTrack) {
+                remoteVideoSubscribed(event.track as VideoTrack,event.publication.source)
+            }
+            else if(event.track is AudioTrack){remoteAudioTracks++;remoteSound[event.track as AudioTrack]=event.publication.source;if(event.publication.source==Track.Source.SCREEN_SHARE_AUDIO)(event.track as AudioTrack).addSink(screenAudioSink);applyVolumes()}
+            is RoomEvent.TrackUnsubscribed -> if (event.track is VideoTrack) {
+                remoteVideoUnsubscribed(event.track as VideoTrack)
+            }
+            else if(event.track is AudioTrack){remoteAudioTracks=maxOf(0,remoteAudioTracks-1);(event.track as AudioTrack).removeSink(screenAudioSink);remoteSound.remove(event.track)}
+            is RoomEvent.Reconnecting -> reconnecting()
+            is RoomEvent.Reconnected -> reconnected()
+            is RoomEvent.Disconnected -> close()
+            else -> Unit
         }
     }
     @Synchronized internal fun reconnecting() {

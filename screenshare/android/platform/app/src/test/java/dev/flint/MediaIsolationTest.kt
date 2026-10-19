@@ -385,6 +385,45 @@ class MediaIsolationTest {
         assertTrue(f.state().getBoolean("microphoneRequiresUserAction"))
         f.bridge.destroy()
     }
+    @Test fun oldDisconnectedEventWaitingOnBridgeCannotCloseReplacement()=runTest {
+        val f=Fixture(this); f.publications()
+        val scope=f.bridge.javaClass.getDeclaredField("scope").also {it.isAccessible=true}.get(f.bridge) as kotlinx.coroutines.CoroutineScope
+        scope.coroutineContext[kotlinx.coroutines.Job]!!.cancel() // no new EGL startup in this callback test
+        val executor=java.util.concurrent.Executors.newSingleThreadExecutor()
+        val worker=java.util.concurrent.atomic.AtomicReference<Thread>()
+        val event=mock(io.livekit.android.events.RoomEvent.Disconnected::class.java)
+        lateinit var future:java.util.concurrent.Future<*>
+        try {
+            synchronized(f.bridge) {
+                future=executor.submit {
+                    worker.set(Thread.currentThread())
+                    f.bridge.handleRoomEvent(f.room,"fixture",0,event)
+                }
+                val bean=Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null)
+                val getInfo=Class.forName("java.lang.management.ThreadMXBean").getMethod("getThreadInfo",java.lang.Long.TYPE)
+                val getLock=Class.forName("java.lang.management.ThreadInfo").getMethod("getLockInfo")
+                val getHash=Class.forName("java.lang.management.LockInfo").getMethod("getIdentityHashCode")
+                val deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(10)
+                while (true) {
+                    check(!future.isDone); check(System.nanoTime()<deadline)
+                    val thread=worker.get()
+                    if (thread?.state==Thread.State.BLOCKED) {
+                        val lock=getLock.invoke(getInfo.invoke(bean,thread.id))
+                        if (lock!=null && getHash.invoke(lock)==System.identityHashCode(f.bridge)) break
+                    }
+                    Thread.yield()
+                }
+                assertEquals("OK",f.bridge.request("rtcConnect","""{"id":"new","url":"fixture","token":"fixture","microphone":false}"""))
+            }
+            future.get(10,java.util.concurrent.TimeUnit.SECONDS)
+            val id=f.bridge.javaClass.getDeclaredField("id").also {it.isAccessible=true}.get(f.bridge)
+            assertEquals("new",id)
+            verify(f.activity,never()).callClosed("new")
+        } finally {
+            executor.shutdownNow(); assertTrue(executor.awaitTermination(10,java.util.concurrent.TimeUnit.SECONDS))
+            f.bridge.destroy()
+        }
+    }
     @Test fun retiredRoomPublicationCannotRestoreAudioOrTouchReplacement()=runTest {
         val f=Fixture(this); f.publications()
         var completion:kotlin.coroutines.Continuation<Boolean>?=null
