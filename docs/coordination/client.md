@@ -404,3 +404,14 @@ ARM64, Gradle/JUnit i Clippy Linux/Android PASS; końcowa regresja Rust: 326 PAS
 1 FAIL snapshot ACK z B, 16 ignored. Wcześniejszy test kontrolny PASS, problem
 intermittent nie jest naprawiony w F. Windows i natywny Android NOT RUN.
 [Raport i Test Evidence](../../screenshare/docs/STAGE_F_UPLOAD_IMPORT_BACK.md).
+
+
+## 2026-10-20 — Stage F: integracja z E po merge #223
+
+Merge kodu `81a982a181d75b3f05b072f2f2aeae8bfa7451f2` zachowuje F `e5aeabf`
+oraz integration/E `dc66df4`, razem z C/D i #225/#226. Sześć konfliktów rozwiązano
+semantycznie; procesowy CallSession/FGS/Room i static ImportStore/leases współistnieją.
+Nowa regresja: Rust377 PASS/17 ignored, JVM110 PASS, Slint21 PASS, ACK140/140;
+ARM64/JNI, Gradle, Clippy i aktualny APK16KiB exit0. Android runtime/Windows NOT RUN.
+[Raport, nazwy konfliktów i nowe dowody](../../screenshare/docs/STAGE_F_CONFLICT_RESOLUTION.md).
+PR #224 nadal do oceny; ten etap nie scala go do integration ani nie wdraża produktu.
