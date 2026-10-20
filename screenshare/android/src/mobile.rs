@@ -1,4 +1,4 @@
-use crate::{native, AppWindow, ChatAudio};
+use crate::{native, AppWindow};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::{
     cell::RefCell,
@@ -191,6 +191,7 @@ fn run_authenticated() -> Result<(), slint::PlatformError> {
     let account = hub.clone();
     app.on_session_ready(move || {
         if let (Some(app), Some(user)) = (weak.upgrade(), account.current_user()) {
+            let _ = native::request("importAccount", &user.id.to_string());
             crate::profile::setup_account(
                 &app,
                 account
@@ -214,6 +215,7 @@ fn run_authenticated() -> Result<(), slint::PlatformError> {
     });
     let weak = app.as_weak();
     app.on_session_cleared(move || {
+        let _ = native::request("importAccount", "");
         if let Some(app) = weak.upgrade() {
             app.set_profile_name("".into());
             app.set_profile_email("".into());
@@ -237,43 +239,7 @@ fn run_authenticated() -> Result<(), slint::PlatformError> {
             );
         }
     });
-    let weak = app.as_weak();
-    app.on_mobile_back(move || {
-        let Some(app) = weak.upgrade() else { return };
-        if app.get_incoming_preview() {
-            app.set_incoming_preview(false);
-        } else if !app.get_chat_reply_label().is_empty() {
-            app.invoke_chat_cancel_reply();
-        } else if app.global::<crate::CustomTheme>().get_opened() {
-            app.global::<crate::CustomTheme>().invoke_dismissed();
-        } else if app.get_mobile_emoji_open() {
-            app.set_mobile_emoji_open(false);
-        } else if app.get_mobile_drawer_open() {
-            app.set_mobile_drawer_open(false);
-        } else if app.get_media_fullscreen() {
-            app.invoke_media_fullscreen_toggled(app.global::<ChatAudio>().get_path());
-        } else if app.get_call_fullscreen() {
-            app.invoke_call_fullscreen_toggled();
-        } else if app.get_media_open() {
-            app.invoke_media_dismissed();
-        } else if app.get_call_open() {
-            app.set_call_open(false);
-        } else if app.get_chat_friend_open() {
-            app.set_chat_friend_open(false);
-        } else if app.get_peer_profile_open() {
-            app.set_peer_profile_open(false);
-        } else if app.get_profile_color_dialog() {
-            app.set_profile_color_dialog(false);
-        } else if !app.get_profile_account_dialog().is_empty() {
-            app.set_profile_account_dialog("".into());
-        } else if app.get_register_visible() {
-            app.invoke_register_back();
-        } else if app.get_page() != 0 {
-            app.set_page(0);
-        } else {
-            let _ = native::request("background", "");
-        }
-    });
+    crate::mobile_back::setup(&app);
     let mute_hub = hub.clone();
     let weak = app.as_weak();
     app.on_call_mute_changed(move || {

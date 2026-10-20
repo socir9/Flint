@@ -1324,6 +1324,8 @@ impl Hub {
         let mut attachment = None;
         if let Some(remote) = message.attachments.first() {
             attachment = Some(Attachment {
+                #[cfg(target_os = "android")]
+                import_lease: None,
                 path: self
                     .files
                     .lock()
@@ -2023,6 +2025,8 @@ impl Hub {
                 for attempt in attempts {
                     let _ = api.cancel_upload_attempt(&mut *attempt.lock().await).await;
                 }
+                #[cfg(target_os = "android")]
+                let _ = crate::native::request("importCleanup", "");
             }
             Command::Refresh => {
                 let revision = self.refresh_revision.load(Ordering::Acquire);
@@ -2697,6 +2701,8 @@ impl ChatBackend for ChatAdapter {
             .attachments
             .iter()
             .map(|a| Attachment {
+                #[cfg(target_os = "android")]
+                import_lease: None,
                 path: files
                     .get(&a.upload_id)
                     .map(|f| f.path().to_path_buf())

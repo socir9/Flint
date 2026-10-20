@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"/workspace/orbitchat-cloud/cache/target/debug/deps/screenshare-b576a9ddb276bd90\", \"backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\", \"--exact\", \"--test-threads=1\"]",
+  "started": "2026-10-17T14:26:12.592167+00:00",
+  "finished": "2026-10-17T14:26:12.908442+00:00",
+  "duration_seconds": 0.315702,
+  "exitCode": 0,
+  "result": "PASS",
+  "container_cpu": {
+    "limit": "200000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 622096,
+    "nr_periods_delta": 3,
+    "nr_throttled_delta": 1,
+    "throttled_usec_delta": 2716
+  }
+}

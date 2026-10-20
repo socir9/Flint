@@ -294,7 +294,11 @@ enum Picker {
     Background,
 }
 enum Picked {
-    Image(PathBuf),
+    Image {
+        path: PathBuf,
+        #[cfg(target_os = "android")]
+        _import: std::sync::Arc<crate::import_lease::ImportLease>,
+    },
 }
 fn dialog(args: &[String], fallback: &[String]) -> Result<Option<String>, String> {
     #[cfg(target_os = "android")]
@@ -376,12 +380,18 @@ fn choose(kind: Picker) -> Result<Option<Picked>, String> {
                 return Ok(None);
             };
             let path = PathBuf::from(path);
+            #[cfg(target_os = "android")]
+            let import = crate::import_lease::ImportLease::claim(&path)?;
             let metadata =
                 std::fs::metadata(&path).map_err(|_| "That picture is no longer available.")?;
             if !metadata.is_file() || metadata.len() > 25 * 1024 * 1024 {
                 return Err("Choose an image smaller than 25 MB.".into());
             }
-            Ok(Some(Picked::Image(path)))
+            Ok(Some(Picked::Image {
+                path,
+                #[cfg(target_os = "android")]
+                _import: import,
+            }))
         }
     }
 }
@@ -414,7 +424,11 @@ fn start_picker(app: &AppWindow, shared: &Rc<RefCell<State>>, kind: Picker) {
             state.picker.stop();
             state.busy = false;
             match result {
-                Ok(Some(Picked::Image(path))) => {
+                Ok(Some(Picked::Image {
+                    path,
+                    #[cfg(target_os = "android")]
+                    _import,
+                })) => {
                     let directory = state.path.parent().unwrap_or(Path::new(".")).join("images");
                     let saved = screenshare::profile_images::persist(&path, &directory, matches!(kind, Picker::Background));
                     match saved.and_then(|path| screenshare::profile_images::load(&path).map(|image| (path, image))) {

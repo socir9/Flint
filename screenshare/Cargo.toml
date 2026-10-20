@@ -65,6 +65,7 @@ libc = "0.2"
 ring = "=0.17.14"
 
 [dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
 axum = { version = "0.8", features = ["ws"] }
 
 [build-dependencies]

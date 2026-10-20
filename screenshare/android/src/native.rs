@@ -15,6 +15,8 @@ struct Activity {
     object: Mutex<Option<GlobalRef>>,
 }
 static ACTIVITY: OnceLock<Activity> = OnceLock::new();
+// A Class reference keeps static import ownership available without retaining an Activity.
+static IMPORT_CLASS: OnceLock<GlobalRef> = OnceLock::new();
 // Only the application-context owner is retained across Activity destruction.
 static SERVICES: OnceLock<Activity> = OnceLock::new();
 
@@ -58,7 +60,13 @@ pub extern "system" fn Java_dev_flint_FlintActivity_nativeSetActivity(
     _: JClass,
     object: JObject,
 ) {
-    if let (Ok(vm), Ok(object)) = (env.get_java_vm(), env.new_global_ref(object)) {
+    let class = env
+        .get_object_class(&object)
+        .and_then(|class| env.new_global_ref(class));
+    if let (Ok(vm), Ok(object), Ok(import_class)) =
+        (env.get_java_vm(), env.new_global_ref(object), class)
+    {
+        let _ = IMPORT_CLASS.set(import_class);
         if let Some(activity) = ACTIVITY.get() {
             *activity.object.lock().unwrap() = Some(object);
         } else {
@@ -70,20 +78,44 @@ pub extern "system" fn Java_dev_flint_FlintActivity_nativeSetActivity(
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum RequestOwner {
+    Process,
+    Imports,
+    Activity,
+}
+fn request_owner(action: &str) -> RequestOwner {
+    if action.starts_with("import") {
+        RequestOwner::Imports
+    } else if action.starts_with("rtc")
+        || matches!(
+            action,
+            "audioRoute" | "files" | "sessionRead" | "sessionWrite" | "sessionClear"
+        )
+    {
+        RequestOwner::Process
+    } else {
+        RequestOwner::Activity
+    }
+}
+
 pub fn request(action: &str, payload: &str) -> Result<String, String> {
-    let activity = owner(
-        action.starts_with("rtc")
-            || matches!(
-                action,
-                "audioRoute" | "files" | "sessionRead" | "sessionWrite" | "sessionClear"
-            ),
-    )?;
-    let object = activity
-        .object
-        .lock()
-        .unwrap()
-        .clone()
-        .ok_or("Android activity closed.")?;
+    let target = request_owner(action);
+    let activity = owner(target == RequestOwner::Process)?;
+    let object = activity.object.lock().unwrap().clone();
+    // Only static import requests may survive a cleared Activity reference.
+    let import_class = if target == RequestOwner::Imports {
+        Some(
+            IMPORT_CLASS
+                .get()
+                .ok_or("Android import owner is not ready.")?,
+        )
+    } else {
+        if object.is_none() {
+            return Err("Android activity closed.".into());
+        }
+        None
+    };
     let mut env = activity
         .vm
         .attach_current_thread()
@@ -94,14 +126,22 @@ pub fn request(action: &str, payload: &str) -> Result<String, String> {
         .with_local_frame(16, |env| {
             let action = JObject::from(env.new_string(action)?);
             let payload = JObject::from(env.new_string(payload)?);
-            let result = env
-                .call_method(
-                    object.as_obj(),
+            let arguments = [JValue::Object(&action), JValue::Object(&payload)];
+            let signature = "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;";
+            let result = if let Some(import_class) = import_class {
+                // A class reference does not retain an Activity. Leases must still
+                // release after onDestroy and during Activity recreation.
+                let class: &JClass = import_class.as_obj().into();
+                env.call_static_method(class, "importRequest", signature, &arguments)?
+            } else {
+                env.call_method(
+                    object.as_ref().unwrap().as_obj(),
                     "request",
-                    "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
-                    &[JValue::Object(&action), JValue::Object(&payload)],
+                    signature,
+                    &arguments,
                 )?
-                .l()?;
+            }
+            .l()?;
             let result = JString::from(result);
             let text: String = env.get_string(&result)?.into();
             Ok::<_, jni::errors::Error>(text)
@@ -278,4 +318,50 @@ pub extern "system" fn Java_dev_flint_FlintActivity_nativeVideoReadbackCheck(
     env.new_string(result)
         .map(|s| s.into_raw())
         .unwrap_or(std::ptr::null_mut())
+}
+
+#[cfg(test)]
+mod ownership_tests {
+    use super::{request_owner, RequestOwner};
+
+    #[test]
+    fn calls_and_session_storage_stay_process_owned() {
+        for action in [
+            "rtcConnect",
+            "rtcClose",
+            "rtcMute",
+            "rtcState",
+            "audioRoute",
+            "files",
+            "sessionRead",
+            "sessionWrite",
+            "sessionClear",
+        ] {
+            assert_eq!(request_owner(action), RequestOwner::Process, "{action}");
+        }
+    }
+    #[test]
+    fn import_leases_use_static_owner_and_visual_work_uses_activity() {
+        for action in [
+            "importRoot",
+            "importAccount",
+            "importClaim",
+            "importRelease",
+            "importCleanup",
+            "importStats",
+        ] {
+            assert_eq!(request_owner(action), RequestOwner::Imports, "{action}");
+        }
+        for action in [
+            "pick",
+            "result",
+            "background",
+            "shutdown",
+            "mediaState",
+            "thumbnailImage",
+            "thumbnailVideo",
+        ] {
+            assert_eq!(request_owner(action), RequestOwner::Activity, "{action}");
+        }
+    }
 }

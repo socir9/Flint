@@ -13,12 +13,14 @@ mod media_state;
 pub mod chat;
 #[path = "../../src/diagnostics.rs"]
 pub mod diagnostics;
+pub mod import_lease;
 #[path = "../../src/login.rs"]
 pub mod login;
 #[path = "../../src/media_join.rs"]
 pub mod media_join;
 pub mod media_stats;
 pub mod mobile;
+mod mobile_back;
 pub mod native;
 pub mod network;
 #[path = "../../src/profile.rs"]

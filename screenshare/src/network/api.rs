@@ -29,6 +29,9 @@ mod resumable_download;
 #[cfg(test)]
 #[path = "transfer_tests.rs"]
 mod transfer_tests;
+#[cfg(test)]
+#[path = "upload_completion_tests.rs"]
+mod upload_completion_tests;
 pub use file_transfer::DownloadedFile;
 
 const JSON_LIMIT: usize = 4 * 1024 * 1024;
@@ -56,6 +59,7 @@ pub struct UploadAttempt {
     prepare_started: bool,
     prepared: Option<PreparedUpload>,
     stored: bool,
+    complete_started: bool,
     multipart: Option<Uuid>,
     multipart_nonce: Option<Uuid>,
     journal_directory: Option<std::path::PathBuf>,
@@ -1325,13 +1329,19 @@ impl ApiClient {
             attempt.stored = true;
         }
         let session_cancel = self.cancel_token().await;
-        let mut upload: Upload = self
-            .mutate(
+        // A transport error or cancellation after sending POST is ambiguous.
+        // Reconcile the known upload on an explicit retry; never repeat complete.
+        let mut upload: Upload = if attempt.complete_started {
+            self.get(&format!("uploads/{}", prepared.id)).await?
+        } else {
+            attempt.complete_started = true;
+            self.mutate(
                 Method::POST,
                 &format!("uploads/{}/complete", prepared.id),
                 Some(json!({})),
             )
-            .await?;
+            .await?
+        };
         for _ in 0..60 {
             match upload.state.as_str() {
                 "ready" => return Ok(upload),

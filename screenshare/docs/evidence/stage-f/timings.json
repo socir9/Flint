@@ -1,0 +1,212 @@
+{
+  "started": "2026-10-17T13:54:57.712299+00:00",
+  "finished": "2026-10-17T14:48:25.590611+00:00",
+  "boundary_basis": "explicit task boundaries",
+  "wall_seconds": 3207.878312,
+  "command_seconds_sum": 2155.289605,
+  "measured_wall_seconds": 1917.822343,
+  "unmeasured_wall_seconds": 1290.055969,
+  "note": "Unmeasured time includes analysis, editing, transfers and unrecorded operations; it is not idle time.",
+  "slowest": [
+    {
+      "name": "workspace-corrected",
+      "seconds": 702.178117,
+      "result": "FAIL"
+    },
+    {
+      "name": "rust-final",
+      "seconds": 229.963778,
+      "result": "FAIL"
+    },
+    {
+      "name": "rust-all-tests",
+      "seconds": 166.324017,
+      "result": "PASS"
+    },
+    {
+      "name": "android-preview-green",
+      "seconds": 148.32193,
+      "result": "PASS"
+    },
+    {
+      "name": "gradle-compilation",
+      "seconds": 113.912968,
+      "result": "FAIL"
+    },
+    {
+      "name": "upload-red",
+      "seconds": 106.6517,
+      "result": "PASS"
+    },
+    {
+      "name": "android-arm64",
+      "seconds": 90.116676,
+      "result": "FAIL"
+    },
+    {
+      "name": "back-red",
+      "seconds": 88.150783,
+      "result": "FAIL"
+    },
+    {
+      "name": "upload-regression-red",
+      "seconds": 52.291199,
+      "result": "FAIL"
+    },
+    {
+      "name": "picker-owner-red-actual",
+      "seconds": 47.203448,
+      "result": "FAIL"
+    },
+    {
+      "name": "android-arm64-tools",
+      "seconds": 46.967936,
+      "result": "FAIL"
+    },
+    {
+      "name": "workspace",
+      "seconds": 40.426067,
+      "result": "FAIL"
+    },
+    {
+      "name": "gradle-lifetime-final",
+      "seconds": 37.062208,
+      "result": "PASS"
+    },
+    {
+      "name": "android-arm64-sdk",
+      "seconds": 36.335361,
+      "result": "PASS"
+    },
+    {
+      "name": "android-preview-final",
+      "seconds": 31.876985,
+      "result": "PASS"
+    },
+    {
+      "name": "gradle-green",
+      "seconds": 26.469931,
+      "result": "PASS"
+    },
+    {
+      "name": "clippy-linux",
+      "seconds": 25.766712,
+      "result": "PASS"
+    },
+    {
+      "name": "upload-green",
+      "seconds": 25.682894,
+      "result": "PASS"
+    },
+    {
+      "name": "android-bootstrap",
+      "seconds": 24.558076,
+      "result": "PASS"
+    },
+    {
+      "name": "clippy-android",
+      "seconds": 23.848465,
+      "result": "PASS"
+    },
+    {
+      "name": "gradle-final",
+      "seconds": 21.10675,
+      "result": "PASS"
+    },
+    {
+      "name": "android-arm64-final",
+      "seconds": 17.867582,
+      "result": "PASS"
+    },
+    {
+      "name": "upload-red-controlled",
+      "seconds": 17.802412,
+      "result": "FAIL"
+    },
+    {
+      "name": "android-arm64-head",
+      "seconds": 16.934822,
+      "result": "PASS"
+    },
+    {
+      "name": "android-rust-target",
+      "seconds": 3.400772,
+      "result": "PASS"
+    },
+    {
+      "name": "java-final-corrected",
+      "seconds": 2.528611,
+      "result": "PASS"
+    },
+    {
+      "name": "java-ownership-final",
+      "seconds": 2.20969,
+      "result": "PASS"
+    },
+    {
+      "name": "fmt-global",
+      "seconds": 2.17609,
+      "result": "FAIL"
+    },
+    {
+      "name": "java-memory-final",
+      "seconds": 1.918738,
+      "result": "PASS"
+    },
+    {
+      "name": "java-green",
+      "seconds": 1.326487,
+      "result": "PASS"
+    },
+    {
+      "name": "import-baseline-red",
+      "seconds": 0.987778,
+      "result": "FAIL"
+    },
+    {
+      "name": "picker-owner-red",
+      "seconds": 0.615467,
+      "result": "PASS"
+    },
+    {
+      "name": "import-lease-head",
+      "seconds": 0.568229,
+      "result": "PASS"
+    },
+    {
+      "name": "fmt-baseline",
+      "seconds": 0.565858,
+      "result": "FAIL"
+    },
+    {
+      "name": "android-arm64-configured",
+      "seconds": 0.565635,
+      "result": "FAIL"
+    },
+    {
+      "name": "snapshot-ack-exact",
+      "seconds": 0.315702,
+      "result": "PASS"
+    },
+    {
+      "name": "java-final",
+      "seconds": 0.218367,
+      "result": "FAIL"
+    },
+    {
+      "name": "fmt-final-new",
+      "seconds": 0.035641,
+      "result": "PASS"
+    },
+    {
+      "name": "fmt-new",
+      "seconds": 0.032112,
+      "result": "PASS"
+    },
+    {
+      "name": "snapshot-ack-control",
+      "seconds": 0.003611,
+      "result": "PASS"
+    }
+  ]
+}

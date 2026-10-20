@@ -64,7 +64,14 @@ fn publish(app: &AppWindow, preferences: &Preferences) {
                 values[i]
                     .as_ref()
                     .and_then(|p| p.file_name())
-                    .map(|s| s.to_string_lossy().into_owned())
+                    .map(|s| {
+                        let name = s.to_string_lossy().into_owned();
+                        if name == format!("slot-{i}") {
+                            "Custom sound".into()
+                        } else {
+                            name
+                        }
+                    })
                     .unwrap_or_else(|| format!("Default · {}", DEFAULT_NAMES[i]))
                     .into()
             })
@@ -101,16 +108,33 @@ fn validate(path: &Path) -> Result<(), String> {
     }
 }
 #[cfg(target_os = "android")]
-fn choose() -> Result<Option<PathBuf>, String> {
+fn choose(index: usize) -> Result<Option<PathBuf>, String> {
     crate::native::pick("audio/*").and_then(|path| {
-        if let Some(ref path) = path {
-            validate(path)?;
-        }
-        Ok(path)
+        let Some(path) = path else { return Ok(None) };
+        let _import = crate::import_lease::ImportLease::claim(&path)?;
+        validate(&path)?;
+        // Settings own three durable slots; they must not reference a temporary
+        // SAF import that startup cleanup can remove.
+        let imports = crate::import_lease::root()?;
+        let directory = imports
+            .parent()
+            .ok_or("Invalid private import storage.")?
+            .join("flint/sound-files");
+        std::fs::create_dir_all(&directory).map_err(|_| "Could not retain app sound.")?;
+        let mut saved = tempfile::NamedTempFile::new_in(&directory)
+            .map_err(|_| "Could not retain app sound.")?;
+        let mut source = std::fs::File::open(&path).map_err(|_| "Could not open app sound.")?;
+        std::io::copy(&mut source, &mut saved)
+            .map_err(|_| "Could not retain app sound; check free space.")?;
+        let destination = directory.join(format!("slot-{index}"));
+        saved
+            .persist(&destination)
+            .map_err(|_| "Could not commit app sound.")?;
+        Ok(Some(destination))
     })
 }
 #[cfg(not(target_os = "android"))]
-fn choose() -> Result<Option<PathBuf>, String> {
+fn choose(_index: usize) -> Result<Option<PathBuf>, String> {
     let output = Command::new("zenity")
         .args([
             "--file-selection",
@@ -161,7 +185,7 @@ pub fn setup(app: &AppWindow, path: PathBuf) -> Runtime {
         app.set_sound_status("".into());
         let sender = sender.clone();
         std::thread::spawn(move || {
-            let _ = sender.send((index as usize, choose()));
+            let _ = sender.send((index as usize, choose(index as usize)));
         });
     });
     let values = preferences.clone();

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"rustfmt\", \"--edition\", \"2021\", \"--config\", \"skip_children=true\", \"--check\", \"screenshare/android/src/import_lease.rs\", \"screenshare/android/src/mobile_back.rs\", \"screenshare/src/network/upload_completion_tests.rs\", \"screenshare/android/preview/tests/back_navigation.rs\", \"screenshare/android/preview/tests/import_leases.rs\", \"screenshare/android/preview/tests/native_boundary.rs\"]",
+  "started": "2026-10-17T14:39:56.833335+00:00",
+  "finished": "2026-10-17T14:39:56.869594+00:00",
+  "duration_seconds": 0.035641,
+  "exitCode": 0,
+  "result": "PASS",
+  "container_cpu": {
+    "limit": "200000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 66892,
+    "nr_periods_delta": 1,
+    "nr_throttled_delta": 0,
+    "throttled_usec_delta": 0
+  }
+}
