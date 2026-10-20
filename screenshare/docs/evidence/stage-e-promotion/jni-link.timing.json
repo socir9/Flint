@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-17T17:46:46.940005+00:00",
+  "finished": "2026-10-17T17:53:55.843262+00:00",
+  "child_wall_seconds": 428.86836,
+  "cache_wait_seconds": 1.9e-05,
+  "exit_code": 0,
+  "receipt": "jni-link.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

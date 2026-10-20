@@ -40,6 +40,7 @@ public class FlintActivity extends NativeActivity {
     private volatile AudioRecord recorder;
     private volatile String preferredInput="";
     private RealtimeBridge rtc;
+    private CallSession callSession;
     private volatile boolean rtcPreviewVisible;
     public boolean isRtcPreviewVisible() { return rtcPreviewVisible; }
     private SessionStore sessions;
@@ -48,15 +49,17 @@ public class FlintActivity extends NativeActivity {
         final String id; final long generation;
         RtcShareRequest(String id,long generation){this.id=id;this.generation=generation;}
     }
-    private final Map<Integer,RtcShareRequest> rtcShares = new HashMap<>();
-    private int nextRtcShareCode = 1000;
+    private static final Map<Integer,RtcShareRequest> rtcShares = new ConcurrentHashMap<>();
+    private static final AtomicInteger nextRtcShareCode = new AtomicInteger(1000);
     private final AtomicInteger micGeneration = new AtomicInteger();
 
     @Override public void onCreate(Bundle state) {
         System.loadLibrary("flint_android");
         sessions=new SessionStore(this);
         updater=new AndroidUpdater(this);
-        rtc=new RealtimeBridge(this);
+        callSession=CallSession.get(this);
+        callSession.attach(this);
+        rtc=callSession.getBridge();
         nativeSetActivity(this);
         super.onCreate(state);
         getWindow().setStatusBarColor(0xff121417);
@@ -66,6 +69,8 @@ public class FlintActivity extends NativeActivity {
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,FlintActivity::nativeBack);
     }
     @Override public void onBackPressed() { nativeBack(); }
+    @Override protected void onStart() { super.onStart(); callSession.visibility(this,true); }
+    @Override protected void onStop() { callSession.visibility(this,false); super.onStop(); }
     @Override protected void onResume() { rtcPreviewVisible=true; nativeSetActivity(this); super.onResume(); }
     @Override protected void onPause() { rtcPreviewVisible=false; super.onPause(); stopMicrophone(); if(originalVideo!=null)originalVideo.pause(); if(media!=null && mediaPlaying) { media.pause(); mediaPlaying=false; } }
     @Override protected void onDestroy() {
@@ -73,9 +78,9 @@ public class FlintActivity extends NativeActivity {
         if(notificationSound!=null) { notificationSound.release(); notificationSound=null; }
         if(pendingTicket!=null) results.put(pendingTicket,"ERROR:File selection cancelled because the activity closed.");
         synchronized(decoders) { for(MediaMetadataRetriever decoder:decoders.values()) { try { decoder.release(); } catch(Exception ignored){} } decoders.clear(); }
-        rtcShares.clear();
+        if(isFinishing())rtcShares.clear();
         stopService(new Intent(this,CaptureService.class));
-        rtc.destroy();
+        callSession.detach(this,isFinishing());
         nativeClearActivity(this);
         super.onDestroy();
     }
@@ -163,9 +168,8 @@ public class FlintActivity extends NativeActivity {
     public boolean requestRtcShare(String id,long generation){
         // Each OS result retains its original owner. Never overwrite one shared ticket.
         if(rtcShares.size()>=8)return false;
-        int code=nextRtcShareCode++;
-        if(nextRtcShareCode>=65535)nextRtcShareCode=1000;
-        while(rtcShares.containsKey(code)){code=nextRtcShareCode++;if(nextRtcShareCode>=65535)nextRtcShareCode=1000;}
+        int code=nextRtcShareCode.getAndUpdate(value -> value>=65534 ? 1000 : value+1);
+        while(rtcShares.containsKey(code))code=nextRtcShareCode.getAndUpdate(value -> value>=65534 ? 1000 : value+1);
         rtcShares.put(code,new RtcShareRequest(id,generation));
         try {
             MediaProjectionManager manager=(MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE);

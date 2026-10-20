@@ -1,0 +1,187 @@
+{
+  "started": "2026-10-18T19:31:23.785636+00:00",
+  "finished": "2026-10-19T08:46:52.477168+00:00",
+  "boundary_basis": "explicit task boundaries",
+  "wall_seconds": 47728.691532,
+  "command_seconds_sum": 3268.804966,
+  "measured_wall_seconds": 2279.730211,
+  "unmeasured_wall_seconds": 45448.961321,
+  "note": "Unmeasured time includes analysis, editing, transfers and unrecorded operations; it is not idle time.",
+  "slowest": [
+    {
+      "name": "rust-workspace",
+      "seconds": 804.693687,
+      "result": "FAIL"
+    },
+    {
+      "name": "rust-workspace-account-fixed",
+      "seconds": 437.418476,
+      "result": "PASS"
+    },
+    {
+      "name": "preview-pages",
+      "seconds": 431.921889,
+      "result": "PASS"
+    },
+    {
+      "name": "android-slint-preview",
+      "seconds": 344.374767,
+      "result": "PASS"
+    },
+    {
+      "name": "final-gradle-jvm-instrumentation-lint",
+      "seconds": 274.604715,
+      "result": "PASS"
+    },
+    {
+      "name": "clippy-linux",
+      "seconds": 178.251036,
+      "result": "PASS"
+    },
+    {
+      "name": "red-original-probe",
+      "seconds": 128.475303,
+      "result": "PASS"
+    },
+    {
+      "name": "green-jvm-focused-v2",
+      "seconds": 89.62646,
+      "result": "PASS"
+    },
+    {
+      "name": "final-gradle-media-order",
+      "seconds": 81.370306,
+      "result": "PASS"
+    },
+    {
+      "name": "jni-arm64-link",
+      "seconds": 62.526227,
+      "result": "FAIL"
+    },
+    {
+      "name": "gradle-assemble-current-jni",
+      "seconds": 61.877021,
+      "result": "PASS"
+    },
+    {
+      "name": "jni-arm64-link-v2",
+      "seconds": 61.675808,
+      "result": "PASS"
+    },
+    {
+      "name": "android-arm64-check",
+      "seconds": 50.21189,
+      "result": "FAIL"
+    },
+    {
+      "name": "android-arm64-check-v2",
+      "seconds": 47.813923,
+      "result": "PASS"
+    },
+    {
+      "name": "final-gradle-strengthened-tests",
+      "seconds": 45.623966,
+      "result": "FAIL"
+    },
+    {
+      "name": "final-gradle-strengthened-tests-v2",
+      "seconds": 45.182695,
+      "result": "PASS"
+    },
+    {
+      "name": "setup-tools",
+      "seconds": 44.17054,
+      "result": "PASS"
+    },
+    {
+      "name": "green-jvm-focused",
+      "seconds": 23.148817,
+      "result": "FAIL"
+    },
+    {
+      "name": "clippy-android-v2",
+      "seconds": 18.218635,
+      "result": "PASS"
+    },
+    {
+      "name": "container-curl-setup",
+      "seconds": 15.972403,
+      "result": "PASS"
+    },
+    {
+      "name": "scoped-rustfmt",
+      "seconds": 6.799734,
+      "result": "PASS"
+    },
+    {
+      "name": "container-account-setup",
+      "seconds": 4.526242,
+      "result": "PASS"
+    },
+    {
+      "name": "install-arm64",
+      "seconds": 3.075666,
+      "result": "PASS"
+    },
+    {
+      "name": "synthetic-pcm-explicit",
+      "seconds": 1.974806,
+      "result": "PASS"
+    },
+    {
+      "name": "current-apk-audit-final",
+      "seconds": 1.317395,
+      "result": "PASS"
+    },
+    {
+      "name": "compiled-jni-descriptors",
+      "seconds": 1.104196,
+      "result": "PASS"
+    },
+    {
+      "name": "clippy-android",
+      "seconds": 1.070566,
+      "result": "FAIL"
+    },
+    {
+      "name": "current-apk-audit",
+      "seconds": 0.915904,
+      "result": "PASS"
+    },
+    {
+      "name": "compiled-jni-final",
+      "seconds": 0.468338,
+      "result": "PASS"
+    },
+    {
+      "name": "source-diff-check",
+      "seconds": 0.127159,
+      "result": "PASS"
+    },
+    {
+      "name": "updater-account-probe-v2",
+      "seconds": 0.120034,
+      "result": "PASS"
+    },
+    {
+      "name": "android-devices",
+      "seconds": 0.094753,
+      "result": "PASS"
+    },
+    {
+      "name": "source-diff-check-final",
+      "seconds": 0.032238,
+      "result": "PASS"
+    },
+    {
+      "name": "android-devices-final",
+      "seconds": 0.018954,
+      "result": "PASS"
+    },
+    {
+      "name": "updater-account-probe",
+      "seconds": 0.000417,
+      "result": "FAIL"
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "code": "7bca805f402fa3075c21b3c8a0e0ae74caaa98c7",
+  "parents": [
+    "3ed6c6d57cfc7adfef223f71c006095c2e7e2e9a",
+    "b6f9173071344f98f5fb322e3668e5e1f877f8fe"
+  ],
+  "old_E": "3ed6c6d57cfc7adfef223f71c006095c2e7e2e9a",
+  "D": "b6f9173071344f98f5fb322e3668e5e1f877f8fe",
+  "C": "75d95d32d484fa9f209e9707598348e0ba9cfb4b",
+  "ack_temporary_head": "a511f96cf590bd41dfb400b1f6e5c5075529a792",
+  "tested_tree": "73245258a93473d1a92b100387de071b84aac040"
+}

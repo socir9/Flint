@@ -19,7 +19,7 @@
             </intent-filter>
         </activity>
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.updates" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths" /></provider>
-        <service android:name=".ScreenAudioService" android:exported="false" android:foregroundServiceType="microphone" />
+        <service android:name=".CallForegroundService" android:exported="false" android:foregroundServiceType="microphone" />
         <service android:name=".CaptureService" android:exported="false" android:foregroundServiceType="mediaProjection" />
     </application>
 </manifest>

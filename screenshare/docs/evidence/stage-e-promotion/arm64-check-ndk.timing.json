@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-17T17:30:24.678430+00:00",
+  "finished": "2026-10-17T17:37:23.664461+00:00",
+  "child_wall_seconds": 418.970552,
+  "cache_wait_seconds": 7e-06,
+  "exit_code": 101,
+  "receipt": "arm64-check-ndk.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

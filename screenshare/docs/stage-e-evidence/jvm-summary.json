@@ -1,0 +1,36 @@
+{
+  "dev.flint.MediaIsolationTest": {
+    "tests": "20",
+    "failures": "0",
+    "errors": "0",
+    "time": "2.697",
+    "synthetic_measurements": [
+      "STRESS synthetic=true screen_cycles=100 elapsed_ns=261850373 active_publications_after_stop=0",
+      "STRESS synthetic=true camera_cycles=100 stale_rejected=99 elapsed_ns=89750716 unnecessary_screen_stops=0"
+    ]
+  },
+  "dev.flint.CaptureFenceTest": {
+    "tests": "3",
+    "failures": "0",
+    "errors": "0",
+    "time": "0.025"
+  },
+  "dev.flint.CallLifecycleTest": {
+    "tests": "7",
+    "failures": "0",
+    "errors": "0",
+    "time": "0.009"
+  },
+  "dev.flint.CallLifecycleJavaTest": {
+    "tests": "1",
+    "failures": "0",
+    "errors": "0",
+    "time": "0.0"
+  },
+  "dev.flint.MicrophoneGainTest": {
+    "tests": "5",
+    "failures": "0",
+    "errors": "0",
+    "time": "0.013"
+  }
+}

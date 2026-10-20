@@ -1,0 +1,39 @@
+{
+  "apk_sha256": "5daa30037cd3d99c5baf17781d53f8eb6a7db6a55173179457d890113b99f9c7",
+  "jni_sha256": "6d343a5ae87e4dbc766f1b245c0b47ef0d078770a646ee215d65199619097012",
+  "elf_machine": "AArch64",
+  "load_alignments": [
+    16384,
+    16384,
+    16384,
+    16384
+  ],
+  "independently_stripped_current_jni_matches_apk": true,
+  "unstripped_current_jni_sha256": "499406766dd034f41f94f478c63ea07c7d80db1eed4628ff47aee9f9d5639fd3",
+  "unsigned_dev_JNI_build_only": true,
+  "all_packaged_ELF_load_alignments": {
+    "lib/arm64-v8a/libflint_android.so": [
+      16384,
+      16384,
+      16384,
+      16384
+    ],
+    "lib/arm64-v8a/libjnidispatch.so": [
+      16384,
+      16384
+    ],
+    "lib/arm64-v8a/liblivekit_uniffi.so": [
+      16384,
+      16384,
+      16384,
+      16384
+    ],
+    "lib/arm64-v8a/liblkjingle_peerconnection_so.so": [
+      16384,
+      16384,
+      16384
+    ]
+  },
+  "zipalign_16KiB": true,
+  "one_private_microphone_FGS": true
+}

@@ -157,4 +157,37 @@ async fn late_thumbnail_and_capture_callbacks_keep_independent_owners_across_rec
         drop(thumbnails);
         assert!(pixels(&app).is_empty());
     }
+    drop(app);
+    // A replacement UI owns a fresh scheduler while the same process RTC and
+    // capture permits stay alive. Dropping UI images cannot close that call.
+    let rtc = connect().await;
+    let (screen, generation) = rtc.capture_request_for(false);
+    rtc.start_video(video(false, screen.clone(), generation))
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        let ui = AppWindow::new().unwrap();
+        ui.set_page(1);
+        ui.set_chat_active_id("owned".into());
+        ui.set_chat_messages(ModelRc::new(VecModel::from(vec![ChatMessage {
+            id: 9,
+            attachment: "fresh.png".into(),
+            attachment_path: "fresh.png".into(),
+            attachment_kind: "image".into(),
+            ..Default::default()
+        }])));
+        let scheduler =
+            thumbnail_ui::setup_with_budget(&ui, decode, screenshare::thumbnail::ANDROID_BYTES);
+        ui.invoke_chat_media_interest("owned".into(), 9, 0);
+        ui.invoke_chat_media_attachment_interest("owned".into(), 9, 0, 0);
+        pump_until(|| pixels(&ui) == [0, 0, 255, 255]);
+        assert!(!screen.is_cancelled());
+        assert!(rtc.is_muted());
+        native::STATE.with(|s| assert_eq!(s.borrow().connections, 1));
+        drop(scheduler);
+        assert!(pixels(&ui).is_empty());
+        drop(ui);
+    }
+    assert!(!screen.is_cancelled());
+    rtc.cancel();
 }

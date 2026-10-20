@@ -302,6 +302,9 @@ pub struct Reaction {
     pub own: bool,
 }
 pub trait ChatBackend {
+    fn resumed_call(&self) -> Option<(String, bool, bool)> {
+        None
+    }
     fn message_read(&self, _conversation: &str, _id: i32) -> bool {
         false
     }
@@ -1361,6 +1364,24 @@ impl ChatController {
                 })
                 .collect::<Vec<_>>(),
         )));
+        if !app.get_call_active() {
+            if let Some((id, muted, connected)) = self.backend.resumed_call() {
+                let peer = app
+                    .get_chat_contacts()
+                    .iter()
+                    .find(|c| c.id.as_str() == id)
+                    .unwrap_or_else(|| ChatContact {
+                        id: id.into(),
+                        name: "Active call".into(),
+                        ..ChatContact::default()
+                    });
+                app.set_call_peer(peer);
+                app.set_call_muted(muted);
+                app.set_call_active(true);
+                app.set_call_connected(connected);
+                app.set_call_open(true);
+            }
+        }
         if app.get_call_active() {
             let id = app.get_call_peer().id;
             if let Some(peer) = app.get_chat_contacts().iter().find(|c| c.id == id) {
@@ -1661,7 +1682,7 @@ fn clear_call(app: &AppWindow) {
     app.set_call_duration("00:00".into());
     app.set_call_remote_sharing(false);
     app.set_call_screen_error("".into());
-    app.set_call_muted(false);
+    app.set_call_muted(cfg!(target_os = "android"));
     app.set_call_camera(false);
     app.set_call_sharing(false);
     app.set_call_capture_status("".into());
@@ -1761,7 +1782,7 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                 app.set_call_volumes_open(false);
                 app.set_call_screen_volume(100.0);
                 app.set_call_voice_volume(100.0);
-                app.set_call_muted(false);
+                app.set_call_muted(cfg!(target_os = "android"));
                 app.set_call_camera(false);
                 app.set_call_sharing(false);
                 app.set_calling_feedback("".into());

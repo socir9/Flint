@@ -126,7 +126,7 @@ export component AppWindow inherits Window {
     in property <string> call-duration: "00:00";
     in property <bool> call-remote-sharing: false;
     in property <string> call-screen-error;
-    in-out property <bool> call-muted: false;
+    in-out property <bool> call-muted: true;
     in-out property <string> call-capture-status: "";
     in-out property <bool> call-camera: false;
     in-out property <bool> call-sharing: false;
@@ -138,6 +138,7 @@ export component AppWindow inherits Window {
     in-out property <float> call-voice-volume: 100;
     callback call-fullscreen-toggled();
     callback call-volumes-changed();
+    callback call-mute-changed();
     callback call-ended();
     callback call-sound(int);
     in property <string> call-result;
@@ -373,6 +374,7 @@ export component AppWindow inherits Window {
             connected: root.call-connected; connection-status: root.call-status; duration: root.call-duration;
             remote-sharing: root.call-remote-sharing; screen-error: root.call-screen-error;
             remote-frame: root.call-remote-frame;
+            muted-changed => { root.call-mute-changed(); }
             muted <=> root.call-muted; camera <=> root.call-camera; sharing <=> root.call-sharing;
             sharing-toggled => { root.call-sharing-toggled(); }
             camera-toggled => { root.call-camera-toggled(); }

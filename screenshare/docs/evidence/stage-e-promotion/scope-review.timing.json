@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-17T17:32:38.214352+00:00",
+  "finished": "2026-10-17T17:32:40.467573+00:00",
+  "child_wall_seconds": 2.203917,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "scope-review.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}
