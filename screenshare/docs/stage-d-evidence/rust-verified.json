@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"docker\", \"exec\", \"orbitchat-stage-d-rust\", \"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--lib\", \"--bins\", \"--test\", \"android_microphone_state\", \"--test\", \"call-feedback\", \"--timings\"]",
+  "started": "2026-10-17T10:46:40.131288+00:00",
+  "finished": "2026-10-17T10:48:10.970660+00:00",
+  "duration_seconds": 90.83873,
+  "exitCode": 0,
+  "result": "PASS",
+  "container_cpu": {
+    "limit": "400000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 325162178,
+    "nr_periods_delta": 908,
+    "nr_throttled_delta": 492,
+    "throttled_usec_delta": 35179639
+  }
+}

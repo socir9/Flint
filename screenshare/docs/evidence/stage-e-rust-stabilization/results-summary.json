@@ -1,0 +1,1670 @@
+{
+  "workspace": {
+    "cd-workspace-clang21": {
+      "receipt": {
+        "version": 2,
+        "source": "local-process",
+        "platform": "linux",
+        "architecture": "x86_64",
+        "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--workspace\", \"--features\", \"synthetic-media-tests\", \"--lib\", \"--bins\", \"--tests\", \"--no-fail-fast\", \"--\", \"--test-threads=1\"]",
+        "started": "2026-10-17T18:47:03.852176+00:00",
+        "finished": "2026-10-17T18:58:33.424488+00:00",
+        "duration_seconds": 689.56676,
+        "exitCode": 101,
+        "result": "FAIL",
+        "container_cpu": {
+          "limit": "max 100000",
+          "scope": "whole cgroup, may include other processes",
+          "usage_usec_delta": 1033743351,
+          "nr_periods_delta": 0,
+          "nr_throttled_delta": 0,
+          "throttled_usec_delta": 0
+        }
+      },
+      "log_sha256": "b9ff3a11c4dcf6d5b1b4da43c76abb11adc6a350a3507f310d771ef31c779228",
+      "suites": 33,
+      "passed": 358,
+      "failed": 1,
+      "ignored": 17,
+      "failed_tests": [
+        "process::tests::authenticated_account_group_rejects_caller_supplied_privileges"
+      ],
+      "ignored_tests": [
+        {
+          "name": "arch::tests::owned_flint_package_migration_and_rollback",
+          "reason": "requires an explicitly owned disposable Arch package database"
+        },
+        {
+          "name": "process::tests::real_user_restart_discards_root_home_and_privileged_environment",
+          "reason": "Requires a fresh owned Docker guest with ORBITCHAT_ISOLATED_UPDATER=1"
+        },
+        {
+          "name": "actual_pacman_install_start_rollback_interruption_and_uninstall",
+          "reason": "Requires a fresh owned Arch Docker container with ORBITCHAT_ISOLATED_UPDATER=1"
+        },
+        {
+          "name": "gpu_encoder::tests::hardware_access_unit_decodes",
+          "reason": "Requires a GPU encoder; uses only owned synthetic pixels, no capture or GUI"
+        },
+        {
+          "name": "gpu_encoder::tests::hardware_frames_reach_a_real_receiver",
+          "reason": "Requires the owned loopback SFU and a GPU; synthetic frames only"
+        },
+        {
+          "name": "microphone::tests::saved_gain_applies_to_the_first_captured_samples",
+          "reason": "Requires FFmpeg; synthetic PCM only, no microphone or playback device"
+        },
+        {
+          "name": "microphone::tests::synthetic_capture_applies_live_gain_and_mute",
+          "reason": "Requires FFmpeg; synthetic PCM only, no microphone or playback device"
+        },
+        {
+          "name": "network::api::transfer_tests::real_fastapi_minio_rust_transfer_roundtrip",
+          "reason": "requires the explicitly configured isolated real FastAPI/MinIO fixture"
+        },
+        {
+          "name": "backend_restart_replays_and_reconnects",
+          "reason": "requires an owned disposable backend and restart controller"
+        },
+        {
+          "name": "expired_access_mutations_and_logout",
+          "reason": "requires disposable API with 60-second access TTL and zero clock skew"
+        },
+        {
+          "name": "two_account_backend_contract",
+          "reason": "Requires explicitly configured OWN disposable loopback API/MinIO/LiveKit services"
+        },
+        {
+          "name": "two_account_native_pcm",
+          "reason": "Requires OWN loopback services plus reachable LiveKit RTC TCP/UDP; synthetic PCM only"
+        },
+        {
+          "name": "capture_pipeline_fallback_and_restart_release_the_child",
+          "reason": "Requires isolated local SFU and fixture tokens advertising decoder capabilities"
+        },
+        {
+          "name": "synthetic_video_is_encoded_and_decoded_with_requested_codec",
+          "reason": "Requires an isolated local LiveKit service and short-lived fixture tokens"
+        },
+        {
+          "name": "qt_native_file_drop_reaches_the_chat_and_respects_login",
+          "reason": "run explicitly with QT_QPA_PLATFORM=offscreen and Qt6 development tools"
+        },
+        {
+          "name": "persistent_enumeration_failure_closes_the_audio_stream",
+          "reason": "Requires the owned null-sink failure fixture; never run against host audio"
+        },
+        {
+          "name": "private_call_tones_are_absent_from_application_capture",
+          "reason": "Requires the owned null-sink fixture; never run against host audio"
+        }
+      ]
+    },
+    "cd-workspace": {
+      "receipt": {
+        "version": 2,
+        "source": "local-process",
+        "platform": "linux",
+        "architecture": "x86_64",
+        "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--workspace\", \"--features\", \"synthetic-media-tests\", \"--lib\", \"--bins\", \"--tests\", \"--no-fail-fast\", \"--\", \"--test-threads=1\"]",
+        "started": "2026-10-17T18:44:32.008698+00:00",
+        "finished": "2026-10-17T18:46:00.183885+00:00",
+        "duration_seconds": 88.174617,
+        "exitCode": 101,
+        "result": "FAIL",
+        "container_cpu": {
+          "limit": "max 100000",
+          "scope": "whole cgroup, may include other processes",
+          "usage_usec_delta": 146551033,
+          "nr_periods_delta": 0,
+          "nr_throttled_delta": 0,
+          "throttled_usec_delta": 0
+        }
+      },
+      "log_sha256": "d81d879786e300c752b37b6a3bfe640b5dca98db918287a19bb88ae9eb9272ce",
+      "suites": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "failed_tests": [],
+      "ignored_tests": []
+    },
+    "e-ack-workspace": {
+      "receipt": {
+        "version": 2,
+        "source": "local-process",
+        "platform": "linux",
+        "architecture": "x86_64",
+        "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--workspace\", \"--features\", \"synthetic-media-tests\", \"--lib\", \"--bins\", \"--tests\", \"--no-fail-fast\", \"--\", \"--test-threads=1\"]",
+        "started": "2026-10-17T20:40:09.872273+00:00",
+        "finished": "2026-10-17T20:49:47.342636+00:00",
+        "duration_seconds": 577.464482,
+        "exitCode": 0,
+        "result": "PASS",
+        "container_cpu": {
+          "limit": "max 100000",
+          "scope": "whole cgroup, may include other processes",
+          "usage_usec_delta": 859547131,
+          "nr_periods_delta": 0,
+          "nr_throttled_delta": 0,
+          "throttled_usec_delta": 0
+        }
+      },
+      "log_sha256": "12deafc023a701121e080dd498bab5f468fa88db237fe07cb644b02303a1dfda",
+      "suites": 33,
+      "passed": 364,
+      "failed": 0,
+      "ignored": 17,
+      "failed_tests": [],
+      "ignored_tests": [
+        {
+          "name": "arch::tests::owned_flint_package_migration_and_rollback",
+          "reason": "requires an explicitly owned disposable Arch package database"
+        },
+        {
+          "name": "process::tests::real_user_restart_discards_root_home_and_privileged_environment",
+          "reason": "Requires a fresh owned Docker guest with ORBITCHAT_ISOLATED_UPDATER=1"
+        },
+        {
+          "name": "actual_pacman_install_start_rollback_interruption_and_uninstall",
+          "reason": "Requires a fresh owned Arch Docker container with ORBITCHAT_ISOLATED_UPDATER=1"
+        },
+        {
+          "name": "gpu_encoder::tests::hardware_access_unit_decodes",
+          "reason": "Requires a GPU encoder; uses only owned synthetic pixels, no capture or GUI"
+        },
+        {
+          "name": "gpu_encoder::tests::hardware_frames_reach_a_real_receiver",
+          "reason": "Requires the owned loopback SFU and a GPU; synthetic frames only"
+        },
+        {
+          "name": "microphone::tests::saved_gain_applies_to_the_first_captured_samples",
+          "reason": "Requires FFmpeg; synthetic PCM only, no microphone or playback device"
+        },
+        {
+          "name": "microphone::tests::synthetic_capture_applies_live_gain_and_mute",
+          "reason": "Requires FFmpeg; synthetic PCM only, no microphone or playback device"
+        },
+        {
+          "name": "network::api::transfer_tests::real_fastapi_minio_rust_transfer_roundtrip",
+          "reason": "requires the explicitly configured isolated real FastAPI/MinIO fixture"
+        },
+        {
+          "name": "backend_restart_replays_and_reconnects",
+          "reason": "requires an owned disposable backend and restart controller"
+        },
+        {
+          "name": "expired_access_mutations_and_logout",
+          "reason": "requires disposable API with 60-second access TTL and zero clock skew"
+        },
+        {
+          "name": "two_account_backend_contract",
+          "reason": "Requires explicitly configured OWN disposable loopback API/MinIO/LiveKit services"
+        },
+        {
+          "name": "two_account_native_pcm",
+          "reason": "Requires OWN loopback services plus reachable LiveKit RTC TCP/UDP; synthetic PCM only"
+        },
+        {
+          "name": "capture_pipeline_fallback_and_restart_release_the_child",
+          "reason": "Requires isolated local SFU and fixture tokens advertising decoder capabilities"
+        },
+        {
+          "name": "synthetic_video_is_encoded_and_decoded_with_requested_codec",
+          "reason": "Requires an isolated local LiveKit service and short-lived fixture tokens"
+        },
+        {
+          "name": "qt_native_file_drop_reaches_the_chat_and_respects_login",
+          "reason": "run explicitly with QT_QPA_PLATFORM=offscreen and Qt6 development tools"
+        },
+        {
+          "name": "persistent_enumeration_failure_closes_the_audio_stream",
+          "reason": "Requires the owned null-sink failure fixture; never run against host audio"
+        },
+        {
+          "name": "private_call_tones_are_absent_from_application_capture",
+          "reason": "Requires the owned null-sink fixture; never run against host audio"
+        }
+      ]
+    },
+    "e-workspace-nss": {
+      "receipt": {
+        "version": 2,
+        "source": "local-process",
+        "platform": "linux",
+        "architecture": "x86_64",
+        "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--workspace\", \"--features\", \"synthetic-media-tests\", \"--lib\", \"--bins\", \"--tests\", \"--no-fail-fast\", \"--\", \"--test-threads=1\"]",
+        "started": "2026-10-17T20:33:58.031185+00:00",
+        "finished": "2026-10-17T20:38:22.192427+00:00",
+        "duration_seconds": 264.15544,
+        "exitCode": 101,
+        "result": "FAIL",
+        "container_cpu": {
+          "limit": "max 100000",
+          "scope": "whole cgroup, may include other processes",
+          "usage_usec_delta": 232781497,
+          "nr_periods_delta": 0,
+          "nr_throttled_delta": 0,
+          "throttled_usec_delta": 0
+        }
+      },
+      "log_sha256": "75ce7b5edbb818cee96591870363f67a09d22335a6811fb6dc6bcc4d86827fb1",
+      "suites": 33,
+      "passed": 360,
+      "failed": 2,
+      "ignored": 17,
+      "failed_tests": [
+        "process::tests::authenticated_account_group_rejects_caller_supplied_privileges"
+      ],
+      "ignored_tests": [
+        {
+          "name": "arch::tests::owned_flint_package_migration_and_rollback",
+          "reason": "requires an explicitly owned disposable Arch package database"
+        },
+        {
+          "name": "process::tests::real_user_restart_discards_root_home_and_privileged_environment",
+          "reason": "Requires a fresh owned Docker guest with ORBITCHAT_ISOLATED_UPDATER=1"
+        },
+        {
+          "name": "actual_pacman_install_start_rollback_interruption_and_uninstall",
+          "reason": "Requires a fresh owned Arch Docker container with ORBITCHAT_ISOLATED_UPDATER=1"
+        },
+        {
+          "name": "gpu_encoder::tests::hardware_access_unit_decodes",
+          "reason": "Requires a GPU encoder; uses only owned synthetic pixels, no capture or GUI"
+        },
+        {
+          "name": "gpu_encoder::tests::hardware_frames_reach_a_real_receiver",
+          "reason": "Requires the owned loopback SFU and a GPU; synthetic frames only"
+        },
+        {
+          "name": "microphone::tests::saved_gain_applies_to_the_first_captured_samples",
+          "reason": "Requires FFmpeg; synthetic PCM only, no microphone or playback device"
+        },
+        {
+          "name": "microphone::tests::synthetic_capture_applies_live_gain_and_mute",
+          "reason": "Requires FFmpeg; synthetic PCM only, no microphone or playback device"
+        },
+        {
+          "name": "network::api::transfer_tests::real_fastapi_minio_rust_transfer_roundtrip",
+          "reason": "requires the explicitly configured isolated real FastAPI/MinIO fixture"
+        },
+        {
+          "name": "backend_restart_replays_and_reconnects",
+          "reason": "requires an owned disposable backend and restart controller"
+        },
+        {
+          "name": "expired_access_mutations_and_logout",
+          "reason": "requires disposable API with 60-second access TTL and zero clock skew"
+        },
+        {
+          "name": "two_account_backend_contract",
+          "reason": "Requires explicitly configured OWN disposable loopback API/MinIO/LiveKit services"
+        },
+        {
+          "name": "two_account_native_pcm",
+          "reason": "Requires OWN loopback services plus reachable LiveKit RTC TCP/UDP; synthetic PCM only"
+        },
+        {
+          "name": "capture_pipeline_fallback_and_restart_release_the_child",
+          "reason": "Requires isolated local SFU and fixture tokens advertising decoder capabilities"
+        },
+        {
+          "name": "synthetic_video_is_encoded_and_decoded_with_requested_codec",
+          "reason": "Requires an isolated local LiveKit service and short-lived fixture tokens"
+        },
+        {
+          "name": "qt_native_file_drop_reaches_the_chat_and_respects_login",
+          "reason": "run explicitly with QT_QPA_PLATFORM=offscreen and Qt6 development tools"
+        },
+        {
+          "name": "persistent_enumeration_failure_closes_the_audio_stream",
+          "reason": "Requires the owned null-sink failure fixture; never run against host audio"
+        },
+        {
+          "name": "private_call_tones_are_absent_from_application_capture",
+          "reason": "Requires the owned null-sink fixture; never run against host audio"
+        }
+      ]
+    },
+    "e-workspace": {
+      "receipt": {
+        "version": 2,
+        "source": "local-process",
+        "platform": "linux",
+        "architecture": "x86_64",
+        "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--workspace\", \"--features\", \"synthetic-media-tests\", \"--lib\", \"--bins\", \"--tests\", \"--no-fail-fast\", \"--\", \"--test-threads=1\"]",
+        "started": "2026-10-17T19:00:12.204266+00:00",
+        "finished": "2026-10-17T19:10:28.954451+00:00",
+        "duration_seconds": 616.744725,
+        "exitCode": 101,
+        "result": "FAIL",
+        "container_cpu": {
+          "limit": "max 100000",
+          "scope": "whole cgroup, may include other processes",
+          "usage_usec_delta": 924898321,
+          "nr_periods_delta": 0,
+          "nr_throttled_delta": 0,
+          "throttled_usec_delta": 0
+        }
+      },
+      "log_sha256": "e53080c3da0983388cd1cec634898e88e33149524a5780e9ba13da6164cdb978",
+      "suites": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0,
+      "failed_tests": [],
+      "ignored_tests": []
+    },
+    "final-workspace": {
+      "receipt": {
+        "version": 2,
+        "source": "local-process",
+        "platform": "linux",
+        "architecture": "x86_64",
+        "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--workspace\", \"--features\", \"synthetic-media-tests\", \"--lib\", \"--bins\", \"--tests\", \"--no-fail-fast\", \"--\", \"--test-threads=1\"]",
+        "started": "2026-10-17T21:02:48.399049+00:00",
+        "finished": "2026-10-17T21:14:45.450084+00:00",
+        "duration_seconds": 717.045594,
+        "exitCode": 0,
+        "result": "PASS",
+        "container_cpu": {
+          "limit": "max 100000",
+          "scope": "whole cgroup, may include other processes",
+          "usage_usec_delta": 1149399951,
+          "nr_periods_delta": 0,
+          "nr_throttled_delta": 0,
+          "throttled_usec_delta": 0
+        }
+      },
+      "log_sha256": "6609c64f680b0b5ca6d84144caed830cf57919b66020edfff788e59180bc98c5",
+      "suites": 33,
+      "passed": 364,
+      "failed": 0,
+      "ignored": 17,
+      "failed_tests": [],
+      "ignored_tests": [
+        {
+          "name": "arch::tests::owned_flint_package_migration_and_rollback",
+          "reason": "requires an explicitly owned disposable Arch package database"
+        },
+        {
+          "name": "process::tests::real_user_restart_discards_root_home_and_privileged_environment",
+          "reason": "Requires a fresh owned Docker guest with ORBITCHAT_ISOLATED_UPDATER=1"
+        },
+        {
+          "name": "actual_pacman_install_start_rollback_interruption_and_uninstall",
+          "reason": "Requires a fresh owned Arch Docker container with ORBITCHAT_ISOLATED_UPDATER=1"
+        },
+        {
+          "name": "gpu_encoder::tests::hardware_access_unit_decodes",
+          "reason": "Requires a GPU encoder; uses only owned synthetic pixels, no capture or GUI"
+        },
+        {
+          "name": "gpu_encoder::tests::hardware_frames_reach_a_real_receiver",
+          "reason": "Requires the owned loopback SFU and a GPU; synthetic frames only"
+        },
+        {
+          "name": "microphone::tests::saved_gain_applies_to_the_first_captured_samples",
+          "reason": "Requires FFmpeg; synthetic PCM only, no microphone or playback device"
+        },
+        {
+          "name": "microphone::tests::synthetic_capture_applies_live_gain_and_mute",
+          "reason": "Requires FFmpeg; synthetic PCM only, no microphone or playback device"
+        },
+        {
+          "name": "network::api::transfer_tests::real_fastapi_minio_rust_transfer_roundtrip",
+          "reason": "requires the explicitly configured isolated real FastAPI/MinIO fixture"
+        },
+        {
+          "name": "backend_restart_replays_and_reconnects",
+          "reason": "requires an owned disposable backend and restart controller"
+        },
+        {
+          "name": "expired_access_mutations_and_logout",
+          "reason": "requires disposable API with 60-second access TTL and zero clock skew"
+        },
+        {
+          "name": "two_account_backend_contract",
+          "reason": "Requires explicitly configured OWN disposable loopback API/MinIO/LiveKit services"
+        },
+        {
+          "name": "two_account_native_pcm",
+          "reason": "Requires OWN loopback services plus reachable LiveKit RTC TCP/UDP; synthetic PCM only"
+        },
+        {
+          "name": "capture_pipeline_fallback_and_restart_release_the_child",
+          "reason": "Requires isolated local SFU and fixture tokens advertising decoder capabilities"
+        },
+        {
+          "name": "synthetic_video_is_encoded_and_decoded_with_requested_codec",
+          "reason": "Requires an isolated local LiveKit service and short-lived fixture tokens"
+        },
+        {
+          "name": "qt_native_file_drop_reaches_the_chat_and_respects_login",
+          "reason": "run explicitly with QT_QPA_PLATFORM=offscreen and Qt6 development tools"
+        },
+        {
+          "name": "persistent_enumeration_failure_closes_the_audio_stream",
+          "reason": "Requires the owned null-sink failure fixture; never run against host audio"
+        },
+        {
+          "name": "private_call_tones_are_absent_from_application_capture",
+          "reason": "Requires the owned null-sink fixture; never run against host audio"
+        }
+      ]
+    }
+  },
+  "repetitions": {
+    "cd-ack-standard": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/cd/ff7/main-tests",
+        "mode": "low",
+        "case": "backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread",
+        "runs": 10,
+        "passed": 4,
+        "failed": [
+          {
+            "iteration": 1,
+            "exit_code": 101,
+            "executed": 1,
+            "log": "/workspace/work/stage-e/runs/cd-ack-standard/backend__stage_b_tests__stage_b_snapshot_ack_waits_for_newer_dirty_unread-001.log"
+          },
+          {
+            "iteration": 2,
+            "exit_code": 101,
+            "executed": 1,
+            "log": "/workspace/work/stage-e/runs/cd-ack-standard/backend__stage_b_tests__stage_b_snapshot_ack_waits_for_newer_dirty_unread-002.log"
+          },
+          {
+            "iteration": 5,
+            "exit_code": 101,
+            "executed": 1,
+            "log": "/workspace/work/stage-e/runs/cd-ack-standard/backend__stage_b_tests__stage_b_snapshot_ack_waits_for_newer_dirty_unread-005.log"
+          },
+          {
+            "iteration": 6,
+            "exit_code": 101,
+            "executed": 1,
+            "log": "/workspace/work/stage-e/runs/cd-ack-standard/backend__stage_b_tests__stage_b_snapshot_ack_waits_for_newer_dirty_unread-006.log"
+          },
+          {
+            "iteration": 7,
+            "exit_code": 101,
+            "executed": 1,
+            "log": "/workspace/work/stage-e/runs/cd-ack-standard/backend__stage_b_tests__stage_b_snapshot_ack_waits_for_newer_dirty_unread-007.log"
+          },
+          {
+            "iteration": 10,
+            "exit_code": 101,
+            "executed": 1,
+            "log": "/workspace/work/stage-e/runs/cd-ack-standard/backend__stage_b_tests__stage_b_snapshot_ack_waits_for_newer_dirty_unread-010.log"
+          }
+        ]
+      }
+    ],
+    "cd-diagnostic-ui-heavy4": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/cd-diagnostic/ff7/gui-tests",
+        "mode": "high",
+        "stress_workers": 4,
+        "case": "FULL_HARNESS",
+        "runs": 3,
+        "passed": 0,
+        "failed": [
+          {
+            "iteration": 1,
+            "exit_code": 101,
+            "executed": 5,
+            "log": "/workspace/work/stage-e/runs/cd-diagnostic-ui-heavy4/FULL_HARNESS-001.log"
+          },
+          {
+            "iteration": 2,
+            "exit_code": 101,
+            "executed": 5,
+            "log": "/workspace/work/stage-e/runs/cd-diagnostic-ui-heavy4/FULL_HARNESS-002.log"
+          },
+          {
+            "iteration": 3,
+            "exit_code": 101,
+            "executed": 5,
+            "log": "/workspace/work/stage-e/runs/cd-diagnostic-ui-heavy4/FULL_HARNESS-003.log"
+          }
+        ]
+      }
+    ],
+    "cd-diagnostic-ui-high": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/cd-diagnostic/ff7/gui-tests",
+        "mode": "high",
+        "stress_workers": 2,
+        "case": "FULL_HARNESS",
+        "runs": 5,
+        "passed": 0,
+        "failed": [
+          {
+            "iteration": 1,
+            "exit_code": 101,
+            "executed": 5,
+            "log": "/workspace/work/stage-e/runs/cd-diagnostic-ui-high/FULL_HARNESS-001.log"
+          },
+          {
+            "iteration": 2,
+            "exit_code": 101,
+            "executed": 5,
+            "log": "/workspace/work/stage-e/runs/cd-diagnostic-ui-high/FULL_HARNESS-002.log"
+          },
+          {
+            "iteration": 3,
+            "exit_code": 101,
+            "executed": 5,
+            "log": "/workspace/work/stage-e/runs/cd-diagnostic-ui-high/FULL_HARNESS-003.log"
+          },
+          {
+            "iteration": 4,
+            "exit_code": 101,
+            "executed": 5,
+            "log": "/workspace/work/stage-e/runs/cd-diagnostic-ui-high/FULL_HARNESS-004.log"
+          },
+          {
+            "iteration": 5,
+            "exit_code": 101,
+            "executed": 5,
+            "log": "/workspace/work/stage-e/runs/cd-diagnostic-ui-high/FULL_HARNESS-005.log"
+          }
+        ]
+      }
+    ],
+    "cd-diagnostic-ui-isolated-high": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/cd-diagnostic/ff7/gui-tests",
+        "mode": "high",
+        "stress_workers": 2,
+        "case": "sidebar_input_settings_and_message_shapes_use_the_actual_ui",
+        "runs": 3,
+        "passed": 0,
+        "failed": [
+          {
+            "iteration": 1,
+            "exit_code": 101,
+            "executed": 1,
+            "log": "/workspace/work/stage-e/runs/cd-diagnostic-ui-isolated-high/sidebar_input_settings_and_message_shapes_use_the_actual_ui-001.log"
+          },
+          {
+            "iteration": 2,
+            "exit_code": 101,
+            "executed": 1,
+            "log": "/workspace/work/stage-e/runs/cd-diagnostic-ui-isolated-high/sidebar_input_settings_and_message_shapes_use_the_actual_ui-002.log"
+          },
+          {
+            "iteration": 3,
+            "exit_code": 101,
+            "executed": 1,
+            "log": "/workspace/work/stage-e/runs/cd-diagnostic-ui-isolated-high/sidebar_input_settings_and_message_shapes_use_the_actual_ui-003.log"
+          }
+        ]
+      }
+    ],
+    "cd-diagnostic-ui-low": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/cd-diagnostic/ff7/gui-tests",
+        "mode": "low",
+        "stress_workers": 0,
+        "case": "FULL_HARNESS",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "cd-diagnostic-video-ff5-heavy4": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/cd-diagnostic/ff5/emoji-tests",
+        "mode": "high",
+        "stress_workers": 4,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "cd-diagnostic-video-ff5-high": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/cd-diagnostic/ff5/emoji-tests",
+        "mode": "high",
+        "stress_workers": 2,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "cd-diagnostic-video-ff5-high-extra": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/cd-diagnostic/ff5/emoji-tests",
+        "mode": "high",
+        "stress_workers": 2,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 10,
+        "passed": 10,
+        "failed": []
+      }
+    ],
+    "cd-diagnostic-video-ff5-low": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/cd-diagnostic/ff5/emoji-tests",
+        "mode": "low",
+        "stress_workers": 0,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "cd-diagnostic-video-ff7-heavy4": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/cd-diagnostic/ff7/emoji-tests",
+        "mode": "high",
+        "stress_workers": 4,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "cd-diagnostic-video-ff7-high": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/cd-diagnostic/ff7/emoji-tests",
+        "mode": "high",
+        "stress_workers": 2,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "cd-diagnostic-video-ff7-high-extra": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/cd-diagnostic/ff7/emoji-tests",
+        "mode": "high",
+        "stress_workers": 2,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 10,
+        "passed": 9,
+        "failed": [
+          {
+            "iteration": 1,
+            "exit_code": 101,
+            "executed": 1,
+            "log": "/workspace/work/stage-e/runs/cd-diagnostic-video-ff7-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-001.log"
+          }
+        ]
+      }
+    ],
+    "cd-diagnostic-video-ff7-low": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/cd-diagnostic/ff7/emoji-tests",
+        "mode": "low",
+        "stress_workers": 0,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "cd-ui-high": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/cd/ff7/gui-tests",
+        "mode": "high",
+        "case": "FULL_HARNESS",
+        "runs": 5,
+        "passed": 0,
+        "failed": [
+          {
+            "iteration": 1,
+            "exit_code": 101,
+            "executed": 5,
+            "log": "/workspace/work/stage-e/runs/cd-ui-high/FULL_HARNESS-001.log"
+          },
+          {
+            "iteration": 2,
+            "exit_code": 101,
+            "executed": 5,
+            "log": "/workspace/work/stage-e/runs/cd-ui-high/FULL_HARNESS-002.log"
+          },
+          {
+            "iteration": 3,
+            "exit_code": 101,
+            "executed": 5,
+            "log": "/workspace/work/stage-e/runs/cd-ui-high/FULL_HARNESS-003.log"
+          },
+          {
+            "iteration": 4,
+            "exit_code": 101,
+            "executed": 5,
+            "log": "/workspace/work/stage-e/runs/cd-ui-high/FULL_HARNESS-004.log"
+          },
+          {
+            "iteration": 5,
+            "exit_code": 101,
+            "executed": 5,
+            "log": "/workspace/work/stage-e/runs/cd-ui-high/FULL_HARNESS-005.log"
+          }
+        ]
+      }
+    ],
+    "cd-ui-low": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/cd/ff7/gui-tests",
+        "mode": "low",
+        "case": "FULL_HARNESS",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "cd-video-ff5-high": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/cd/ff5/emoji-tests",
+        "mode": "high",
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 4,
+        "failed": [
+          {
+            "iteration": 4,
+            "exit_code": 101,
+            "executed": 1,
+            "log": "/workspace/work/stage-e/runs/cd-video-ff5-high/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-004.log"
+          }
+        ]
+      }
+    ],
+    "cd-video-ff5-low": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/cd/ff5/emoji-tests",
+        "mode": "low",
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "cd-video-ff7-high": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/cd/ff7/emoji-tests",
+        "mode": "high",
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "cd-video-ff7-low": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/cd/ff7/emoji-tests",
+        "mode": "low",
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "e-ack-ack-standard": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/e-ack/ff7/main-tests",
+        "mode": "low",
+        "stress_workers": 0,
+        "case": "backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread",
+        "runs": 10,
+        "passed": 10,
+        "failed": []
+      }
+    ],
+    "e-ack-standard": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/e/ff7/main-tests",
+        "mode": "low",
+        "stress_workers": 0,
+        "case": "backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread",
+        "runs": 10,
+        "passed": 1,
+        "failed": [
+          {
+            "iteration": 1,
+            "exit_code": 101,
+            "executed": 1,
+            "log": "/workspace/work/stage-e/runs/e-ack-standard/backend__stage_b_tests__stage_b_snapshot_ack_waits_for_newer_dirty_unread-001.log"
+          },
+          {
+            "iteration": 2,
+            "exit_code": 101,
+            "executed": 1,
+            "log": "/workspace/work/stage-e/runs/e-ack-standard/backend__stage_b_tests__stage_b_snapshot_ack_waits_for_newer_dirty_unread-002.log"
+          },
+          {
+            "iteration": 4,
+            "exit_code": 101,
+            "executed": 1,
+            "log": "/workspace/work/stage-e/runs/e-ack-standard/backend__stage_b_tests__stage_b_snapshot_ack_waits_for_newer_dirty_unread-004.log"
+          },
+          {
+            "iteration": 5,
+            "exit_code": 101,
+            "executed": 1,
+            "log": "/workspace/work/stage-e/runs/e-ack-standard/backend__stage_b_tests__stage_b_snapshot_ack_waits_for_newer_dirty_unread-005.log"
+          },
+          {
+            "iteration": 6,
+            "exit_code": 101,
+            "executed": 1,
+            "log": "/workspace/work/stage-e/runs/e-ack-standard/backend__stage_b_tests__stage_b_snapshot_ack_waits_for_newer_dirty_unread-006.log"
+          },
+          {
+            "iteration": 7,
+            "exit_code": 101,
+            "executed": 1,
+            "log": "/workspace/work/stage-e/runs/e-ack-standard/backend__stage_b_tests__stage_b_snapshot_ack_waits_for_newer_dirty_unread-007.log"
+          },
+          {
+            "iteration": 8,
+            "exit_code": 101,
+            "executed": 1,
+            "log": "/workspace/work/stage-e/runs/e-ack-standard/backend__stage_b_tests__stage_b_snapshot_ack_waits_for_newer_dirty_unread-008.log"
+          },
+          {
+            "iteration": 9,
+            "exit_code": 101,
+            "executed": 1,
+            "log": "/workspace/work/stage-e/runs/e-ack-standard/backend__stage_b_tests__stage_b_snapshot_ack_waits_for_newer_dirty_unread-009.log"
+          },
+          {
+            "iteration": 10,
+            "exit_code": 101,
+            "executed": 1,
+            "log": "/workspace/work/stage-e/runs/e-ack-standard/backend__stage_b_tests__stage_b_snapshot_ack_waits_for_newer_dirty_unread-010.log"
+          }
+        ]
+      }
+    ],
+    "e-ack-ui-heavy4": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/e-ack/ff7/gui-tests",
+        "mode": "high",
+        "stress_workers": 4,
+        "case": "FULL_HARNESS",
+        "runs": 3,
+        "passed": 0,
+        "failed": [
+          {
+            "iteration": 1,
+            "exit_code": 101,
+            "executed": 5,
+            "log": "/workspace/work/stage-e/runs/e-ack-ui-heavy4/FULL_HARNESS-001.log"
+          },
+          {
+            "iteration": 2,
+            "exit_code": 101,
+            "executed": 5,
+            "log": "/workspace/work/stage-e/runs/e-ack-ui-heavy4/FULL_HARNESS-002.log"
+          },
+          {
+            "iteration": 3,
+            "exit_code": 101,
+            "executed": 5,
+            "log": "/workspace/work/stage-e/runs/e-ack-ui-heavy4/FULL_HARNESS-003.log"
+          }
+        ]
+      }
+    ],
+    "e-ack-ui-high": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/e-ack/ff7/gui-tests",
+        "mode": "high",
+        "stress_workers": 2,
+        "case": "FULL_HARNESS",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "e-ack-ui-low": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/e-ack/ff7/gui-tests",
+        "mode": "low",
+        "stress_workers": 0,
+        "case": "FULL_HARNESS",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "e-ack-video-ff5-high": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/e-ack/ff5/emoji-tests",
+        "mode": "high",
+        "stress_workers": 2,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "e-ack-video-ff5-low": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/e-ack/ff5/emoji-tests",
+        "mode": "low",
+        "stress_workers": 0,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "e-ack-video-ff7-high": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/e-ack/ff7/emoji-tests",
+        "mode": "high",
+        "stress_workers": 2,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "e-ack-video-ff7-low": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/e-ack/ff7/emoji-tests",
+        "mode": "low",
+        "stress_workers": 0,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "e-diagnostic-ui-heavy4": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/e-diagnostic/ff7/gui-tests",
+        "mode": "high",
+        "stress_workers": 4,
+        "case": "FULL_HARNESS",
+        "runs": 3,
+        "passed": 0,
+        "failed": [
+          {
+            "iteration": 1,
+            "exit_code": 101,
+            "executed": 5,
+            "log": "/workspace/work/stage-e/runs/e-diagnostic-ui-heavy4/FULL_HARNESS-001.log"
+          },
+          {
+            "iteration": 2,
+            "exit_code": 101,
+            "executed": 5,
+            "log": "/workspace/work/stage-e/runs/e-diagnostic-ui-heavy4/FULL_HARNESS-002.log"
+          },
+          {
+            "iteration": 3,
+            "exit_code": 101,
+            "executed": 5,
+            "log": "/workspace/work/stage-e/runs/e-diagnostic-ui-heavy4/FULL_HARNESS-003.log"
+          }
+        ]
+      }
+    ],
+    "e-diagnostic-ui-high": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/e-diagnostic/ff7/gui-tests",
+        "mode": "high",
+        "stress_workers": 2,
+        "case": "FULL_HARNESS",
+        "runs": 5,
+        "passed": 1,
+        "failed": [
+          {
+            "iteration": 1,
+            "exit_code": 101,
+            "executed": 5,
+            "log": "/workspace/work/stage-e/runs/e-diagnostic-ui-high/FULL_HARNESS-001.log"
+          },
+          {
+            "iteration": 2,
+            "exit_code": 101,
+            "executed": 5,
+            "log": "/workspace/work/stage-e/runs/e-diagnostic-ui-high/FULL_HARNESS-002.log"
+          },
+          {
+            "iteration": 4,
+            "exit_code": 101,
+            "executed": 5,
+            "log": "/workspace/work/stage-e/runs/e-diagnostic-ui-high/FULL_HARNESS-004.log"
+          },
+          {
+            "iteration": 5,
+            "exit_code": 101,
+            "executed": 5,
+            "log": "/workspace/work/stage-e/runs/e-diagnostic-ui-high/FULL_HARNESS-005.log"
+          }
+        ]
+      }
+    ],
+    "e-diagnostic-ui-isolated-high": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/e-diagnostic/ff7/gui-tests",
+        "mode": "high",
+        "stress_workers": 2,
+        "case": "sidebar_input_settings_and_message_shapes_use_the_actual_ui",
+        "runs": 3,
+        "passed": 0,
+        "failed": [
+          {
+            "iteration": 1,
+            "exit_code": 101,
+            "executed": 1,
+            "log": "/workspace/work/stage-e/runs/e-diagnostic-ui-isolated-high/sidebar_input_settings_and_message_shapes_use_the_actual_ui-001.log"
+          },
+          {
+            "iteration": 2,
+            "exit_code": 101,
+            "executed": 1,
+            "log": "/workspace/work/stage-e/runs/e-diagnostic-ui-isolated-high/sidebar_input_settings_and_message_shapes_use_the_actual_ui-002.log"
+          },
+          {
+            "iteration": 3,
+            "exit_code": 101,
+            "executed": 1,
+            "log": "/workspace/work/stage-e/runs/e-diagnostic-ui-isolated-high/sidebar_input_settings_and_message_shapes_use_the_actual_ui-003.log"
+          }
+        ]
+      }
+    ],
+    "e-diagnostic-ui-low": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/e-diagnostic/ff7/gui-tests",
+        "mode": "low",
+        "stress_workers": 0,
+        "case": "FULL_HARNESS",
+        "runs": 5,
+        "passed": 2,
+        "failed": [
+          {
+            "iteration": 1,
+            "exit_code": 101,
+            "executed": 5,
+            "log": "/workspace/work/stage-e/runs/e-diagnostic-ui-low/FULL_HARNESS-001.log"
+          },
+          {
+            "iteration": 3,
+            "exit_code": 101,
+            "executed": 5,
+            "log": "/workspace/work/stage-e/runs/e-diagnostic-ui-low/FULL_HARNESS-003.log"
+          },
+          {
+            "iteration": 4,
+            "exit_code": 101,
+            "executed": 5,
+            "log": "/workspace/work/stage-e/runs/e-diagnostic-ui-low/FULL_HARNESS-004.log"
+          }
+        ]
+      }
+    ],
+    "e-diagnostic-video-ff5-heavy4": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/e-diagnostic/ff5/emoji-tests",
+        "mode": "high",
+        "stress_workers": 4,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 4,
+        "failed": [
+          {
+            "iteration": 1,
+            "exit_code": 101,
+            "executed": 1,
+            "log": "/workspace/work/stage-e/runs/e-diagnostic-video-ff5-heavy4/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-001.log"
+          }
+        ]
+      }
+    ],
+    "e-diagnostic-video-ff5-high": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/e-diagnostic/ff5/emoji-tests",
+        "mode": "high",
+        "stress_workers": 2,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "e-diagnostic-video-ff5-high-extra": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/e-diagnostic/ff5/emoji-tests",
+        "mode": "high",
+        "stress_workers": 2,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 10,
+        "passed": 9,
+        "failed": [
+          {
+            "iteration": 3,
+            "exit_code": 101,
+            "executed": 1,
+            "log": "/workspace/work/stage-e/runs/e-diagnostic-video-ff5-high-extra/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-003.log"
+          }
+        ]
+      }
+    ],
+    "e-diagnostic-video-ff5-low": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/e-diagnostic/ff5/emoji-tests",
+        "mode": "low",
+        "stress_workers": 0,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "e-diagnostic-video-ff7-heavy4": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/e-diagnostic/ff7/emoji-tests",
+        "mode": "high",
+        "stress_workers": 4,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 3,
+        "failed": [
+          {
+            "iteration": 1,
+            "exit_code": 101,
+            "executed": 1,
+            "log": "/workspace/work/stage-e/runs/e-diagnostic-video-ff7-heavy4/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-001.log"
+          },
+          {
+            "iteration": 2,
+            "exit_code": 101,
+            "executed": 1,
+            "log": "/workspace/work/stage-e/runs/e-diagnostic-video-ff7-heavy4/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-002.log"
+          }
+        ]
+      }
+    ],
+    "e-diagnostic-video-ff7-high": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/e-diagnostic/ff7/emoji-tests",
+        "mode": "high",
+        "stress_workers": 2,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "e-diagnostic-video-ff7-high-extra": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/e-diagnostic/ff7/emoji-tests",
+        "mode": "high",
+        "stress_workers": 2,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 10,
+        "passed": 10,
+        "failed": []
+      }
+    ],
+    "e-diagnostic-video-ff7-low": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/e-diagnostic/ff7/emoji-tests",
+        "mode": "low",
+        "stress_workers": 0,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "e-ui-high": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/e/ff7/gui-tests",
+        "mode": "high",
+        "stress_workers": 2,
+        "case": "FULL_HARNESS",
+        "runs": 5,
+        "passed": 0,
+        "failed": [
+          {
+            "iteration": 1,
+            "exit_code": 101,
+            "executed": 5,
+            "log": "/workspace/work/stage-e/runs/e-ui-high/FULL_HARNESS-001.log"
+          },
+          {
+            "iteration": 2,
+            "exit_code": 101,
+            "executed": 5,
+            "log": "/workspace/work/stage-e/runs/e-ui-high/FULL_HARNESS-002.log"
+          },
+          {
+            "iteration": 3,
+            "exit_code": 101,
+            "executed": 5,
+            "log": "/workspace/work/stage-e/runs/e-ui-high/FULL_HARNESS-003.log"
+          },
+          {
+            "iteration": 4,
+            "exit_code": 101,
+            "executed": 5,
+            "log": "/workspace/work/stage-e/runs/e-ui-high/FULL_HARNESS-004.log"
+          },
+          {
+            "iteration": 5,
+            "exit_code": 101,
+            "executed": 5,
+            "log": "/workspace/work/stage-e/runs/e-ui-high/FULL_HARNESS-005.log"
+          }
+        ]
+      }
+    ],
+    "e-ui-low": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/e/ff7/gui-tests",
+        "mode": "low",
+        "stress_workers": 0,
+        "case": "FULL_HARNESS",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "e-video-ff5-high": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/e/ff5/emoji-tests",
+        "mode": "high",
+        "stress_workers": 2,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "e-video-ff5-low": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/e/ff5/emoji-tests",
+        "mode": "low",
+        "stress_workers": 0,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "e-video-ff7-high": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/e/ff7/emoji-tests",
+        "mode": "high",
+        "stress_workers": 2,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 4,
+        "failed": [
+          {
+            "iteration": 3,
+            "exit_code": 101,
+            "executed": 1,
+            "log": "/workspace/work/stage-e/runs/e-video-ff7-high/chat__media__tests__repair_volume_adjustment_keeps_video_process_and_clock_running-003.log"
+          }
+        ]
+      }
+    ],
+    "e-video-ff7-high-clean": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/e/ff7/emoji-tests",
+        "mode": "high",
+        "stress_workers": 2,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "e-video-ff7-low": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/e/ff7/emoji-tests",
+        "mode": "low",
+        "stress_workers": 0,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "e-video-ff7-low-clean": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/e/ff7/emoji-tests",
+        "mode": "low",
+        "stress_workers": 0,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "final-ack-300": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/final/ff7/main-tests",
+        "mode": "low",
+        "stress_workers": 0,
+        "case": "backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread",
+        "runs": 100,
+        "passed": 100,
+        "failed": []
+      },
+      {
+        "binary": "/workspace/work/stage-e/binaries/final/ff7/main-tests",
+        "mode": "low",
+        "stress_workers": 0,
+        "case": "backend::stage_b_tests::stage_b_snapshot_ack_with_runtime_load",
+        "runs": 100,
+        "passed": 100,
+        "failed": []
+      },
+      {
+        "binary": "/workspace/work/stage-e/binaries/final/ff7/main-tests",
+        "mode": "low",
+        "stress_workers": 0,
+        "case": "backend::stage_b_tests::stage_b_snapshot_ack_with_overlapping_refresh",
+        "runs": 100,
+        "passed": 100,
+        "failed": []
+      }
+    ],
+    "final-ui-heavy4": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/final/ff7/gui-tests",
+        "mode": "high",
+        "stress_workers": 4,
+        "case": "FULL_HARNESS",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "final-video-ff5-heavy4": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/final/ff5/emoji-tests",
+        "mode": "high",
+        "stress_workers": 4,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 10,
+        "passed": 10,
+        "failed": []
+      }
+    ],
+    "final-video-ff5-low": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/final/ff5/emoji-tests",
+        "mode": "low",
+        "stress_workers": 0,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "final-video-ff7-heavy4": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/final/ff7/emoji-tests",
+        "mode": "high",
+        "stress_workers": 4,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 10,
+        "passed": 10,
+        "failed": []
+      }
+    ],
+    "final-video-ff7-low": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/final/ff7/emoji-tests",
+        "mode": "low",
+        "stress_workers": 0,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "fix-ui-heavy4": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/fix/ff7/gui-tests",
+        "mode": "high",
+        "stress_workers": 4,
+        "case": "FULL_HARNESS",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "fix-ui-high": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/fix/ff7/gui-tests",
+        "mode": "high",
+        "stress_workers": 2,
+        "case": "FULL_HARNESS",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "fix-ui-low": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/fix/ff7/gui-tests",
+        "mode": "low",
+        "stress_workers": 0,
+        "case": "FULL_HARNESS",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "fix-video-ff5-heavy4": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/fix/ff5/emoji-tests",
+        "mode": "high",
+        "stress_workers": 4,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 10,
+        "passed": 10,
+        "failed": []
+      }
+    ],
+    "fix-video-ff5-high": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/fix/ff5/emoji-tests",
+        "mode": "high",
+        "stress_workers": 2,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "fix-video-ff5-low": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/fix/ff5/emoji-tests",
+        "mode": "low",
+        "stress_workers": 0,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "fix-video-ff7-heavy4": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/fix/ff7/emoji-tests",
+        "mode": "high",
+        "stress_workers": 4,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 10,
+        "passed": 10,
+        "failed": []
+      }
+    ],
+    "fix-video-ff7-high": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/fix/ff7/emoji-tests",
+        "mode": "high",
+        "stress_workers": 2,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ],
+    "fix-video-ff7-low": [
+      {
+        "binary": "/workspace/work/stage-e/binaries/fix/ff7/emoji-tests",
+        "mode": "low",
+        "stress_workers": 0,
+        "case": "chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running",
+        "runs": 5,
+        "passed": 5,
+        "failed": []
+      }
+    ]
+  },
+  "identities": {
+    "cd": {
+      "head": "b6f9173071344f98f5fb322e3668e5e1f877f8fe",
+      "status": "",
+      "binaries": {
+        "main-tests": {
+          "source": "/workspace/orbitchat-cloud/cache/target/debug/deps/screenshare-8f3e90a1742fefab",
+          "binary": "/workspace/work/stage-e/binaries/cd/ff7/main-tests",
+          "sha256": "b8964661531f0e1b1ec2480079bf791c1403a2485a3e69b8967e44cac9d53789"
+        },
+        "emoji-tests": {
+          "source": "/workspace/orbitchat-cloud/cache/target/debug/deps/emoji_rendering-38fab62339730947",
+          "binary": "/workspace/work/stage-e/binaries/cd/ff7/emoji-tests",
+          "sha256": "5c3e7e67facd7f5aa3b4d952aa6a20365fa9b0842149333b6ff6d40f5d902646"
+        },
+        "gui-tests": {
+          "source": "/workspace/orbitchat-cloud/cache/target/debug/deps/gui_zip_ui-cf9a5ab083d9808b",
+          "binary": "/workspace/work/stage-e/binaries/cd/ff7/gui-tests",
+          "sha256": "f43e8887114ddd2cc14897b357655df373590e290ef0972f05d0769e8445916c"
+        }
+      }
+    },
+    "cd-diagnostic": {
+      "head": "b6f9173071344f98f5fb322e3668e5e1f877f8fe",
+      "status": " M screenshare/src/media.rs\n M screenshare/src/sidebar_image.rs\n M screenshare/tests/gui_zip_ui.rs\n",
+      "binaries": {
+        "emoji-tests": {
+          "source": "/workspace/orbitchat-cloud/cache/target/debug/deps/emoji_rendering-38fab62339730947",
+          "binary": "/workspace/work/stage-e/binaries/cd-diagnostic/ff7/emoji-tests",
+          "sha256": "a1a88b8fc974a1a713b1855812ff1fc6654ccbc4b943c36a7d5842504ea84be9"
+        },
+        "gui-tests": {
+          "source": "/workspace/orbitchat-cloud/cache/target/debug/deps/gui_zip_ui-cf9a5ab083d9808b",
+          "binary": "/workspace/work/stage-e/binaries/cd-diagnostic/ff7/gui-tests",
+          "sha256": "90d3a7a63200cc14a59841d03256557a92af820373cad27f02a63984069b2b6e"
+        }
+      }
+    },
+    "e": {
+      "head": "45046378d9da5e51437687849e9b53fc6f786b8d",
+      "status": "",
+      "binaries": {
+        "main-tests": {
+          "source": "/workspace/orbitchat-cloud/cache/target/debug/deps/screenshare-8f3e90a1742fefab",
+          "binary": "/workspace/work/stage-e/binaries/e/ff7/main-tests",
+          "sha256": "314a91c20713bc34f074dcdf0df69f0c61a00e2933845d2288d1692c4152bfc8"
+        },
+        "emoji-tests": {
+          "source": "/workspace/orbitchat-cloud/cache/target/debug/deps/emoji_rendering-38fab62339730947",
+          "binary": "/workspace/work/stage-e/binaries/e/ff7/emoji-tests",
+          "sha256": "0f79d935a268c6e150e3284054d3370c98b3a15bbedd744eec9dc3fffe4afc5a"
+        },
+        "gui-tests": {
+          "source": "/workspace/orbitchat-cloud/cache/target/debug/deps/gui_zip_ui-cf9a5ab083d9808b",
+          "binary": "/workspace/work/stage-e/binaries/e/ff7/gui-tests",
+          "sha256": "f43e8887114ddd2cc14897b357655df373590e290ef0972f05d0769e8445916c"
+        }
+      }
+    },
+    "e-ack": {
+      "head": "075e8caa2a306fe72c722b70b5616f5bb64567bd",
+      "status": "",
+      "binaries": {
+        "main-tests": {
+          "source": "/workspace/orbitchat-cloud/cache/target/debug/deps/screenshare-8f3e90a1742fefab",
+          "binary": "/workspace/work/stage-e/binaries/e-ack/ff7/main-tests",
+          "sha256": "0e6299361b09ad8dcaa8128282dcc2e356a0be7e4a53cd98e8b8d06a2d300157"
+        },
+        "emoji-tests": {
+          "source": "/workspace/orbitchat-cloud/cache/target/debug/deps/emoji_rendering-38fab62339730947",
+          "binary": "/workspace/work/stage-e/binaries/e-ack/ff7/emoji-tests",
+          "sha256": "0f79d935a268c6e150e3284054d3370c98b3a15bbedd744eec9dc3fffe4afc5a"
+        },
+        "gui-tests": {
+          "source": "/workspace/orbitchat-cloud/cache/target/debug/deps/gui_zip_ui-cf9a5ab083d9808b",
+          "binary": "/workspace/work/stage-e/binaries/e-ack/ff7/gui-tests",
+          "sha256": "f43e8887114ddd2cc14897b357655df373590e290ef0972f05d0769e8445916c"
+        }
+      }
+    },
+    "e-diagnostic": {
+      "head": "45046378d9da5e51437687849e9b53fc6f786b8d",
+      "status": " M screenshare/src/media.rs\n M screenshare/src/sidebar_image.rs\n M screenshare/tests/gui_zip_ui.rs\n",
+      "binaries": {
+        "emoji-tests": {
+          "source": "/workspace/orbitchat-cloud/cache/target/debug/deps/emoji_rendering-38fab62339730947",
+          "binary": "/workspace/work/stage-e/binaries/e-diagnostic/ff7/emoji-tests",
+          "sha256": "3aea85d4d3746bfe7a9371d233e17538951877cf68f71928821d4c45c94c1f47"
+        },
+        "gui-tests": {
+          "source": "/workspace/orbitchat-cloud/cache/target/debug/deps/gui_zip_ui-cf9a5ab083d9808b",
+          "binary": "/workspace/work/stage-e/binaries/e-diagnostic/ff7/gui-tests",
+          "sha256": "90d3a7a63200cc14a59841d03256557a92af820373cad27f02a63984069b2b6e"
+        }
+      }
+    },
+    "final": {
+      "head": "de74f6d61598544b8946ed322078827acdd805d0",
+      "status": "",
+      "binaries": {
+        "main-tests": {
+          "source": "/workspace/orbitchat-cloud/cache/target/debug/deps/screenshare-8f3e90a1742fefab",
+          "binary": "/workspace/work/stage-e/binaries/final/ff7/main-tests",
+          "sha256": "00fc04e78deda14cdc3f1fd39030ed895be392b098d7d1174164e08828a9aaa3"
+        },
+        "emoji-tests": {
+          "source": "/workspace/orbitchat-cloud/cache/target/debug/deps/emoji_rendering-38fab62339730947",
+          "binary": "/workspace/work/stage-e/binaries/final/ff7/emoji-tests",
+          "sha256": "5359f8f9763ea869e7c12d0108d7c7f51db78eb5a4f07c644c62ab841338b135"
+        },
+        "gui-tests": {
+          "source": "/workspace/orbitchat-cloud/cache/target/debug/deps/gui_zip_ui-cf9a5ab083d9808b",
+          "binary": "/workspace/work/stage-e/binaries/final/ff7/gui-tests",
+          "sha256": "33a04c1dadb29f34fa454154771905753fbcfdc015ec10cb3e0a4e0dd4dacf53"
+        }
+      }
+    },
+    "fix": {
+      "head": "b6f9173071344f98f5fb322e3668e5e1f877f8fe",
+      "status": " M screenshare/src/media.rs\n M screenshare/src/sidebar_image.rs\n M screenshare/tests/gui_zip_ui.rs\n",
+      "binaries": {
+        "emoji-tests": {
+          "source": "/workspace/orbitchat-cloud/cache/target/debug/deps/emoji_rendering-38fab62339730947",
+          "binary": "/workspace/work/stage-e/binaries/fix/ff7/emoji-tests",
+          "sha256": "34111b47b338ab3861a015ae20c5106d181c4cdce254cd5adea6e920f91420d4"
+        },
+        "gui-tests": {
+          "source": "/workspace/orbitchat-cloud/cache/target/debug/deps/gui_zip_ui-cf9a5ab083d9808b",
+          "binary": "/workspace/work/stage-e/binaries/fix/ff7/gui-tests",
+          "sha256": "33a04c1dadb29f34fa454154771905753fbcfdc015ec10cb3e0a4e0dd4dacf53"
+        }
+      }
+    }
+  }
+}

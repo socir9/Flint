@@ -18,7 +18,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
                     app.set_microphone_check_active(active);
                     app.set_microphone_check_status(
                         if active {
-                            "Speak to check your microphone."
+                            "Raw microphone input (before call gain)."
                         } else {
                             "Microphone test stopped."
                         }
@@ -50,9 +50,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
             match native::request("microphoneLevel", "") {
                 Ok(level) => {
                     let level: f32 = level.parse().unwrap_or(0.0);
-                    app.set_microphone_check_level(
-                        (level * app.get_audio_input_volume() / 100.0).clamp(0.0, 100.0),
-                    );
+                    app.set_microphone_check_level(level.clamp(0.0, 100.0));
                 }
                 Err(error) => {
                     app.set_microphone_check_active(false);

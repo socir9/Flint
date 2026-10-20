@@ -8,6 +8,9 @@ use std::{
 
 /// Implement with an account service. Called on a worker, never the UI thread.
 pub trait LoginBackend: Send + Sync {
+    fn retained_session(&self) -> bool {
+        false
+    }
     fn login(&self, identifier: &str, password: &str) -> Result<(), String>;
     /// Return a backend-issued session credential after successful login, never a password.
     fn remembered_session(&self, _identifier: &str) -> Result<Option<String>, String> {
@@ -186,7 +189,9 @@ pub fn setup_with_backend(
     app.set_login_status("".into());
     let (sender, receiver) = mpsc::channel();
     backend.set_remember(app.get_login_remember());
-    if app.get_login_remember() && (remembered.is_some() || backend.restore_without_marker()) {
+    if backend.retained_session()
+        || (app.get_login_remember() && (remembered.is_some() || backend.restore_without_marker()))
+    {
         let identifier = app.get_login_identifier().to_string();
         let session = remembered.map(|(_, marker)| marker);
         app.set_login_busy(true);
@@ -225,6 +230,7 @@ pub fn setup_with_backend(
         app.set_login_reveal(false);
         clear_registration_passwords(&app);
         app.set_register_visible(false);
+        app.set_chat_media_epoch(app.get_chat_media_epoch().wrapping_add(1));
         app.set_page(0);
         app.set_login_visible(true);
         #[cfg(not(target_os = "android"))]
@@ -412,6 +418,7 @@ pub fn setup_with_backend(
                             let _ = warning;
                             app.invoke_session_ready();
                             app.set_login_visible(false);
+                            app.set_chat_media_epoch(app.get_chat_media_epoch().wrapping_add(1));
                             app.set_page(0);
                             app.set_login_status("".into());
                         }
@@ -425,6 +432,7 @@ pub fn setup_with_backend(
                             }
                             app.invoke_session_ready();
                             app.set_login_visible(false);
+                            app.set_chat_media_epoch(app.get_chat_media_epoch().wrapping_add(1));
                             app.set_page(0);
                             app.set_login_status("".into());
                         }

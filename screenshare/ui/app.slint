@@ -122,6 +122,7 @@ export component AppWindow inherits Window {
     in property <bool> call-remote-sharing: false;
     in property <string> call-screen-error;
     in-out property <bool> call-muted: false;
+    in-out property <string> call-capture-status: "";
     in-out property <bool> call-camera: false;
     in-out property <bool> call-sharing: false;
     in property <string> calling-feedback;
@@ -191,6 +192,13 @@ export component AppWindow inherits Window {
     out property <length> settings-scroll-range: max(0px, settings-content-height - self.height);
     in property <[ChatContact]> chat-contacts;
     in property <int> chat-unread-count;
+    in-out property <int> chat-media-revision;
+    in-out property <int> chat-media-viewport-revision;
+    in-out property <int> chat-media-epoch;
+    callback chat-media-interest(string, int, int);
+    callback chat-media-attachment-interest(string,int,int,int);
+    callback chat-media-attachment-priority(int,int) -> int;
+    callback chat-media-priority(int) -> int;
     in property <[ChatMessage]> chat-messages;
     in property <string> chat-active-id;
     in property <string> chat-active-name;
@@ -392,7 +400,7 @@ export component AppWindow inherits Window {
             camera-toggled => { root.call-camera-toggled(); }
             local-preview: root.call-local-preview; preview-status: root.call-local-preview-status;
             developer-options: root.developer-options; diagnostics: root.call-stream-diagnostics; share-summary: root.call-share-summary;
-            feedback: root.calling-feedback;
+            feedback: root.call-capture-status == "" ? root.calling-feedback : root.call-capture-status + (root.calling-feedback == "" ? "" : "\n" + root.calling-feedback);
             fullscreen: root.call-fullscreen; fullscreen-toggled => { root.call-fullscreen-toggled(); }
             volumes-open <=> root.call-volumes-open;
             screen-volume <=> root.call-screen-volume; voice-volume <=> root.call-voice-volume;
@@ -403,6 +411,8 @@ export component AppWindow inherits Window {
             file-drop-region-changed(region) => { root.chat-file-drop-region = region; }
             width: parent.width; height: parent.height;
             contacts: root.chat-contacts; messages: root.chat-messages;
+            media-interest(conversation,id,priority) => { root.chat-media-interest(conversation,id,priority); }
+            media-attachment-interest(conversation,id,index,priority) => { root.chat-media-attachment-interest(conversation,id,index,priority); }
             active-id: root.chat-active-id; active-name: root.chat-active-name; active-avatar: root.chat-active-avatar; self-avatar: root.profile-small-picture; self-name: root.profile-preview-name;
             reply-label: root.chat-reply-label; typing-name: root.chat-typing-name;
             self-initial: root.profile-initial;

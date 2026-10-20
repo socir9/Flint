@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"/workspace/work/stage-e-promotion/cde-emoji-tests\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\", \"--exact\", \"--test-threads=1\", \"--nocapture\"]",
+  "started": "2026-10-17T17:58:44.715026+00:00",
+  "finished": "2026-10-17T17:58:46.146028+00:00",
+  "duration_seconds": 1.42957,
+  "exitCode": 101,
+  "result": "FAIL",
+  "container_cpu": {
+    "limit": "400000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 5659224,
+    "nr_periods_delta": 15,
+    "nr_throttled_delta": 15,
+    "throttled_usec_delta": 1446710
+  }
+}

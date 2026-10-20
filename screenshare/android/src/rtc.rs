@@ -32,6 +32,26 @@ pub fn receive_codecs() -> Result<Vec<String>, String> {
     serde_json::from_str(&native::request("rtcCodecs", "")?)
         .map_err(|_| "Android codec discovery failed.".into())
 }
+#[derive(Default)]
+struct Capture {
+    generation: u64,
+    permit: Option<CancellationToken>,
+    phase: String,
+}
+#[derive(Default)]
+struct Captures {
+    camera: Capture,
+    screen: Capture,
+}
+impl Captures {
+    fn source(&mut self, camera: bool) -> &mut Capture {
+        if camera {
+            &mut self.camera
+        } else {
+            &mut self.screen
+        }
+    }
+}
 pub struct Rtc {
     id: String,
     connection: u64,
@@ -39,14 +59,16 @@ pub struct Rtc {
     cancel: CancellationToken,
     muted: AtomicBool,
     requested_muted: AtomicBool,
+    requires_user_action: AtomicBool,
+    privacy_epoch: AtomicU64,
     mute_request: AtomicU64,
     handled_mute_failure: AtomicU64,
     mute_error: Mutex<Option<String>>,
-    capture: AtomicBool,
     generation: AtomicU64,
-    permit: Mutex<Option<CancellationToken>>,
+    captures: Mutex<Captures>,
     pub connected: AtomicBool,
     pub remote_sharing: AtomicBool,
+    pub screen_audio_active: AtomicBool,
     pub remote: Mutex<Option<Frame>>,
     pub local: Mutex<Option<Frame>>,
     pub error: Mutex<String>,
@@ -60,8 +82,9 @@ impl Rtc {
         microphone: bool,
         device: &str,
         bitrate: u64,
-        cancel: CancellationToken,
+        join: crate::media_join::MediaJoin,
     ) -> Result<Arc<Self>, String> {
+        let cancel = join.token();
         let id = uuid::Uuid::new_v4().to_string();
         let connection = NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed);
         record(
@@ -71,7 +94,7 @@ impl Rtc {
                 ("microphone", Diagnostic::Bool(microphone)),
             ],
         );
-        native::request("rtcConnect", &serde_json::json!({"id":id,"url":url,"token":token,"microphone":microphone,"device":device,"bitrate":bitrate}).to_string())?;
+        join.admit(|| native::request("rtcConnect", &serde_json::json!({"id":id,"url":url,"token":token,"microphone":microphone,"device":device,"bitrate":bitrate}).to_string()))?;
         let rtc = Arc::new(Self {
             id: id.clone(),
             connection,
@@ -79,14 +102,17 @@ impl Rtc {
             cancel: cancel.clone(),
             muted: AtomicBool::new(!microphone),
             requested_muted: AtomicBool::new(!microphone),
+            // A muted startup is not consent to a later timer-driven unmute.
+            requires_user_action: AtomicBool::new(!microphone),
+            privacy_epoch: AtomicU64::new(0),
             mute_request: AtomicU64::new(0),
             handled_mute_failure: AtomicU64::new(0),
             mute_error: Mutex::new(None),
-            capture: AtomicBool::new(false),
             generation: AtomicU64::new(0),
-            permit: Mutex::new(None),
+            captures: Mutex::new(Captures::default()),
             connected: AtomicBool::new(false),
             remote_sharing: AtomicBool::new(false),
+            screen_audio_active: AtomicBool::new(false),
             remote: Mutex::new(None),
             local: Mutex::new(None),
             error: Mutex::new(String::new()),
@@ -134,18 +160,37 @@ impl Rtc {
                 self.muted.store(!enabled, Ordering::Release);
             }
         }
+        let privacy_epoch = state["microphonePrivacyEpoch"].as_u64().unwrap_or(1);
+        if state["microphoneRequiresUserAction"].as_bool() == Some(true)
+            && self.privacy_epoch.swap(privacy_epoch, Ordering::AcqRel) != privacy_epoch
+        {
+            self.requires_user_action.store(true, Ordering::Release);
+            self.muted.store(true, Ordering::Release);
+            self.requested_muted.store(true, Ordering::Release);
+        }
         let failed_request = state["microphoneFailureRequest"].as_u64().unwrap_or(0);
         if failed_request > 0
             && failed_request == self.mute_request.load(Ordering::Acquire)
-            && self.handled_mute_failure.swap(failed_request, Ordering::AcqRel) != failed_request
+            && self
+                .handled_mute_failure
+                .swap(failed_request, Ordering::AcqRel)
+                != failed_request
         {
             // A denied intent has completed. Restore the actual state so the
             // user's next explicit retry is not mistaken for the pending request.
-            self.requested_muted.store(self.is_muted(), Ordering::Release);
+            self.requested_muted
+                .store(self.is_muted(), Ordering::Release);
             *self.mute_error.lock().unwrap() = Some(
-                state["error"].as_str().unwrap_or("Microphone change failed.").to_owned()
+                state["error"]
+                    .as_str()
+                    .unwrap_or("Microphone change failed.")
+                    .to_owned(),
             );
         }
+        self.screen_audio_active.store(
+            state["screenAudioActive"].as_bool().unwrap_or(false),
+            Ordering::Release,
+        );
         self.remote_sharing.store(
             state["remoteVideo"].as_bool().unwrap_or(false),
             Ordering::Release,
@@ -162,10 +207,30 @@ impl Rtc {
             }
             *self.error.lock().unwrap() = e.into();
         }
+        {
+            let mut captures = self.captures.lock().unwrap();
+            for (name, camera) in [("camera", true), ("screen", false)] {
+                let source = captures.source(camera);
+                if state[name]["generation"].as_u64() == Some(source.generation) {
+                    if let Some(phase) = state[name]["phase"].as_str() {
+                        source.phase = phase.to_owned();
+                        if matches!(phase, "idle" | "failed") {
+                            if let Some(permit) = source.permit.take() {
+                                permit.cancel();
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if self.capture_requested() {
             if let Ok(image) = native::frame("rtcLocal", 0, 480, 270) {
                 if let Some(pixels) = image.to_rgba8() {
-                    *self.local.lock().unwrap() = Some(Frame { width: 480, height: 270, rgba: pixels.as_bytes().to_vec() });
+                    *self.local.lock().unwrap() = Some(Frame {
+                        width: 480,
+                        height: 270,
+                        rgba: pixels.as_bytes().to_vec(),
+                    });
                 }
             }
         }
@@ -200,14 +265,37 @@ impl Rtc {
     pub fn poll_video(&self) {
         if self.remote_sharing.load(Ordering::Acquire) {
             if let Ok(rgba) = native::frame_pixels("rtc", 0, 960, 540) {
-                *self.remote.lock().unwrap() = Some(Frame { width: 960, height: 540, rgba });
+                *self.remote.lock().unwrap() = Some(Frame {
+                    width: 960,
+                    height: 540,
+                    rgba,
+                });
             }
-        } else { self.remote.lock().unwrap().take(); }
+        } else {
+            self.remote.lock().unwrap().take();
+        }
     }
     pub fn is_muted(&self) -> bool {
         self.muted.load(Ordering::Acquire)
     }
+    pub fn belongs_to(&self, id: &str) -> bool {
+        self.id == id
+    }
+    pub fn microphone_requires_user_action(&self) -> bool {
+        self.requires_user_action.load(Ordering::Acquire)
+    }
+    pub fn set_muted_explicit(&self, muted: bool) -> Result<(), String> {
+        let forced = self.requires_user_action.swap(false, Ordering::AcqRel);
+        let result = self.set_muted(muted);
+        if result.is_err() && forced {
+            self.requires_user_action.store(true, Ordering::Release);
+        }
+        result
+    }
     pub fn set_muted(&self, muted: bool) -> Result<(), String> {
+        if !muted && self.microphone_requires_user_action() {
+            return Ok(());
+        }
         if let Some(error) = self.mute_error.lock().unwrap().take() {
             return Err(error);
         }
@@ -234,37 +322,94 @@ impl Rtc {
     pub fn select_microphone(&self, device: &str) -> Result<(), String> {
         native::request("audioRoute", device).map(|_| ())
     }
+    pub fn set_input_volume(&self, percent: f32) {
+        let percent = if percent.is_finite() {
+            percent.clamp(0.0, 100.0)
+        } else {
+            0.0
+        };
+        let _ = native::request(
+            "rtcInputGain",
+            &serde_json::json!({"id":self.id,"percent":percent}).to_string(),
+        );
+    }
+    pub fn capture_request_for(&self, camera: bool) -> (CancellationToken, u64) {
+        // Keep allocation, cancellation and JNI admission in one critical section.
+        let mut captures = self.captures.lock().unwrap();
+        let source = captures.source(camera);
+        if let Some(old) = source.permit.take() {
+            old.cancel();
+        }
+        let generation = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
+        let permit = self.cancel.child_token();
+        source.generation = generation;
+        source.phase = "requested".into();
+        if !permit.is_cancelled()
+            && native::request("rtcCaptureRequest", &serde_json::json!({"id":self.id,"source":if camera {"camera"} else {"screen"},"generation":generation}).to_string()).is_err()
+        {
+            permit.cancel();
+            source.phase = "failed".into();
+        }
+        source.permit = Some(permit.clone());
+        (permit, generation)
+    }
     pub fn capture_request(&self) -> (CancellationToken, u64) {
-        self.cancel_capture();
-        let stop = CancellationToken::new();
-        *self.permit.lock().unwrap() = Some(stop.clone());
-        self.capture.store(true, Ordering::Release);
-        (stop, self.generation.load(Ordering::Acquire))
+        self.capture_request_for(false)
+    }
+    pub fn cancel_capture_for(&self, camera: bool) {
+        let mut captures = self.captures.lock().unwrap();
+        let source = captures.source(camera);
+        if let Some(permit) = source.permit.take() {
+            permit.cancel();
+        }
+        source.phase = "stopping".into();
+        // Fence at command admission, not in an arbitrarily delayed Tokio task.
+        let _ = native::request("rtcVideoStop", &serde_json::json!({"id":self.id,"source":if camera {"camera"} else {"screen"},"generation":source.generation}).to_string());
     }
     pub fn cancel_capture(&self) -> u64 {
-        if let Some(p) = self.permit.lock().unwrap().take() {
-            p.cancel();
-        }
-        self.capture.store(false, Ordering::Release);
+        self.cancel_capture_for(true);
+        self.cancel_capture_for(false);
         self.generation.fetch_add(1, Ordering::AcqRel) + 1
     }
     pub fn capture_requested(&self) -> bool {
-        self.capture.load(Ordering::Acquire)
+        let captures = self.captures.lock().unwrap();
+        [&captures.camera, &captures.screen].iter().any(|source| {
+            source
+                .permit
+                .as_ref()
+                .is_some_and(|permit| !permit.is_cancelled())
+        })
+    }
+    pub fn capture_phases(&self) -> (String, String) {
+        let captures = self.captures.lock().unwrap();
+        (captures.camera.phase.clone(), captures.screen.phase.clone())
     }
     pub async fn start_video(self: &Arc<Self>, s: VideoSettings) -> Result<(), String> {
-        if s.request_cancel.is_cancelled() || self.cancel.is_cancelled() {
+        let mut captures = self.captures.lock().unwrap();
+        let source = captures.source(s.camera);
+        if s.request_cancel.is_cancelled()
+            || self.cancel.is_cancelled()
+            || source.generation != s.request_id
+        {
             return Ok(());
         }
-        native::request("rtcVideo",&serde_json::json!({"id":self.id,"camera":s.camera,"device":s.device,"resolution":s.resolution,"fps":s.frame_rate,"bitrate":s.bitrate_bps,"codec":s.codec.name(),"generation":s.request_id,"captureAudio":s.capture_audio,"audioBitrate":s.audio_bitrate_bps}).to_string())?;
+        let result = native::request("rtcVideo",&serde_json::json!({"id":self.id,"camera":s.camera,"device":s.device,"resolution":s.resolution,"fps":s.frame_rate,"bitrate":s.bitrate_bps,"codec":s.codec.name(),"generation":s.request_id,"captureAudio":s.capture_audio,"audioBitrate":s.audio_bitrate_bps}).to_string());
+        if let Err(error) = result {
+            source.phase = "failed".into();
+            s.request_cancel.cancel();
+            return Err(error);
+        }
+        source.phase = "starting".into();
         Ok(())
     }
     pub async fn stop_video_before(&self, before: u64) {
-        if before <= self.generation.load(Ordering::Acquire) {
-            self.stop_video().await;
+        // Legacy shared API: source-specific Android stops are admitted synchronously.
+        if before == self.generation.load(Ordering::Acquire) {
+            self.local.lock().unwrap().take();
         }
     }
     pub async fn stop_video(&self) {
-        let _ = native::request("rtcVideoStop", &self.id);
+        self.cancel_capture();
         self.local.lock().unwrap().take();
     }
     pub fn cancel(&self) {

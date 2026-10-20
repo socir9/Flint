@@ -1,0 +1,588 @@
+{
+  "base": "2de198093508a6bf04f02495a1c183966fdc47ed",
+  "source": "local-process",
+  "note": "Original process receipts; baseline-d-snapshot uses an archived, unchanged Stage D tree. Verification APK uses current ARM64 dev JNI, not a published release.",
+  "receipts": {
+    "android-clippy-final": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x86_64",
+      "command": "[\"bash\", \"work/stage-d/android-cargo.sh\", \"cargo\", \"clippy\", \"--locked\", \"--manifest-path\", \"screenshare/android/Cargo.toml\", \"--target\", \"aarch64-linux-android\"]",
+      "started": "2026-10-17T11:39:01.729949+00:00",
+      "finished": "2026-10-17T11:39:33.361335+00:00",
+      "duration_seconds": 31.627359,
+      "exitCode": 0,
+      "result": "PASS",
+      "container_cpu": {
+        "limit": "400000 100000",
+        "scope": "whole cgroup, may include other processes",
+        "usage_usec_delta": 64580491,
+        "nr_periods_delta": 316,
+        "nr_throttled_delta": 7,
+        "throttled_usec_delta": 307953
+      }
+    },
+    "android-clippy": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x86_64",
+      "command": "[\"bash\", \"work/stage-d/android-cargo.sh\", \"cargo\", \"clippy\", \"--locked\", \"--manifest-path\", \"screenshare/android/Cargo.toml\", \"--target\", \"aarch64-linux-android\"]",
+      "started": "2026-10-17T11:24:08.080470+00:00",
+      "finished": "2026-10-17T11:25:16.692610+00:00",
+      "duration_seconds": 68.609787,
+      "exitCode": 0,
+      "result": "PASS",
+      "container_cpu": {
+        "limit": "400000 100000",
+        "scope": "whole cgroup, may include other processes",
+        "usage_usec_delta": 273387722,
+        "nr_periods_delta": 686,
+        "nr_throttled_delta": 678,
+        "throttled_usec_delta": 66219215
+      }
+    },
+    "android-final-build-tests": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x86_64",
+      "command": "[\"work/stage-d/gradle-8.11.1/bin/gradle\", \"-I\", \"/workspace/OrbitChat/work/stage-d/buildtools.gradle\", \"-Djavax.net.ssl.trustStore=/etc/ssl/certs/java/cacerts\", \"-Dhttps.proxyHost=proxy\", \"-Dhttps.proxyPort=8080\", \"-Dhttp.proxyHost=proxy\", \"-Dhttp.proxyPort=8080\", \"-p\", \"screenshare/android/platform\", \"--no-daemon\", \"--max-workers=2\", \":app:testReleaseUnitTest\", \":app:assembleRelease\", \":app:assembleReleaseAndroidTest\"]",
+      "started": "2026-10-17T11:33:17.568315+00:00",
+      "finished": "2026-10-17T11:34:18.697087+00:00",
+      "duration_seconds": 61.125647,
+      "exitCode": 0,
+      "result": "PASS",
+      "container_cpu": {
+        "limit": "400000 100000",
+        "scope": "whole cgroup, may include other processes",
+        "usage_usec_delta": 229855255,
+        "nr_periods_delta": 611,
+        "nr_throttled_delta": 384,
+        "throttled_usec_delta": 25831203
+      }
+    },
+    "android-jvm-green": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x86_64",
+      "command": "[\"work/stage-d/gradle-8.11.1/bin/gradle\", \"-I\", \"/workspace/OrbitChat/work/stage-d/buildtools.gradle\", \"-Djavax.net.ssl.trustStore=/etc/ssl/certs/java/cacerts\", \"-Dhttps.proxyHost=proxy\", \"-Dhttps.proxyPort=8080\", \"-Dhttp.proxyHost=proxy\", \"-Dhttp.proxyPort=8080\", \"-p\", \"screenshare/android/platform\", \"--no-daemon\", \"--max-workers=2\", \":app:testReleaseUnitTest\", \":app:assembleReleaseAndroidTest\"]",
+      "started": "2026-10-17T11:28:10.548604+00:00",
+      "finished": "2026-10-17T11:28:56.122400+00:00",
+      "duration_seconds": 45.572515,
+      "exitCode": 0,
+      "result": "PASS",
+      "container_cpu": {
+        "limit": "400000 100000",
+        "scope": "whole cgroup, may include other processes",
+        "usage_usec_delta": 171079521,
+        "nr_periods_delta": 456,
+        "nr_throttled_delta": 303,
+        "throttled_usec_delta": 22026149
+      }
+    },
+    "android-jvm-instrumentation": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x86_64",
+      "command": "[\"work/stage-d/gradle-8.11.1/bin/gradle\", \"-I\", \"/workspace/OrbitChat/work/stage-d/buildtools.gradle\", \"-Djavax.net.ssl.trustStore=/etc/ssl/certs/java/cacerts\", \"-Dhttps.proxyHost=proxy\", \"-Dhttps.proxyPort=8080\", \"-Dhttp.proxyHost=proxy\", \"-Dhttp.proxyPort=8080\", \"-p\", \"screenshare/android/platform\", \"--no-daemon\", \"--max-workers=2\", \":app:testReleaseUnitTest\", \":app:assembleReleaseAndroidTest\"]",
+      "started": "2026-10-17T11:26:57.890513+00:00",
+      "finished": "2026-10-17T11:27:52.774886+00:00",
+      "duration_seconds": 54.88183,
+      "exitCode": 1,
+      "result": "FAIL",
+      "container_cpu": {
+        "limit": "400000 100000",
+        "scope": "whole cgroup, may include other processes",
+        "usage_usec_delta": 215941687,
+        "nr_periods_delta": 549,
+        "nr_throttled_delta": 513,
+        "throttled_usec_delta": 41127341
+      }
+    },
+    "android-native-16k": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x86_64",
+      "command": "[\"bash\", \"work/stage-d/android-cargo.sh\", \"cargo\", \"rustc\", \"--locked\", \"--manifest-path\", \"screenshare/android/Cargo.toml\", \"--target\", \"aarch64-linux-android\", \"--lib\", \"--\", \"-C\", \"link-arg=-Wl,-z,max-page-size=16384\"]",
+      "started": "2026-10-17T11:30:23.386322+00:00",
+      "finished": "2026-10-17T11:31:12.254711+00:00",
+      "duration_seconds": 48.866023,
+      "exitCode": 0,
+      "result": "PASS",
+      "container_cpu": {
+        "limit": "400000 100000",
+        "scope": "whole cgroup, may include other processes",
+        "usage_usec_delta": 103764293,
+        "nr_periods_delta": 489,
+        "nr_throttled_delta": 35,
+        "throttled_usec_delta": 707358
+      }
+    },
+    "android-native-build": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x86_64",
+      "command": "[\"bash\", \"work/stage-d/android-cargo.sh\", \"cargo\", \"build\", \"--locked\", \"--manifest-path\", \"screenshare/android/Cargo.toml\", \"--target\", \"aarch64-linux-android\"]",
+      "started": "2026-10-17T11:25:34.756324+00:00",
+      "finished": "2026-10-17T11:28:51.801637+00:00",
+      "duration_seconds": 197.03869,
+      "exitCode": 0,
+      "result": "PASS",
+      "container_cpu": {
+        "limit": "400000 100000",
+        "scope": "whole cgroup, may include other processes",
+        "usage_usec_delta": 725347309,
+        "nr_periods_delta": 1970,
+        "nr_throttled_delta": 1524,
+        "throttled_usec_delta": 125589273
+      }
+    },
+    "android-native-final": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x86_64",
+      "command": "[\"bash\", \"work/stage-d/android-cargo.sh\", \"cargo\", \"rustc\", \"--locked\", \"--manifest-path\", \"screenshare/android/Cargo.toml\", \"--target\", \"aarch64-linux-android\", \"--lib\", \"--\", \"-C\", \"link-arg=-Wl,-z,max-page-size=16384\"]",
+      "started": "2026-10-17T11:39:33.439336+00:00",
+      "finished": "2026-10-17T11:40:26.110700+00:00",
+      "duration_seconds": 52.669816,
+      "exitCode": 0,
+      "result": "PASS",
+      "container_cpu": {
+        "limit": "400000 100000",
+        "scope": "whole cgroup, may include other processes",
+        "usage_usec_delta": 152476641,
+        "nr_periods_delta": 526,
+        "nr_throttled_delta": 197,
+        "throttled_usec_delta": 17773240
+      }
+    },
+    "android-permission-regression": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x86_64",
+      "command": "[\"work/stage-d/gradle-8.11.1/bin/gradle\", \"-I\", \"/workspace/OrbitChat/work/stage-d/buildtools.gradle\", \"-Djavax.net.ssl.trustStore=/etc/ssl/certs/java/cacerts\", \"-Dhttps.proxyHost=proxy\", \"-Dhttps.proxyPort=8080\", \"-Dhttp.proxyHost=proxy\", \"-Dhttp.proxyPort=8080\", \"-p\", \"screenshare/android/platform\", \"--no-daemon\", \"--max-workers=2\", \":app:testReleaseUnitTest\"]",
+      "started": "2026-10-17T11:36:48.689787+00:00",
+      "finished": "2026-10-17T11:37:19.664483+00:00",
+      "duration_seconds": 30.974029,
+      "exitCode": 0,
+      "result": "PASS",
+      "container_cpu": {
+        "limit": "400000 100000",
+        "scope": "whole cgroup, may include other processes",
+        "usage_usec_delta": 85470858,
+        "nr_periods_delta": 309,
+        "nr_throttled_delta": 2,
+        "throttled_usec_delta": 38494
+      }
+    },
+    "android-release-verification": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x86_64",
+      "command": "[\"work/stage-d/gradle-8.11.1/bin/gradle\", \"-I\", \"/workspace/OrbitChat/work/stage-d/buildtools.gradle\", \"-Djavax.net.ssl.trustStore=/etc/ssl/certs/java/cacerts\", \"-Dhttps.proxyHost=proxy\", \"-Dhttps.proxyPort=8080\", \"-Dhttp.proxyHost=proxy\", \"-Dhttp.proxyPort=8080\", \"-p\", \"screenshare/android/platform\", \"--no-daemon\", \"--max-workers=2\", \":app:testReleaseUnitTest\", \":app:assembleRelease\", \":app:assembleReleaseAndroidTest\"]",
+      "started": "2026-10-17T11:40:48.949295+00:00",
+      "finished": "2026-10-17T11:41:36.031447+00:00",
+      "duration_seconds": 47.079874,
+      "exitCode": 0,
+      "result": "PASS",
+      "container_cpu": {
+        "limit": "400000 100000",
+        "scope": "whole cgroup, may include other processes",
+        "usage_usec_delta": 158441362,
+        "nr_periods_delta": 471,
+        "nr_throttled_delta": 161,
+        "throttled_usec_delta": 7789792
+      }
+    },
+    "android-unit-final": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x86_64",
+      "command": "[\"work/stage-d/gradle-8.11.1/bin/gradle\", \"-I\", \"/workspace/OrbitChat/work/stage-d/buildtools.gradle\", \"-Djavax.net.ssl.trustStore=/etc/ssl/certs/java/cacerts\", \"-Dhttps.proxyHost=proxy\", \"-Dhttps.proxyPort=8080\", \"-Dhttp.proxyHost=proxy\", \"-Dhttp.proxyPort=8080\", \"-p\", \"screenshare/android/platform\", \"--no-daemon\", \"--max-workers=2\", \":app:testReleaseUnitTest\", \":app:assembleReleaseAndroidTest\"]",
+      "started": "2026-10-17T11:24:06.689441+00:00",
+      "finished": "2026-10-17T11:25:01.880329+00:00",
+      "duration_seconds": 55.189563,
+      "exitCode": 1,
+      "result": "FAIL",
+      "container_cpu": {
+        "limit": "400000 100000",
+        "scope": "whole cgroup, may include other processes",
+        "usage_usec_delta": 218526837,
+        "nr_periods_delta": 552,
+        "nr_throttled_delta": 531,
+        "throttled_usec_delta": 52213070
+      }
+    },
+    "android-unit-green-2": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x86_64",
+      "command": "[\"work/stage-d/gradle-8.11.1/bin/gradle\", \"-I\", \"/workspace/OrbitChat/work/stage-d/buildtools.gradle\", \"-Djavax.net.ssl.trustStore=/etc/ssl/certs/java/cacerts\", \"-Dhttps.proxyHost=proxy\", \"-Dhttps.proxyPort=8080\", \"-Dhttp.proxyHost=proxy\", \"-Dhttp.proxyPort=8080\", \"-p\", \"screenshare/android/platform\", \"--no-daemon\", \"--max-workers=2\", \":app:testReleaseUnitTest\"]",
+      "started": "2026-10-17T11:21:22.787348+00:00",
+      "finished": "2026-10-17T11:22:19.400034+00:00",
+      "duration_seconds": 56.610836,
+      "exitCode": 0,
+      "result": "PASS",
+      "container_cpu": {
+        "limit": "400000 100000",
+        "scope": "whole cgroup, may include other processes",
+        "usage_usec_delta": 221258813,
+        "nr_periods_delta": 566,
+        "nr_throttled_delta": 480,
+        "throttled_usec_delta": 33160625
+      }
+    },
+    "android-unit-green": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x86_64",
+      "command": "[\"work/stage-d/gradle-8.11.1/bin/gradle\", \"-I\", \"/workspace/OrbitChat/work/stage-d/buildtools.gradle\", \"-Djavax.net.ssl.trustStore=/etc/ssl/certs/java/cacerts\", \"-Dhttps.proxyHost=proxy\", \"-Dhttps.proxyPort=8080\", \"-Dhttp.proxyHost=proxy\", \"-Dhttp.proxyPort=8080\", \"-p\", \"screenshare/android/platform\", \"--no-daemon\", \"--max-workers=2\", \":app:testReleaseUnitTest\"]",
+      "started": "2026-10-17T11:19:43.442068+00:00",
+      "finished": "2026-10-17T11:20:07.549311+00:00",
+      "duration_seconds": 24.105089,
+      "exitCode": 1,
+      "result": "FAIL",
+      "container_cpu": {
+        "limit": "400000 100000",
+        "scope": "whole cgroup, may include other processes",
+        "usage_usec_delta": 71025168,
+        "nr_periods_delta": 241,
+        "nr_throttled_delta": 1,
+        "throttled_usec_delta": 11253
+      }
+    },
+    "android-unit-validated": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x86_64",
+      "command": "[\"work/stage-d/gradle-8.11.1/bin/gradle\", \"-I\", \"/workspace/OrbitChat/work/stage-d/buildtools.gradle\", \"-Djavax.net.ssl.trustStore=/etc/ssl/certs/java/cacerts\", \"-Dhttps.proxyHost=proxy\", \"-Dhttps.proxyPort=8080\", \"-Dhttp.proxyHost=proxy\", \"-Dhttp.proxyPort=8080\", \"-p\", \"screenshare/android/platform\", \"--no-daemon\", \"--max-workers=2\", \":app:testReleaseUnitTest\", \":app:assembleReleaseAndroidTest\"]",
+      "started": "2026-10-17T11:25:27.986441+00:00",
+      "finished": "2026-10-17T11:26:38.423921+00:00",
+      "duration_seconds": 70.435024,
+      "exitCode": 1,
+      "result": "FAIL",
+      "container_cpu": {
+        "limit": "400000 100000",
+        "scope": "whole cgroup, may include other processes",
+        "usage_usec_delta": 280214038,
+        "nr_periods_delta": 705,
+        "nr_throttled_delta": 686,
+        "throttled_usec_delta": 63777756
+      }
+    },
+    "apk-integration-final": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x86_64",
+      "command": "[\"python3\", \"work/stage-e/check-apk.py\"]",
+      "started": "2026-10-17T11:41:50.065470+00:00",
+      "finished": "2026-10-17T11:41:51.134083+00:00",
+      "duration_seconds": 1.068032,
+      "exitCode": 0,
+      "result": "PASS",
+      "container_cpu": {
+        "limit": "400000 100000",
+        "scope": "whole cgroup, may include other processes",
+        "usage_usec_delta": 1073449,
+        "nr_periods_delta": 11,
+        "nr_throttled_delta": 0,
+        "throttled_usec_delta": 0
+      }
+    },
+    "apk-integration": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x86_64",
+      "command": "[\"python3\", \"work/stage-e/check-apk.py\"]",
+      "started": "2026-10-17T11:35:02.832939+00:00",
+      "finished": "2026-10-17T11:35:04.201643+00:00",
+      "duration_seconds": 1.367984,
+      "exitCode": 0,
+      "result": "PASS",
+      "container_cpu": {
+        "limit": "400000 100000",
+        "scope": "whole cgroup, may include other processes",
+        "usage_usec_delta": 1362587,
+        "nr_periods_delta": 13,
+        "nr_throttled_delta": 0,
+        "throttled_usec_delta": 0
+      }
+    },
+    "arm64-check-2": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x86_64",
+      "command": "[\"bash\", \"work/stage-d/android-cargo.sh\", \"cargo\", \"check\", \"--locked\", \"--manifest-path\", \"screenshare/android/Cargo.toml\", \"--target\", \"aarch64-linux-android\"]",
+      "started": "2026-10-17T11:21:22.809117+00:00",
+      "finished": "2026-10-17T11:22:10.041176+00:00",
+      "duration_seconds": 47.229467,
+      "exitCode": 0,
+      "result": "PASS",
+      "container_cpu": {
+        "limit": "400000 100000",
+        "scope": "whole cgroup, may include other processes",
+        "usage_usec_delta": 186094271,
+        "nr_periods_delta": 473,
+        "nr_throttled_delta": 407,
+        "throttled_usec_delta": 29880620
+      }
+    },
+    "arm64-check": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x86_64",
+      "command": "[\"work/stage-d/android-cargo.sh\", \"cargo\", \"check\", \"--locked\", \"--manifest-path\", \"screenshare/android/Cargo.toml\", \"--target\", \"aarch64-linux-android\"]",
+      "started": "2026-10-17T11:20:34.448734+00:00",
+      "finished": "2026-10-17T11:20:34.449783+00:00",
+      "duration_seconds": 0.000695,
+      "exitCode": 127,
+      "result": "FAIL",
+      "reason": "[Errno 13] Permission denied: 'work/stage-d/android-cargo.sh'",
+      "container_cpu": {
+        "limit": "400000 100000",
+        "scope": "whole cgroup, may include other processes",
+        "usage_usec_delta": 3982,
+        "nr_periods_delta": 0,
+        "nr_throttled_delta": 0,
+        "throttled_usec_delta": 0
+      }
+    },
+    "background-microphone-red": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x86_64",
+      "command": "[\"work/stage-d/gradle-8.11.1/bin/gradle\", \"-I\", \"/workspace/OrbitChat/work/stage-d/buildtools.gradle\", \"-Djavax.net.ssl.trustStore=/etc/ssl/certs/java/cacerts\", \"-Dhttps.proxyHost=proxy\", \"-Dhttps.proxyPort=8080\", \"-Dhttp.proxyHost=proxy\", \"-Dhttp.proxyPort=8080\", \"-p\", \"screenshare/android/platform\", \"--no-daemon\", \"--max-workers=2\", \":app:testReleaseUnitTest\", \"--tests\", \"dev.flint.MediaIsolationTest.deniedForegroundServiceMustPreventMicrophonePublication\"]",
+      "started": "2026-10-17T11:13:39.455916+00:00",
+      "finished": "2026-10-17T11:14:08.428038+00:00",
+      "duration_seconds": 28.971464,
+      "exitCode": 1,
+      "result": "FAIL",
+      "container_cpu": {
+        "limit": "400000 100000",
+        "scope": "whole cgroup, may include other processes",
+        "usage_usec_delta": 80272541,
+        "nr_periods_delta": 290,
+        "nr_throttled_delta": 5,
+        "throttled_usec_delta": 26150
+      }
+    },
+    "baseline-d-snapshot": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x86_64",
+      "command": "[\"docker\", \"exec\", \"orbitchat-stage-d-rust\", \"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"work/stage-e/baseline/screenshare/Cargo.toml\", \"--bin\", \"screenshare\", \"backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\", \"--\", \"--exact\"]",
+      "started": "2026-10-17T11:32:43.390349+00:00",
+      "finished": "2026-10-17T11:34:08.521402+00:00",
+      "duration_seconds": 85.126144,
+      "exitCode": 101,
+      "result": "FAIL",
+      "container_cpu": {
+        "limit": "400000 100000",
+        "scope": "whole cgroup, may include other processes",
+        "usage_usec_delta": 271946774,
+        "nr_periods_delta": 852,
+        "nr_throttled_delta": 490,
+        "throttled_usec_delta": 33635413
+      }
+    },
+    "desktop-clippy-final": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x86_64",
+      "command": "[\"docker\", \"exec\", \"orbitchat-stage-d-rust\", \"cargo\", \"clippy\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--lib\", \"--bin\", \"screenshare\"]",
+      "started": "2026-10-17T11:40:13.748041+00:00",
+      "finished": "2026-10-17T11:40:41.523458+00:00",
+      "duration_seconds": 27.773869,
+      "exitCode": 0,
+      "result": "PASS",
+      "container_cpu": {
+        "limit": "400000 100000",
+        "scope": "whole cgroup, may include other processes",
+        "usage_usec_delta": 54669080,
+        "nr_periods_delta": 278,
+        "nr_throttled_delta": 67,
+        "throttled_usec_delta": 6249506
+      }
+    },
+    "desktop-clippy": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x86_64",
+      "command": "[\"docker\", \"exec\", \"orbitchat-stage-d-rust\", \"cargo\", \"clippy\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--lib\", \"--bin\", \"screenshare\"]",
+      "started": "2026-10-17T11:37:22.098519+00:00",
+      "finished": "2026-10-17T11:38:08.276365+00:00",
+      "duration_seconds": 46.176704,
+      "exitCode": 0,
+      "result": "PASS",
+      "container_cpu": {
+        "limit": "400000 100000",
+        "scope": "whole cgroup, may include other processes",
+        "usage_usec_delta": 89779609,
+        "nr_periods_delta": 462,
+        "nr_throttled_delta": 25,
+        "throttled_usec_delta": 221585
+      }
+    },
+    "gradle-apk": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x86_64",
+      "command": "[\"work/stage-d/gradle-8.11.1/bin/gradle\", \"-I\", \"/workspace/OrbitChat/work/stage-d/buildtools.gradle\", \"-Djavax.net.ssl.trustStore=/etc/ssl/certs/java/cacerts\", \"-Dhttps.proxyHost=proxy\", \"-Dhttps.proxyPort=8080\", \"-Dhttp.proxyHost=proxy\", \"-Dhttp.proxyPort=8080\", \"-p\", \"screenshare/android/platform\", \"--no-daemon\", \"--max-workers=2\", \":app:assembleRelease\"]",
+      "started": "2026-10-17T11:31:32.793249+00:00",
+      "finished": "2026-10-17T11:32:57.609641+00:00",
+      "duration_seconds": 84.810972,
+      "exitCode": 0,
+      "result": "PASS",
+      "container_cpu": {
+        "limit": "400000 100000",
+        "scope": "whole cgroup, may include other processes",
+        "usage_usec_delta": 288562694,
+        "nr_periods_delta": 848,
+        "nr_throttled_delta": 502,
+        "throttled_usec_delta": 21474346
+      }
+    },
+    "rust-binary-serial": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x86_64",
+      "command": "[\"docker\", \"exec\", \"orbitchat-stage-d-rust\", \"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--bin\", \"screenshare\", \"--\", \"--test-threads=1\"]",
+      "started": "2026-10-17T11:30:09.814066+00:00",
+      "finished": "2026-10-17T11:31:01.188363+00:00",
+      "duration_seconds": 51.371977,
+      "exitCode": 101,
+      "result": "FAIL",
+      "container_cpu": {
+        "limit": "400000 100000",
+        "scope": "whole cgroup, may include other processes",
+        "usage_usec_delta": 80844449,
+        "nr_periods_delta": 513,
+        "nr_throttled_delta": 9,
+        "throttled_usec_delta": 552049
+      }
+    },
+    "rust-chat-final": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x86_64",
+      "command": "[\"docker\", \"exec\", \"orbitchat-stage-d-rust\", \"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--bin\", \"screenshare\", \"chat::tests::\"]",
+      "started": "2026-10-17T11:39:01.738950+00:00",
+      "finished": "2026-10-17T11:40:13.669649+00:00",
+      "duration_seconds": 71.925635,
+      "exitCode": 0,
+      "result": "PASS",
+      "container_cpu": {
+        "limit": "400000 100000",
+        "scope": "whole cgroup, may include other processes",
+        "usage_usec_delta": 177723190,
+        "nr_periods_delta": 719,
+        "nr_throttled_delta": 136,
+        "throttled_usec_delta": 11765066
+      }
+    },
+    "rust-failed-checks-retry": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x86_64",
+      "command": "[\"docker\", \"exec\", \"orbitchat-stage-d-rust\", \"/workspace/.orbitchat-integration/cargo-target/debug/deps/screenshare-e8c9fd59ed84f843\", \"chat::media::tests::repair_volume_adjustment_keeps_video_process_and_clock_running\", \"backend::stage_b_tests::stage_b_snapshot_ack_waits_for_newer_dirty_unread\", \"--exact\", \"--test-threads=1\"]",
+      "started": "2026-10-17T11:31:32.679404+00:00",
+      "finished": "2026-10-17T11:31:38.748219+00:00",
+      "duration_seconds": 6.067864,
+      "exitCode": 101,
+      "result": "FAIL",
+      "container_cpu": {
+        "limit": "400000 100000",
+        "scope": "whole cgroup, may include other processes",
+        "usage_usec_delta": 21901286,
+        "nr_periods_delta": 61,
+        "nr_throttled_delta": 34,
+        "throttled_usec_delta": 993553
+      }
+    },
+    "rust-integration": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x86_64",
+      "command": "[\"docker\", \"exec\", \"orbitchat-stage-d-rust\", \"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--test\", \"android_microphone_state\", \"--test\", \"remember_me\", \"--test\", \"call-feedback\"]",
+      "started": "2026-10-17T11:26:59.162390+00:00",
+      "finished": "2026-10-17T11:27:02.364789+00:00",
+      "duration_seconds": 3.201569,
+      "exitCode": 0,
+      "result": "PASS",
+      "container_cpu": {
+        "limit": "400000 100000",
+        "scope": "whole cgroup, may include other processes",
+        "usage_usec_delta": 12812764,
+        "nr_periods_delta": 32,
+        "nr_throttled_delta": 32,
+        "throttled_usec_delta": 2920507
+      }
+    },
+    "rust-microphone": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x86_64",
+      "command": "[\"docker\", \"exec\", \"orbitchat-stage-d-rust\", \"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--test\", \"android_microphone_state\"]",
+      "started": "2026-10-17T11:21:22.809821+00:00",
+      "finished": "2026-10-17T11:22:28.398258+00:00",
+      "duration_seconds": 65.586406,
+      "exitCode": 0,
+      "result": "PASS",
+      "container_cpu": {
+        "limit": "400000 100000",
+        "scope": "whole cgroup, may include other processes",
+        "usage_usec_delta": 248853625,
+        "nr_periods_delta": 656,
+        "nr_throttled_delta": 496,
+        "throttled_usec_delta": 33237155
+      }
+    },
+    "rust-regressions": {
+      "version": 2,
+      "source": "local-process",
+      "platform": "linux",
+      "architecture": "x86_64",
+      "command": "[\"docker\", \"exec\", \"orbitchat-stage-d-rust\", \"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--lib\", \"--bin\", \"screenshare\", \"--test\", \"android_microphone_state\", \"--test\", \"remember_me\", \"--test\", \"call-feedback\"]",
+      "started": "2026-10-17T11:24:08.285912+00:00",
+      "finished": "2026-10-17T11:26:41.579502+00:00",
+      "duration_seconds": 153.285535,
+      "exitCode": 101,
+      "result": "FAIL",
+      "container_cpu": {
+        "limit": "400000 100000",
+        "scope": "whole cgroup, may include other processes",
+        "usage_usec_delta": 605501082,
+        "nr_periods_delta": 1533,
+        "nr_throttled_delta": 1438,
+        "throttled_usec_delta": 134394152
+      }
+    }
+  }
+}

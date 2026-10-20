@@ -8,7 +8,8 @@ import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Per-call Android MediaCodec factories and bounded GPU readback workers. */
-internal class AndroidVideoEngine(remote: (ByteArray) -> Unit, local: (ByteArray) -> Unit) {
+internal class AndroidVideoEngine @JvmOverloads constructor(remote: (ByteArray) -> Unit, local: (ByteArray) -> Unit,
+    private val diagnostics: CleanupDiagnostics = CleanupDiagnostics()) {
     private val root = EglBase.create()
     val context: EglBase.Context get() = root.eglBaseContext
     fun rootEgl(): EglBase = root
@@ -28,17 +29,23 @@ internal class AndroidVideoEngine(remote: (ByteArray) -> Unit, local: (ByteArray
     }
     private val workers = AtomicInteger(2)
     private fun workerClosed() { if (workers.decrementAndGet() == 0) root.release() }
-    private val remoteWorker = GpuFrames("flint-video-receive", context, 960, 540, 16, remote, ::workerClosed)
-    private val localWorker = GpuFrames("flint-video-preview", context, 480, 270, 100, local, ::workerClosed)
+    private val remoteWorker = GpuFrames("flint-video-receive", context, 960, 540, 16, remote, ::workerClosed, diagnostics)
+    private val localWorker = GpuFrames("flint-video-preview", context, 480, 270, 100, local, ::workerClosed, diagnostics)
     fun receive(frame: VideoFrame) = remoteWorker.offer(frame)
     fun preview(frame: VideoFrame) = localWorker.offer(frame)
-    fun close() { remoteWorker.close(); localWorker.close() }
+    private var closed = false
+    @Synchronized fun close() {
+        if (closed) return
+        closed = true
+        SdkCleanup(diagnostics).step("gpu.remote.close") { remoteWorker.close() }
+            .step("gpu.local.close") { localWorker.close() }.run()
+    }
 }
 
 /** Only the latest retained frame survives; no conversion or allocation on SDK callbacks. */
 private class GpuFrames(name: String, shared: EglBase.Context, private val width: Int,
     private val height: Int, private val intervalMs: Long, private val emit: (ByteArray) -> Unit,
-    private val finished: () -> Unit) {
+    private val finished: () -> Unit, private val diagnostics: CleanupDiagnostics) {
     private val lock = Any()
     private var pending: VideoFrame? = null
     private var scheduled = false
@@ -97,10 +104,32 @@ private class GpuFrames(name: String, shared: EglBase.Context, private val width
         }
     }
     fun close() {
-        synchronized(lock) { if (closed) return; closed = true; pending?.release(); pending = null }
-        handler.post {
-            try { target?.release(); frames?.release(); drawer?.release(); egl?.release() }
-            finally { finished(); thread.quitSafely() }
+        val frame = synchronized(lock) {
+            if (closed) return
+            closed = true
+            pending.also { pending = null }
         }
+        val finish = SdkCleanup(diagnostics).step("gpu.shared-egl") { finished() }
+            .step("gpu.thread.quit") { thread.quitSafely() }
+        var accepted = false
+        SdkCleanup(diagnostics).step("gpu.pending.release") { frame?.release() }
+            .step("gpu.cleanup.schedule") {
+                accepted = handler.post {
+                    // These objects belong to the GPU handler; never free them from JNI.
+                    val oldTarget = target; target = null
+                    val oldFrames = frames; frames = null
+                    val oldDrawer = drawer; drawer = null
+                    val oldEgl = egl; egl = null
+                    SdkCleanup(diagnostics).step("gpu.target.release") { oldTarget?.release() }
+                        .step("gpu.frames.release") { oldFrames?.release() }
+                        .step("gpu.drawer.release") { oldDrawer?.release() }
+                        .step("gpu.egl.release") { oldEgl?.release() }.run()
+                    finish.run()
+                }
+                check(accepted) { "GPU cleanup handler unavailable" }
+            }.run()
+        // A rejected handler cannot be kept alive indefinitely. GPU objects are
+        // uncertain in this case; diagnostics retain the failure, never claim release.
+        if (!accepted) finish.run()
     }
 }

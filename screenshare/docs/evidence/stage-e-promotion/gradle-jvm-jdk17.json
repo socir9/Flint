@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"env\", \"JAVA_HOME=/workspace/work/stage-e-promotion/tools/jdk17\", \"ANDROID_HOME=/workspace/work/stage-e-promotion/tools/android-sdk\", \"ANDROID_SDK_ROOT=/workspace/work/stage-e-promotion/tools/android-sdk\", \"GRADLE_USER_HOME=/workspace/work/stage-e-promotion/gradle-home\", \"/workspace/work/stage-e-promotion/tools/gradle-8.11.1/bin/gradle\", \"-Djavax.net.ssl.trustStore=/etc/ssl/certs/java/cacerts\", \"-Dhttps.proxyHost=proxy\", \"-Dhttps.proxyPort=8080\", \"-Dhttp.proxyHost=proxy\", \"-Dhttp.proxyPort=8080\", \"-p\", \"screenshare/android/platform\", \"--no-daemon\", \"--console=plain\", \"--max-workers=2\", \":app:testReleaseUnitTest\", \":app:compileReleaseJavaWithJavac\", \":app:compileReleaseKotlin\"]",
+  "started": "2026-10-17T17:23:56.271569+00:00",
+  "finished": "2026-10-17T17:29:30.525409+00:00",
+  "duration_seconds": 334.234197,
+  "exitCode": 1,
+  "result": "FAIL",
+  "container_cpu": {
+    "limit": "400000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 1318947051,
+    "nr_periods_delta": 3342,
+    "nr_throttled_delta": 3221,
+    "throttled_usec_delta": 234341273
+  }
+}

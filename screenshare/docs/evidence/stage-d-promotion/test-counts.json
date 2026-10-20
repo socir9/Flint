@@ -1,0 +1,20 @@
+{
+  "d-rust-workspace": {
+    "suites": 33,
+    "passed": 359,
+    "failed": 0,
+    "ignored": 17
+  },
+  "d-android-preview": {
+    "suites": 7,
+    "passed": 16,
+    "failed": 0,
+    "ignored": 0
+  },
+  "d-ack-main": {
+    "suites": 1,
+    "passed": 118,
+    "failed": 0,
+    "ignored": 0
+  }
+}

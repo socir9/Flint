@@ -1,0 +1,20 @@
+{
+  "livekit": "2.29.0",
+  "webrtc": "144.7559.14",
+  "minSdk": 28,
+  "compileSdk": 35,
+  "ndk": "27.2.12479018",
+  "sourceJar": "https://repo.maven.apache.org/maven2/io/livekit/livekit-android/2.29.0/livekit-android-2.29.0-sources.jar",
+  "sourceJarSha256": "d0b16dd071486511843641d07407cf5a5f5bb39b00e91ff454dc13331b79db7e",
+  "api": [
+    "LocalAudioTrack.setAudioBufferCallback mutates the same buffer delivered to native capture",
+    "WebRtcAudioRecord.AudioRecordThread bytecode: onBuffer at 741 before nativeDataIsRecorded at 787",
+    "LocalParticipant.setCameraEnabled(false): mute + stopCapture; publication stays room-owned",
+    "LocalParticipant.setScreenShareEnabled(false): unpublish screen track; ScreenCaptureParams.onStop signals termination",
+    "MixerAudioBufferCallback: saturating sum, so microphone gain runs before the mix"
+  ],
+  "limitations": [
+    "The WebRTC sources jar contains only a README; callback ordering was checked in the pinned AAR bytecode.",
+    "No physical microphone, MediaProjection or remote encoder/RTP test."
+  ]
+}

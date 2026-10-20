@@ -7,6 +7,13 @@ use std::{
 };
 
 thread_local! { static SCREEN: RefCell<Option<slint::Image>> = const { RefCell::new(None) }; }
+static HUB: OnceLock<Mutex<Option<std::sync::Arc<crate::backend::Hub>>>> = OnceLock::new();
+pub fn end_call(id: &str) {
+    let hub = HUB.get().and_then(|slot| slot.lock().ok()?.clone());
+    if let Some(hub) = hub {
+        hub.end_android_call(id);
+    }
+}
 static APP: OnceLock<Mutex<Option<slint::Weak<AppWindow>>>> = OnceLock::new();
 pub fn screen_frame() -> Option<slint::Image> {
     SCREEN.with(|frame| frame.borrow().clone())
@@ -140,8 +147,20 @@ fn run_authenticated() -> Result<(), slint::PlatformError> {
         }
     });
     crate::capture::setup(&app);
-    let hub = crate::backend::Hub::new(crate::config_dir().join("screenshare"))
-        .map_err(slint::PlatformError::from)?;
+    let hub = {
+        let mut slot = HUB.get_or_init(|| Mutex::new(None)).lock().unwrap();
+        if slot.is_none() {
+            *slot = Some(
+                crate::backend::Hub::new(crate::config_dir().join("screenshare"))
+                    .map_err(slint::PlatformError::from)?,
+            );
+        }
+        slot.as_ref().unwrap().clone()
+    };
+    if let Some(rtc) = hub.rtc() {
+        rtc.poll();
+        app.set_call_muted(rtc.is_muted());
+    }
     hub.bind_profile_sync(&app);
     let _chat = crate::chat::setup_with_backend(
         &app,
@@ -221,6 +240,16 @@ fn run_authenticated() -> Result<(), slint::PlatformError> {
         }
     });
     crate::mobile_back::setup(&app);
+    let mute_hub = hub.clone();
+    let weak = app.as_weak();
+    app.on_call_mute_changed(move || {
+        if let (Some(app), Some(rtc)) = (weak.upgrade(), mute_hub.rtc()) {
+            if let Err(error) = rtc.set_muted_explicit(app.get_call_muted()) {
+                app.set_calling_feedback(error.into());
+                app.set_call_muted(rtc.is_muted());
+            }
+        }
+    });
     let timer = slint::Timer::default();
     let weak = app.as_weak();
     let hub = hub.clone();
@@ -245,7 +274,12 @@ fn run_authenticated() -> Result<(), slint::PlatformError> {
             }
             if let Some(rtc) = hub.rtc() {
                 rtc.poll();
-                if let Err(error) = rtc.set_muted(app.get_call_muted()) {
+                if rtc.microphone_requires_user_action() {
+                    app.set_call_muted(true);
+                }
+                if !app.get_call_active() {
+                    app.set_call_muted(rtc.is_muted());
+                } else if let Err(error) = rtc.set_muted(app.get_call_muted()) {
                     app.set_calling_feedback(error.into());
                     app.set_call_muted(rtc.is_muted());
                 }
@@ -271,9 +305,7 @@ fn run_authenticated() -> Result<(), slint::PlatformError> {
         } else if last_video.take().is_some() { app.set_call_remote_frame(slint::Image::default()); }
     });
     let result = app.run();
-    running_hub.shutdown();
-
-    let _ = native::request("shutdown", "");
+    // NativeActivity recreation tears down this UI, not the process-owned call.
     APP.get().unwrap().lock().unwrap().take();
     result
 }

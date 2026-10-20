@@ -1,0 +1,74 @@
+[
+  {
+    "file": "screenshare/android/preview/tests/capture_phases.rs",
+    "base_hunks": {
+      "75d95d3": 0,
+      "2de1980": 0
+    },
+    "current_hunks": 0,
+    "new_format_debt": 0
+  },
+  {
+    "file": "screenshare/android/src/mobile_audio.rs",
+    "base_hunks": {
+      "75d95d3": 0,
+      "2de1980": 0
+    },
+    "current_hunks": 0,
+    "new_format_debt": 0
+  },
+  {
+    "file": "screenshare/android/src/rtc.rs",
+    "base_hunks": {
+      "75d95d3": 6,
+      "2de1980": 0
+    },
+    "current_hunks": 0,
+    "new_format_debt": 0
+  },
+  {
+    "file": "screenshare/src/backend.rs",
+    "base_hunks": {
+      "75d95d3": 74,
+      "2de1980": 72
+    },
+    "current_hunks": 72,
+    "new_format_debt": 0
+  },
+  {
+    "file": "screenshare/src/chat.rs",
+    "base_hunks": {
+      "75d95d3": 40,
+      "2de1980": 41
+    },
+    "current_hunks": 40,
+    "new_format_debt": 0
+  },
+  {
+    "file": "screenshare/tests/android_microphone_state.rs",
+    "base_hunks": {
+      "75d95d3": 0,
+      "2de1980": 0
+    },
+    "current_hunks": 0,
+    "new_format_debt": 0
+  },
+  {
+    "file": "screenshare/tests/call-feedback.rs",
+    "base_hunks": {
+      "75d95d3": 0,
+      "2de1980": 0
+    },
+    "current_hunks": 0,
+    "new_format_debt": 0
+  },
+  {
+    "file": "screenshare/tests/support/capture_thumbnail.rs",
+    "base_hunks": {
+      "75d95d3": 0,
+      "2de1980": 0
+    },
+    "current_hunks": 0,
+    "new_format_debt": 0
+  }
+]

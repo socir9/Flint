@@ -40,6 +40,7 @@ public class FlintActivity extends NativeActivity {
     private volatile AudioRecord recorder;
     private volatile String preferredInput="";
     private RealtimeBridge rtc;
+    private CallSession callSession;
     private volatile boolean rtcPreviewVisible;
     public boolean isRtcPreviewVisible() { return rtcPreviewVisible; }
     private SessionStore sessions;
@@ -53,8 +54,12 @@ public class FlintActivity extends NativeActivity {
         importCleanup.execute(()->{ try { imports.cleanup(); } catch(IOException error) { importError="Import cleanup failed: "+error.getMessage(); } });
     }
     private AndroidUpdater updater;
-    private String rtcShareId;
-    private long rtcShareGeneration;
+    private static final class RtcShareRequest {
+        final String id; final long generation;
+        RtcShareRequest(String id,long generation){this.id=id;this.generation=generation;}
+    }
+    private static final Map<Integer,RtcShareRequest> rtcShares = new ConcurrentHashMap<>();
+    private static final AtomicInteger nextRtcShareCode = new AtomicInteger(1000);
     private final AtomicInteger micGeneration = new AtomicInteger();
 
     @Override public void onCreate(Bundle state) {
@@ -67,7 +72,9 @@ public class FlintActivity extends NativeActivity {
             }
         }
         updater=new AndroidUpdater(this);
-        rtc=new RealtimeBridge(this);
+        callSession=CallSession.get(this);
+        callSession.attach(this);
+        rtc=callSession.getBridge();
         nativeSetActivity(this);
         super.onCreate(state);
         getWindow().setStatusBarColor(0xff121417);
@@ -77,6 +84,8 @@ public class FlintActivity extends NativeActivity {
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,FlintActivity::nativeBack);
     }
     @Override public void onBackPressed() { nativeBack(); }
+    @Override protected void onStart() { super.onStart(); callSession.visibility(this,true); }
+    @Override protected void onStop() { callSession.visibility(this,false); super.onStop(); }
     @Override protected void onResume() { rtcPreviewVisible=true; nativeSetActivity(this); super.onResume(); }
     @Override protected void onPause() { rtcPreviewVisible=false; super.onPause(); stopMicrophone(); if(originalVideo!=null)originalVideo.pause(); if(media!=null && mediaPlaying) { media.pause(); mediaPlaying=false; } }
     @Override protected void onDestroy() {
@@ -87,7 +96,9 @@ public class FlintActivity extends NativeActivity {
         cleanImports();
         if(pendingTicket!=null) finishPicker(pendingTicket,"ERROR:File selection cancelled because the activity closed.");
         synchronized(decoders) { for(MediaMetadataRetriever decoder:decoders.values()) { try { decoder.release(); } catch(Exception ignored){} } decoders.clear(); }
-        rtc.destroy();
+        if(isFinishing())rtcShares.clear();
+        stopService(new Intent(this,CaptureService.class));
+        callSession.detach(this,isFinishing());
         nativeClearActivity(this);
         super.onDestroy();
     }
@@ -186,15 +197,17 @@ public class FlintActivity extends NativeActivity {
         micError="Microphone test stopped for the call.";
     }
 
-    public void requestRtcShare(String id,long generation){
-        rtcShareId=id;rtcShareGeneration=generation;
-        MediaProjectionManager manager=(MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE);
-        // This control shares the entire phone, including audio from the next app.
-        // Keep the OS consent dialog; avoid accidentally selecting Flint alone.
-        Intent consent = Build.VERSION.SDK_INT>=34
-            ? manager.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay())
-            : manager.createScreenCaptureIntent();
-        startActivityForResult(consent,73);
+    public boolean requestRtcShare(String id,long generation){
+        // Each OS result retains its original owner. Never overwrite one shared ticket.
+        if(rtcShares.size()>=8)return false;
+        int code=nextRtcShareCode.getAndUpdate(value -> value>=65534 ? 1000 : value+1);
+        while(rtcShares.containsKey(code))code=nextRtcShareCode.getAndUpdate(value -> value>=65534 ? 1000 : value+1);
+        rtcShares.put(code,new RtcShareRequest(id,generation));
+        try {
+            MediaProjectionManager manager=(MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE);
+            startActivityForResult(manager.createScreenCaptureIntent(),code);
+            return true;
+        } catch(Exception failure){rtcShares.remove(code);return false;}
     }
     private synchronized String picker(String mime,String source,String name) {
         if(imports==null)return "ERROR:Private import storage unavailable. Check free space and restart Flint.";
@@ -217,7 +230,8 @@ public class FlintActivity extends NativeActivity {
     }
     @Override protected void onActivityResult(int code,int result,Intent data) {
         super.onActivityResult(code,result,data);
-        if(code==73){rtc.screenResult(rtcShareId,rtcShareGeneration,result,data);return;}
+        RtcShareRequest share=rtcShares.remove(code);
+        if(share!=null){rtc.screenResult(share.id,share.generation,result,data);return;}
         if(code==72){
             if(!CaptureService.state.equals("pending"))return;
             if(result!=RESULT_OK||data==null){CaptureService.state="denied";return;}
@@ -344,6 +358,18 @@ public class FlintActivity extends NativeActivity {
             decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB));
             decoder.setTargetSize(targetWidth,targetHeight);
         });
+    }
+
+    // Thumbnail-only decoders never enter the playback retriever cache.
+    public byte[] thumbnailImage(String path,long position,int width,int height){
+        Bitmap source=null;
+        try{source=decodeImage(path,width,height);return rgba(source,width,height);}
+        catch(Exception error){return null;}finally{if(source!=null)source.recycle();}
+    }
+    public byte[] thumbnailVideo(String path,long position,int width,int height){
+        Bitmap source=null;MediaMetadataRetriever decoder=new MediaMetadataRetriever();
+        try{decoder.setDataSource(path);source=decoder.getScaledFrameAtTime(position*1000,MediaMetadataRetriever.OPTION_CLOSEST,width,height);return source==null?null:rgba(source,width,height);}
+        catch(Exception error){return null;}finally{if(source!=null)source.recycle();try{decoder.release();}catch(Exception ignored){}}
     }
 
     public byte[] frame(String path,long position,int width,int height){

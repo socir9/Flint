@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"python3\", \"/workspace/work/stage-e-promotion/verify-jni.py\"]",
+  "started": "2026-10-17T17:37:16.494265+00:00",
+  "finished": "2026-10-17T17:37:19.693558+00:00",
+  "duration_seconds": 3.197309,
+  "exitCode": 0,
+  "result": "PASS",
+  "container_cpu": {
+    "limit": "400000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 12795508,
+    "nr_periods_delta": 32,
+    "nr_throttled_delta": 32,
+    "throttled_usec_delta": 2287389
+  }
+}

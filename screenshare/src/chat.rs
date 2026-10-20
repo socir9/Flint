@@ -33,6 +33,8 @@ pub mod media;
 #[cfg(target_os = "android")]
 #[path = "../android/src/mobile_media.rs"]
 pub mod media;
+#[path = "thumbnail_ui.rs"]
+pub mod thumbnail_ui;
 pub use capture_settings::CaptureSettings;
 #[path = "chat/conversation.rs"]
 mod conversation;
@@ -280,6 +282,19 @@ fn demo_call_snapshot(contact: &str, elapsed: std::time::Duration) -> CallSnapsh
         },
     }
 }
+fn capture_pending_or_active(phase: &str) -> bool {
+    matches!(phase, "requested" | "starting" | "active")
+}
+fn capture_phase_label(phase: &str) -> &str {
+    match phase {
+        "requested" => "permission/request pending",
+        "starting" => "starting",
+        "active" => "active",
+        "stopping" => "stopping",
+        "failed" => "failed — retry after checking permissions",
+        _ => "off",
+    }
+}
 fn call_duration(seconds: u64) -> String {
     if seconds >= 3600 {
         format!(
@@ -300,6 +315,9 @@ pub struct Reaction {
     pub own: bool,
 }
 pub trait ChatBackend {
+    fn resumed_call(&self) -> Option<(String, bool, bool)> {
+        None
+    }
     fn message_read(&self, _conversation: &str, _id: i32) -> bool {
         false
     }
@@ -397,6 +415,13 @@ pub trait ChatBackend {
     /// Queue a call for this stable contact ID; return immediately.
     fn start_call(&mut self, _contact: &str) -> Result<(), String> {
         Err("Calling is not connected yet. A call service is needed to start this call.".into())
+    }
+    /// Native capture state, confirmed by the owning media SDK. Desktop keeps its existing path.
+    fn local_capture_phases(&self) -> Option<(String, String)> {
+        None
+    }
+    fn local_screen_audio_active(&self) -> bool {
+        false
     }
     /// Return cached call state without blocking the UI.
     fn call_snapshot(&self, _contact: &str) -> Option<CallSnapshot> {
@@ -1268,6 +1293,7 @@ impl ChatController {
         Ok(())
     }
     fn publish(&self, app: &AppWindow) {
+        app.set_chat_media_revision(app.get_chat_media_revision().wrapping_add(1));
         let same_conversation = app.get_chat_active_id().as_str() == self.active;
         let current_messages = app.get_chat_messages();
         let previous_messages: HashMap<_, _> = if same_conversation {
@@ -1356,6 +1382,24 @@ impl ChatController {
                 })
                 .collect::<Vec<_>>(),
         )));
+        if !app.get_call_active() {
+            if let Some((id, muted, connected)) = self.backend.resumed_call() {
+                let peer = app
+                    .get_chat_contacts()
+                    .iter()
+                    .find(|c| c.id.as_str() == id)
+                    .unwrap_or_else(|| ChatContact {
+                        id: id.into(),
+                        name: "Active call".into(),
+                        ..ChatContact::default()
+                    });
+                app.set_call_peer(peer);
+                app.set_call_muted(muted);
+                app.set_call_active(true);
+                app.set_call_connected(connected);
+                app.set_call_open(true);
+            }
+        }
         if app.get_call_active() {
             let id = app.get_call_peer().id;
             if let Some(peer) = app.get_chat_contacts().iter().find(|c| c.id == id) {
@@ -1578,11 +1622,35 @@ fn choose_attachment(media_only: bool) -> Result<Option<Attachment>, String> {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AttachmentIntent {
     Preload,
     Preview,
     Save,
+}
+
+// Keep automatic interest below explicit user actions, and register intent before
+// invoking the indexed fetch callback (which may complete synchronously).
+fn dispatch_attachment_preloads(
+    conversation: &str,
+    mut candidates: Vec<(i32, i32, usize)>,
+    attempted: &mut HashSet<(String, i32, usize)>,
+    intents: &RefCell<HashMap<(String, i32, i32), AttachmentIntent>>,
+    mut fetch: impl FnMut(i32, i32),
+) {
+    candidates.sort_by_key(|(priority, _, _)| *priority);
+    for (_, id, index) in candidates
+        .into_iter()
+        .filter(|(priority, _, _)| *priority < 2)
+        .take(4)
+    {
+        attempted.insert((conversation.to_owned(), id, index));
+        intents
+            .borrow_mut()
+            .entry((conversation.to_owned(), id, index as i32))
+            .or_insert(AttachmentIntent::Preload);
+        fetch(id, index as i32);
+    }
 }
 
 /// Retain this runtime while the app runs. Network workers may clone `events`
@@ -1632,9 +1700,10 @@ fn clear_call(app: &AppWindow) {
     app.set_call_duration("00:00".into());
     app.set_call_remote_sharing(false);
     app.set_call_screen_error("".into());
-    app.set_call_muted(false);
+    app.set_call_muted(cfg!(target_os = "android"));
     app.set_call_camera(false);
     app.set_call_sharing(false);
+    app.set_call_capture_status("".into());
     app.set_call_local_preview(slint::Image::default());
     app.set_call_local_preview_status("".into());
     app.set_call_stream_diagnostics("".into());
@@ -1731,7 +1800,7 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                 app.set_call_volumes_open(false);
                 app.set_call_screen_volume(100.0);
                 app.set_call_voice_volume(100.0);
-                app.set_call_muted(false);
+                app.set_call_muted(cfg!(target_os = "android"));
                 app.set_call_camera(false);
                 app.set_call_sharing(false);
                 app.set_calling_feedback("".into());
@@ -1801,7 +1870,11 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
         if !app.get_call_active() {
             return;
         }
-        let stopping = app.get_call_sharing();
+        let native = sharing_state.borrow().backend.local_capture_phases();
+        let stopping = native
+            .as_ref()
+            .map(|(_, phase)| capture_pending_or_active(phase))
+            .unwrap_or(app.get_call_sharing());
         let settings = CaptureSettings::from_app(&app);
         let result = if stopping {
             sharing_state
@@ -1816,7 +1889,9 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
         };
         match result {
             Ok(()) => {
-                app.set_call_sharing(!stopping);
+                if native.is_none() {
+                    app.set_call_sharing(!stopping);
+                }
                 app.set_call_stream_diagnostics(if stopping {
                     "".into()
                 } else {
@@ -1904,7 +1979,11 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
         if !app.get_call_active() {
             return;
         }
-        let enabled = !app.get_call_camera();
+        let native = camera_state.borrow().backend.local_capture_phases();
+        let enabled = !native
+            .as_ref()
+            .map(|(phase, _)| capture_pending_or_active(phase))
+            .unwrap_or(app.get_call_camera());
         let settings = enabled.then(|| CameraSettings::from_app(&app));
         match camera_state
             .borrow_mut()
@@ -1912,7 +1991,9 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
             .set_camera(&app.get_call_peer().id, settings)
         {
             Ok(()) => {
-                app.set_call_camera(enabled);
+                if native.is_none() {
+                    app.set_call_camera(enabled);
+                }
                 app.set_calling_feedback("".into());
             }
             Err(error) => app.set_calling_feedback(error.into()),
@@ -2377,6 +2458,7 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
     });
     let mut auto_previews = std::collections::HashSet::new();
     let mut preview_conversation = String::new();
+    let mut preload_revision = (-1, -1, -1, -1);
     let (events, receiver) = std::sync::mpsc::channel();
     let weak = app.as_weak();
     let mut invitation_deadline = None;
@@ -2565,29 +2647,56 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
             {
                 state.publish(&app);
             }
-            if app.get_page() == 1 {
-                for message in state.visible_messages() {
+            let media_revision = (
+                app.get_page(),
+                app.get_chat_media_revision(),
+                app.get_chat_media_viewport_revision(),
+                app.get_chat_media_epoch(),
+            );
+            if app.get_page() == 1 && preload_revision != media_revision {
+                preload_revision = media_revision;
+                let model = app.get_chat_messages();
+                let mut messages: Vec<_> = model
+                    .iter()
+                    .filter(|message| app.invoke_chat_media_priority(message.id) < 2)
+                    .collect();
+                messages.sort_by_key(|message| app.invoke_chat_media_priority(message.id));
+                let interested: HashSet<_> = messages.iter().map(|message| message.id).collect();
+                auto_previews.retain(|(_, id, _)| interested.contains(id));
+                let mut requests = Vec::new();
+                for message in messages {
                     for (index, file) in state
                         .backend
                         .attachments(&state.active, message.id)
                         .iter()
                         .enumerate()
                     {
-                        if file.path.as_os_str().is_empty()
+                        let priority =
+                            app.invoke_chat_media_attachment_priority(message.id, index as i32);
+                        if priority < 2
+                            && file.path.as_os_str().is_empty()
                             && file.preview_kind() != "file"
-                            && file.bytes <= if file.preview_kind() == "image" { 32 * 1024 * 1024 }
-                                else if cfg!(target_os = "android") && file.preview_kind() == "video" { 32 * 1024 * 1024 }
-                                else { 8 * 1024 * 1024 }
-                            && auto_previews.insert((state.active.clone(), message.id, index))
+                            && file.bytes
+                                <= if file.preview_kind() == "image"
+                                    || cfg!(target_os = "android") && file.preview_kind() == "video"
+                                {
+                                    32 * 1024 * 1024
+                                } else {
+                                    8 * 1024 * 1024
+                                }
+                            && !auto_previews.contains(&(state.active.clone(), message.id, index))
                         {
-                            preview_requests
-                                .borrow_mut()
-                                .entry((state.active.clone(), message.id, index as i32))
-                                .or_insert(AttachmentIntent::Preload);
-                            app.invoke_chat_fetch_attachment_at(message.id, index as i32);
+                            requests.push((priority, message.id, index));
                         }
                     }
                 }
+                dispatch_attachment_preloads(
+                    &state.active,
+                    requests,
+                    &mut auto_previews,
+                    &preview_requests,
+                    |id, index| app.invoke_chat_fetch_attachment_at(id, index),
+                );
             }
             if app.get_call_active() {
                 if app.get_call_remote_sharing() && !app.get_call_sharing() {
@@ -2634,6 +2743,26 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                     }
                     app.set_call_stream_diagnostics(diagnostics.label().into());
                 }
+                if let Some((camera, screen)) = state.backend.local_capture_phases() {
+                    app.set_call_camera(camera == "active");
+                    app.set_call_sharing(screen == "active");
+                    app.set_call_capture_status(
+                        format!(
+                            "Camera: {} · Screen: {} · App sound: {}",
+                            capture_phase_label(&camera),
+                            capture_phase_label(&screen),
+                            if state.backend.local_screen_audio_active() {
+                                "active"
+                            } else {
+                                "off"
+                            }
+                        )
+                        .into(),
+                    );
+                    if screen != "active" {
+                        app.set_call_local_preview(slint::Image::default());
+                    }
+                }
                 if let Some(snapshot) = state.backend.call_snapshot(&app.get_call_peer().id) {
                     if snapshot.accepted && state.ringing_started.is_some() {
                         state.ringing_started = None;
@@ -2678,6 +2807,10 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
         _audio: audio::setup(app),
     }
 }
+
+#[cfg(test)]
+#[path = "chat_preload_tests.rs"]
+mod preload_tests;
 
 #[cfg(test)]
 mod tests {

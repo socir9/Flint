@@ -54,6 +54,7 @@ export component CallingScreen inherits Rectangle {
     callback fullscreen-toggled();
     callback volumes-changed();
     in-out property <bool> muted;
+    callback muted-changed();
     in-out property <bool> camera;
     in-out property <bool> sharing;
     in property <string> feedback;
@@ -177,7 +178,7 @@ export component CallingScreen inherits Rectangle {
         controls := Rectangle {
             x: (parent.width - self.width) / 2; y: root.remote-sharing || root.sharing ? parent.height - 88px : min(group.y + 288px, parent.height - 80px); visible: !root.fullscreen; width: min(344px, parent.width - 24px); height: 64px;
             CallControl { width: min(56px, controls.width / 5 - 6px); height: self.width; x: 0px; y: 0px; icon: @image-url("icons/microphone.svg"); label: root.muted ? "Unmute microphone" : "Mute microphone"; selected: root.muted;
-                clicked => { root.muted = !root.muted;  }
+                clicked => { root.muted = !root.muted; root.muted-changed(); }
             }
             CallControl { width: min(56px, controls.width / 5 - 6px); height: self.width; x: controls.width / 5; y: 0px; icon: root.camera ? @image-url("icons/video.svg") : @image-url("icons/video-off.svg"); label: root.camera ? "Turn camera off" : "Turn camera on"; selected: root.camera;
                 clicked => { root.camera-toggled(); }

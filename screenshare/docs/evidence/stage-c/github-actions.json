@@ -1,0 +1,114 @@
+{
+  "source": "GitHub API observations; not execution evidence",
+  "code_commit": "16f216376f06eb2182089e40060ef2858c21e6a7",
+  "pull_request": "https://github.com/socir9/OrbitChat/pull/221",
+  "workflow_runs": [
+    {
+      "id": 39022858267,
+      "name": "ScreenShare",
+      "status": "completed",
+      "conclusion": "failure",
+      "run_number": 113,
+      "jobs_url": "https://api.github.com/repos/socir9/OrbitChat/actions/runs/39022858267/jobs",
+      "logs_url": "https://api.github.com/repos/socir9/OrbitChat/actions/runs/39022858267/logs",
+      "workflow_id": 380854002,
+      "html_url": "https://github.com/socir9/OrbitChat/actions/runs/39022858267",
+      "jobs": [
+        {
+          "id": 117367972699,
+          "name": "Headless windows-2022",
+          "status": "completed",
+          "conclusion": "failure",
+          "run_id": 39022858267,
+          "logs_url": null,
+          "steps": null,
+          "html_url": "https://github.com/socir9/OrbitChat/actions/runs/39022858267/job/117367972699",
+          "annotations": [
+            {
+              "annotation_level": "failure",
+              "message": "The job was not started because an Actions budget is preventing further use."
+            }
+          ]
+        },
+        {
+          "id": 117367972824,
+          "name": "Headless ubuntu-24.04",
+          "status": "completed",
+          "conclusion": "failure",
+          "run_id": 39022858267,
+          "logs_url": null,
+          "steps": null,
+          "html_url": "https://github.com/socir9/OrbitChat/actions/runs/39022858267/job/117367972824",
+          "annotations": [
+            {
+              "annotation_level": "failure",
+              "message": "The job was not started because an Actions budget is preventing further use."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 39022858289,
+      "name": "Test evidence structure",
+      "status": "completed",
+      "conclusion": "failure",
+      "run_number": 285,
+      "jobs_url": "https://api.github.com/repos/socir9/OrbitChat/actions/runs/39022858289/jobs",
+      "logs_url": "https://api.github.com/repos/socir9/OrbitChat/actions/runs/39022858289/logs",
+      "workflow_id": 353211500,
+      "html_url": "https://github.com/socir9/OrbitChat/actions/runs/39022858289",
+      "jobs": [
+        {
+          "id": 117367972555,
+          "name": "evidence-format",
+          "status": "completed",
+          "conclusion": "failure",
+          "run_id": 39022858289,
+          "logs_url": null,
+          "steps": null,
+          "html_url": "https://github.com/socir9/OrbitChat/actions/runs/39022858289/job/117367972555",
+          "annotations": [
+            {
+              "annotation_level": "failure",
+              "message": "The job was not started because an Actions budget is preventing further use."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 39022858239,
+      "name": "Integration",
+      "status": "completed",
+      "conclusion": "failure",
+      "run_number": 294,
+      "jobs_url": "https://api.github.com/repos/socir9/OrbitChat/actions/runs/39022858239/jobs",
+      "logs_url": "https://api.github.com/repos/socir9/OrbitChat/actions/runs/39022858239/logs",
+      "workflow_id": 312539302,
+      "html_url": "https://github.com/socir9/OrbitChat/actions/runs/39022858239",
+      "jobs": [
+        {
+          "id": 117367972303,
+          "name": "compose-validation",
+          "status": "completed",
+          "conclusion": "failure",
+          "run_id": 39022858239,
+          "logs_url": null,
+          "steps": null,
+          "html_url": "https://github.com/socir9/OrbitChat/actions/runs/39022858239/job/117367972303",
+          "annotations": [
+            {
+              "annotation_level": "failure",
+              "message": "The job was not started because an Actions budget is preventing further use."
+            },
+            {
+              "annotation_level": "notice",
+              "message": "\"The ubuntu-latest label will migrate to Ubuntu 26 beginning October 19, 2026. For more information, see https://github.com/actions/runner-images/issues/14748\""
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

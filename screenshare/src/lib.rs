@@ -8,6 +8,7 @@ pub mod rtc;
 pub mod gpu_encoder;
 pub mod microphone;
 
+pub mod media_join;
 pub mod media_stats;
 pub mod video_policy;
 
@@ -21,3 +22,5 @@ pub mod audio_playback;
 pub mod wayland_direct;
 
 pub mod playout_route;
+
+pub mod thumbnail;

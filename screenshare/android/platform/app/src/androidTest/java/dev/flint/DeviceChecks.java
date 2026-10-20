@@ -20,6 +20,28 @@ public final class DeviceChecks extends InstrumentationTestCase {
             return (FlintActivity)activity;
         } finally { getInstrumentation().removeMonitor(monitor); }
     }
+    public void testCallServiceHasMicrophoneTypeAndNoExternalEntryPoint() throws Exception {
+        Context context=getInstrumentation().getTargetContext();
+        android.content.pm.ServiceInfo info=context.getPackageManager().getServiceInfo(
+            new android.content.ComponentName(context,CallForegroundService.class),0);
+        assertFalse(info.exported);
+        if(android.os.Build.VERSION.SDK_INT>=29)
+            assertEquals(android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,info.getForegroundServiceType());
+    }
+    public void testActivityRecreationReusesOwnerWithoutStartingMedia() throws Exception {
+        FlintActivity first=startFlintActivity();
+        CallSession session=CallSession.get(first);
+        assertFalse("Run on an idle test account",session.getBridge().isConnected());
+        android.app.Instrumentation.ActivityMonitor monitor=getInstrumentation().addMonitor(FlintActivity.class.getName(),null,false);
+        try {
+            getInstrumentation().runOnMainSync(first::recreate);
+            android.app.Activity next=monitor.waitForActivityWithTimeout(10000);
+            assertNotNull(next);
+            assertSame(session,CallSession.get(next));
+            assertFalse(session.getBridge().isConnected());
+            assertFalse(session.state().getBoolean("foregroundServiceRunning"));
+        } finally { getInstrumentation().removeMonitor(monitor); }
+    }
     public void testNativeOriginalImageRetainsDimensionsAndPixels() throws Exception {
         Context context=getInstrumentation().getTargetContext();
         File file=new File(context.getCacheDir(),"native-original-image.png");
@@ -138,6 +160,7 @@ public final class DeviceChecks extends InstrumentationTestCase {
         android.media.AudioTrack tone=null;
         try {
             assertEquals("OK",activity.request("rtcConnect",audioGrant(id).toString()));waitConnected(activity,id);Thread.sleep(700);
+            assertEquals("OK",activity.request("rtcCaptureRequest",new org.json.JSONObject().put("id",id).put("source","screen").put("generation",1).toString()));
             assertEquals("OK",activity.request("rtcVideo",new org.json.JSONObject().put("id",id).put("camera",false).put("device","").put("resolution","1280x720").put("fps",30).put("bitrate",3000000).put("codec","h264").put("generation",1).put("captureAudio",true).put("audioBitrate",128000).toString()));
             long until=System.currentTimeMillis()+60000;
             while(System.currentTimeMillis()<until) { if(new org.json.JSONObject(activity.request("rtcState",id)).optBoolean("screenAudioActive"))break;Thread.sleep(100); }
@@ -150,7 +173,7 @@ public final class DeviceChecks extends InstrumentationTestCase {
                 .setAudioFormat(new android.media.AudioFormat.Builder().setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).setSampleRate(48000).setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build())
                 .setTransferMode(android.media.AudioTrack.MODE_STATIC).setBufferSizeInBytes(pcm.length*2).build();
             assertEquals(pcm.length,tone.write(pcm,0,pcm.length));tone.setLoopPoints(0,pcm.length,-1);tone.play();Thread.sleep(6500);
-            activity.request("rtcVideoStop",id);Thread.sleep(1000);
+            activity.request("rtcVideoStop",new org.json.JSONObject().put("id",id).put("source","screen").put("generation",1).toString());Thread.sleep(1000);
             state=new org.json.JSONObject(activity.request("rtcState",id));assertFalse(state.optBoolean("screenAudioActive"));assertFalse(state.optBoolean("microphoneEnabled"));
             android.util.Log.i("FlintDeviceCheck","screen_audio_with_muted_microphone=true stop_released=true");
         } finally { if(tone!=null){tone.stop();tone.release();}activity.request("rtcClose",id); }
@@ -189,6 +212,7 @@ public final class DeviceChecks extends InstrumentationTestCase {
             assertEquals("OK",activity.request("rtcMute",new org.json.JSONObject().put("id",id).put("muted",false).put("muteRequest",1).toString()));
             Thread.sleep(500);
             assertTrue(new org.json.JSONObject(activity.request("rtcState",id)).optBoolean("microphoneEnabled"));
+            assertEquals("OK",activity.request("rtcCaptureRequest",new org.json.JSONObject().put("id",id).put("source","screen").put("generation",1).toString()));
             assertEquals("OK",activity.request("rtcVideo",new org.json.JSONObject().put("id",id).put("camera",false).put("device","").put("resolution","source").put("fps",60).put("bitrate",20000000).put("codec","h264").put("generation",1).put("captureAudio",true).put("audioBitrate",128000).toString()));
             long until=System.currentTimeMillis()+60000;
             while(System.currentTimeMillis()<until){if(new org.json.JSONObject(activity.request("rtcState",id)).optBoolean("screenAudioActive"))break;Thread.sleep(100);}
@@ -216,7 +240,7 @@ public final class DeviceChecks extends InstrumentationTestCase {
             android.util.Log.i("FlintDeviceCheck","preview_foreground_added="+previewAdded+" preview_background_added="+backgroundAdded);
             android.util.Log.i("FlintDeviceCheck","gallery_background_stream_state="+state.toString());
         } finally {
-            activity.request("rtcVideoStop",id);activity.request("rtcClose",id);
+            activity.request("rtcVideoStop",new org.json.JSONObject().put("id",id).put("source","screen").put("generation",1).toString());activity.request("rtcClose",id);
             if(movie!=null)activity.getContentResolver().delete(movie,null,null);
             getInstrumentation().getTargetContext().startActivity(new android.content.Intent(activity,FlintActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
         }
@@ -262,6 +286,7 @@ public final class DeviceChecks extends InstrumentationTestCase {
             while(!new org.json.JSONObject(activity.request("rtcState",id)).optBoolean("connected")&&System.currentTimeMillis()<deadline)Thread.sleep(100);
             assertTrue(new org.json.JSONObject(activity.request("rtcState",id)).optBoolean("connected"));
             Thread.sleep(1500);
+            assertEquals("OK",activity.request("rtcCaptureRequest",new org.json.JSONObject().put("id",id).put("source","screen").put("generation",1).toString()));
             assertEquals("OK",activity.request("rtcVideo",new org.json.JSONObject().put("id",id).put("camera",false).put("device","").put("resolution","source").put("fps",60).put("bitrate",40000000).put("codec","h264").put("generation",1).toString()));
             deadline=System.currentTimeMillis()+60000;
             while(System.currentTimeMillis()<deadline){
@@ -278,7 +303,7 @@ public final class DeviceChecks extends InstrumentationTestCase {
             android.util.Log.i("FlintDeviceCheck","portrait_screen_local_frames="+state.optLong("localVideoFrames")+" color_buckets="+colors.size());
         } finally {
             getInstrumentation().runOnMainSync(()->{testDisplay.dismiss();});
-            activity.request("rtcVideoStop",new org.json.JSONObject().put("id",id).toString());
+            activity.request("rtcVideoStop",new org.json.JSONObject().put("id",id).put("source","screen").put("generation",1).toString());
             activity.request("rtcClose",new org.json.JSONObject().put("id",id).toString());
         }
     }

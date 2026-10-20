@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"python3\", \"/workspace/work/stage-e-promotion/verify-source.py\"]",
+  "started": "2026-10-17T18:02:04.195636+00:00",
+  "finished": "2026-10-17T18:02:04.721167+00:00",
+  "duration_seconds": 0.524208,
+  "exitCode": 0,
+  "result": "PASS",
+  "container_cpu": {
+    "limit": "400000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 1588540,
+    "nr_periods_delta": 5,
+    "nr_throttled_delta": 0,
+    "throttled_usec_delta": 0
+  }
+}

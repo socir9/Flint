@@ -16,6 +16,8 @@ pub mod diagnostics;
 pub mod import_lease;
 #[path = "../../src/login.rs"]
 pub mod login;
+#[path = "../../src/media_join.rs"]
+pub mod media_join;
 pub mod media_stats;
 pub mod mobile;
 mod mobile_back;
@@ -45,3 +47,6 @@ fn android_main(app: slint::android::AndroidApp) {
         diagnostics::record("mobile_ui_failed", &[]);
     }
 }
+
+#[path = "../../src/thumbnail.rs"]
+pub mod thumbnail;

@@ -4,6 +4,7 @@ use crate::chat::{
 };
 use crate::login::LoginBackend;
 use reqwest::Method;
+use screenshare::media_join::MediaJoin;
 use screenshare::network::{
     api::{ApiClient, UploadAttempt, UploadFile},
     endpoints::Endpoints,
@@ -284,7 +285,7 @@ pub struct Hub {
     generation: AtomicU64,
     authenticated_epoch: AtomicU64,
     rtc: Mutex<Option<Arc<screenshare::rtc::Rtc>>>,
-    media_join: Mutex<Option<CancellationToken>>,
+    media_join: Mutex<Option<MediaJoin>>,
     pending: Mutex<HashMap<Uuid, PendingSend>>,
     allowed_call: Mutex<Option<Uuid>>,
     revisions: Mutex<MessageRevisions>,
@@ -947,6 +948,47 @@ impl Hub {
     pub fn session_alive(&self) -> bool {
         self.current_user().is_some()
             && self.authenticated_epoch.load(Ordering::Acquire) == self.api.epoch()
+    }
+    #[cfg(target_os = "android")]
+    pub fn end_android_call(self: &Arc<Self>, media_id: &str) {
+        let _guard = self.session_apply.lock().unwrap();
+        let mut slot = self.rtc.lock().unwrap();
+        if !self.session_alive() || !slot.as_ref().is_some_and(|rtc| rtc.belongs_to(media_id)) {
+            return;
+        }
+        if let Some(rtc) = slot.take() {
+            rtc.cancel();
+        }
+        drop(slot);
+        self.allowed_call.lock().unwrap().take();
+        if let Some(stop) = self.media_join.lock().unwrap().take() {
+            stop.cancel();
+        }
+        if let Some(call) = self.call.lock().unwrap().take() {
+            self.emit(
+                self.api.epoch(),
+                ChatEvent::CallEnded {
+                    conversation: call.conversation.to_string(),
+                },
+            );
+            self.dispatch_end_call(self.api.epoch(), call.conversation, call.id);
+        }
+    }
+    #[cfg(target_os = "android")]
+    fn resumed_call(&self) -> Option<(String, bool, bool)> {
+        let call = self.call.lock().unwrap();
+        let call = call.as_ref()?;
+        if *self.allowed_call.lock().unwrap() != Some(call.id) || !self.session_alive() {
+            return None;
+        }
+        self.rtc().map(|rtc| {
+            rtc.poll();
+            (
+                call.conversation.to_string(),
+                rtc.is_muted(),
+                rtc.connected.load(Ordering::Acquire),
+            )
+        })
     }
     pub fn rtc(&self) -> Option<Arc<screenshare::rtc::Rtc>> {
         self.rtc.lock().unwrap().clone()
@@ -1823,7 +1865,7 @@ impl Hub {
         let locally_allowed =
             current_id.is_some() && *self.allowed_call.lock().unwrap() == current_id;
         if accepted && locally_allowed && self.rtc().is_none() {
-            let stop = CancellationToken::new();
+            let stop = MediaJoin::new();
             let mut joining = self.media_join.lock().unwrap();
             if joining.is_some() {
                 return;
@@ -1885,7 +1927,7 @@ impl Hub {
                         &audio.microphone,
                         audio.bitrate_bps,
                         audio.input_volume,
-                        stop.clone(),
+                        stop.token(),
                     );
                     #[cfg(target_os="android")]
                     let connect=
@@ -1903,32 +1945,59 @@ impl Hub {
                 }
                 .await;
                 match result {
-                    Ok(rtc) if hub.api.epoch() == epoch && !stop.is_cancelled() => {
+                    Ok(rtc) => {
+                        // Commit under the same slot lock End clears before a
+                        // replacement join. An old completion cannot install its
+                        // Rtc after cancellation or clear a newer join below.
+                        let joining = hub.media_join.lock().unwrap();
+                        if hub.api.epoch() != epoch
+                            || stop.is_cancelled()
+                            || !joining.as_ref().is_some_and(|join| join.same(&stop))
+                        {
+                            drop(joining);
+                            rtc.cancel();
+                            return;
+                        }
                         {
                             let gains = *hub.receive_gains.lock().unwrap();
                             rtc.set_receive_volumes(gains.0, gains.1);
-                            #[cfg(not(target_os="android"))]
                             rtc.set_input_volume(hub.audio_settings.lock().unwrap().input_volume);
                         }
                         *hub.rtc.lock().unwrap() = Some(rtc);
                     }
-                    Ok(rtc) => rtc.close().await,
                     Err(error) if hub.api.epoch() == epoch && !stop.is_cancelled() => {
                         crate::diagnostics::record("media_session_failed", &[]);
-                        let mut call=hub.call.lock().unwrap();
-                        let mut allowed=hub.allowed_call.lock().unwrap();
-                        if call.as_ref().is_some_and(|c|c.id==incoming_id) && *allowed==Some(incoming_id) {
-                            *call=None;*allowed=None;
-                            if let Some(join)=hub.media_join.lock().unwrap().take(){join.cancel();}
-                            drop(allowed);drop(call);
-                            hub.emit(epoch,ChatEvent::CallFailed{conversation:conversation.to_string(),error});
-                            hub.dispatch_end_call(epoch,conversation,incoming_id);
+                        let mut call = hub.call.lock().unwrap();
+                        let mut allowed = hub.allowed_call.lock().unwrap();
+                        if call.as_ref().is_some_and(|c| c.id == incoming_id)
+                            && *allowed == Some(incoming_id)
+                        {
+                            let mut joining = hub.media_join.lock().unwrap();
+                            if !joining.as_ref().is_some_and(|join| join.same(&stop)) {
+                                return;
+                            }
+                            *call = None;
+                            *allowed = None;
+                            if let Some(join) = joining.take() {
+                                join.cancel();
+                            }
+                            drop(joining);
+                            drop(allowed);
+                            drop(call);
+                            hub.emit(
+                                epoch,
+                                ChatEvent::CallFailed {
+                                    conversation: conversation.to_string(),
+                                    error,
+                                },
+                            );
+                            hub.dispatch_end_call(epoch, conversation, incoming_id);
                         }
                     }
                     Err(_) => {}
                 }
                 if hub.api.epoch() == epoch && !stop.is_cancelled() {
-                    hub.media_join.lock().unwrap().take();
+                    MediaJoin::clear_if_current(&mut hub.media_join.lock().unwrap(), &stop);
                 }
             });
         }
@@ -2344,7 +2413,13 @@ impl LoginBackend for AuthAdapter {
         Ok(Some("flint-session-v1".into()))
     }
     fn restore_without_marker(&self) -> bool { true }
+    fn retained_session(&self) -> bool {
+        cfg!(target_os = "android") && self.0.session_alive() && self.0.current_user().is_some()
+    }
     fn restore_on_startup(&self, _: &str, _: Option<&str>) -> Result<bool, String> {
+        if self.retained_session() {
+            return Ok(true);
+        }
         self.0.clear_local();
         let restored = self.0.runtime.block_on(self.0.api.restore_with_retry());
         match restored {
@@ -2447,6 +2522,11 @@ impl ChatAdapter {
     }
 }
 impl ChatBackend for ChatAdapter {
+    #[cfg(target_os = "android")]
+    fn resumed_call(&self) -> Option<(String, bool, bool)> {
+        self.hub.resumed_call()
+    }
+
     fn respond_friend(&mut self, id: &str, accept: bool) -> Result<(), String> {
         self.hub.queue_at(
             self.epoch,
@@ -2792,9 +2872,20 @@ impl ChatBackend for ChatAdapter {
         }
         #[cfg(target_os="android")]
         {
+            let previous = self.hub.audio_settings.lock().unwrap().clone();
+            if let Some(rtc) = self.hub.rtc() {
+                if previous.microphone != settings.microphone {
+                    rtc.select_microphone(&settings.microphone)?;
+                }
+                rtc.set_input_volume(settings.input_volume);
+            }
+            let bitrate_changed = previous.bitrate_bps != settings.bitrate_bps;
             *self.hub.audio_settings.lock().unwrap() = settings;
-            if self.hub.rtc().is_some() {
-                return Err("Audio bitrate applies to the next call. Microphone changes apply during this call.".into());
+            if self.hub.rtc().is_some() && bitrate_changed {
+                return Err(
+                    "Audio bitrate applies to the next call. Microphone and input gain apply now."
+                        .into(),
+                );
             }
             Ok(())
         }
@@ -3292,6 +3383,28 @@ impl ChatBackend for ChatAdapter {
                     .unwrap_or_default(),
             })
     }
+    fn local_screen_audio_active(&self) -> bool {
+        #[cfg(target_os = "android")]
+        {
+            self.hub
+                .rtc()
+                .is_some_and(|rtc| rtc.screen_audio_active.load(Ordering::Acquire))
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            false
+        }
+    }
+    fn local_capture_phases(&self) -> Option<(String, String)> {
+        #[cfg(target_os = "android")]
+        {
+            self.hub.rtc().map(|rtc| rtc.capture_phases())
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            None
+        }
+    }
     fn start_screen_share(
         &mut self,
         _contact: &str,
@@ -3302,8 +3415,11 @@ impl ChatBackend for ChatAdapter {
             .rtc()
             .filter(|rtc| rtc.connected.load(Ordering::Acquire))
             .ok_or("Wait for the media connection before starting capture.")?;
+        #[cfg(target_os = "android")]
+        let (request_cancel, request_id) = rtc.capture_request_for(false);
+        #[cfg(not(target_os = "android"))]
         let (request_cancel, request_id) = rtc.capture_request();
-        self.hub.queue_at(
+        let queued = self.hub.queue_at(
             self.epoch,
             self.generation,
             Command::Video(Some(screenshare::rtc::VideoSettings {
@@ -3319,14 +3435,25 @@ impl ChatBackend for ChatAdapter {
                 audio_bitrate_bps: settings.audio.bitrate_bps,
                 request_cancel,
                 request_id,
-            })))
+            })),
+        );
+        #[cfg(target_os = "android")]
+        if queued.is_err() {
+            rtc.cancel_capture_for(false);
+        }
+        queued
     }
     fn stop_screen_share(&mut self, _contact: &str) -> Result<(), String> {
         if let Some(rtc) = self.hub.rtc() {
-            let stopped_id = rtc.cancel_capture();
-            self.hub.runtime.spawn(async move {
-                rtc.stop_video_before(stopped_id).await;
-            });
+            #[cfg(target_os = "android")]
+            rtc.cancel_capture_for(false);
+            #[cfg(not(target_os = "android"))]
+            {
+                let stopped_id = rtc.cancel_capture();
+                self.hub.runtime.spawn(async move {
+                    rtc.stop_video_before(stopped_id).await;
+                });
+            }
         }
         Ok(())
     }
@@ -3337,10 +3464,15 @@ impl ChatBackend for ChatAdapter {
     ) -> Result<(), String> {
         if settings.is_none() {
             if let Some(rtc) = self.hub.rtc() {
-                let stopped_id = rtc.cancel_capture();
-                self.hub.runtime.spawn(async move {
-                    rtc.stop_video_before(stopped_id).await;
-                });
+                #[cfg(target_os = "android")]
+                rtc.cancel_capture_for(true);
+                #[cfg(not(target_os = "android"))]
+                {
+                    let stopped_id = rtc.cancel_capture();
+                    self.hub.runtime.spawn(async move {
+                        rtc.stop_video_before(stopped_id).await;
+                    });
+                }
             }
             return Ok(());
         }
@@ -3349,8 +3481,11 @@ impl ChatBackend for ChatAdapter {
             .rtc()
             .filter(|rtc| rtc.connected.load(Ordering::Acquire))
             .ok_or("Wait for the media connection before starting capture.")?;
+        #[cfg(target_os = "android")]
+        let (request_cancel, request_id) = rtc.capture_request_for(true);
+        #[cfg(not(target_os = "android"))]
         let (request_cancel, request_id) = rtc.capture_request();
-        self.hub.queue_at(
+        let queued = self.hub.queue_at(
             self.epoch,
             self.generation,
             Command::Video(settings.map(|settings| screenshare::rtc::VideoSettings {
@@ -3367,7 +3502,12 @@ impl ChatBackend for ChatAdapter {
                 request_cancel,
                 request_id,
             })),
-        )
+        );
+        #[cfg(target_os = "android")]
+        if queued.is_err() {
+            rtc.cancel_capture_for(true);
+        }
+        queued
     }
     fn local_screen_preview(&self, _contact: &str) -> Option<slint::Image> {
         self.hub

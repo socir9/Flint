@@ -1,0 +1,20 @@
+{
+  "c-rust-workspace": {
+    "suites": 33,
+    "passed": 354,
+    "failed": 0,
+    "ignored": 17
+  },
+  "c-android-preview": {
+    "suites": 6,
+    "passed": 15,
+    "failed": 0,
+    "ignored": 0
+  },
+  "c-with-225-main": {
+    "suites": 1,
+    "passed": 118,
+    "failed": 0,
+    "ignored": 0
+  }
+}

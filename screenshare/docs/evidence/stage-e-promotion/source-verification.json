@@ -1,0 +1,6 @@
+{
+  "head": "7bca805f402fa3075c21b3c8a0e0ae74caaa98c7",
+  "source_build_files": 339,
+  "sha256_agreement": true,
+  "note": "Source agreement does not convert failed, ignored or unrun checks to PASS."
+}

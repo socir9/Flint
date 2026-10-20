@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-17T17:52:46.657342+00:00",
+  "finished": "2026-10-17T17:54:45.487159+00:00",
+  "child_wall_seconds": 118.80527,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "ack-300.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

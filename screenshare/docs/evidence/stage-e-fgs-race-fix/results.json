@@ -1,0 +1,200 @@
+{
+  "old_head": "1f2032e0b40885926a47bb54a49782fa6ecc7fe7",
+  "code_head": "d008a1a5945174ff3f68ece0493dc3e4655c51bd",
+  "integration": "30941683d3c74e82e240b1f23ed0c6c35d552f39",
+  "new_jvm_tests": 14,
+  "counts": {
+    "rust-workspace": {
+      "harnesses": 33,
+      "passed": 363,
+      "failed": 1,
+      "ignored": 17
+    },
+    "rust-workspace-account-fixed": {
+      "harnesses": 33,
+      "passed": 364,
+      "failed": 0,
+      "ignored": 17
+    },
+    "android-slint-preview": {
+      "harnesses": 7,
+      "passed": 16,
+      "failed": 0,
+      "ignored": 0
+    },
+    "synthetic-pcm-explicit": {
+      "harnesses": 1,
+      "passed": 2,
+      "failed": 0,
+      "ignored": 0
+    },
+    "JVM": {
+      "totals": {
+        "tests": 58,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "suites": [
+        {
+          "name": "dev.flint.CallSessionTest",
+          "tests": "19",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0",
+          "time": "6.79"
+        },
+        {
+          "name": "dev.flint.CallLifecycleTest",
+          "tests": "7",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0",
+          "time": "0.008"
+        },
+        {
+          "name": "dev.flint.CaptureFenceTest",
+          "tests": "3",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0",
+          "time": "0.063"
+        },
+        {
+          "name": "dev.flint.MicrophoneGainTest",
+          "tests": "5",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0",
+          "time": "0.046"
+        },
+        {
+          "name": "dev.flint.CallLifecycleJavaTest",
+          "tests": "1",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0",
+          "time": "0.0"
+        },
+        {
+          "name": "dev.flint.MediaIsolationTest",
+          "tests": "23",
+          "failures": "0",
+          "errors": "0",
+          "skipped": "0",
+          "time": "1.927"
+        }
+      ]
+    }
+  },
+  "p2_stress": {
+    "interleavings": 1000,
+    "per_order": 250,
+    "finish_old_on_old": 1000,
+    "finish_new_on_new": 500,
+    "wrong_owner_finish": 0,
+    "service_doubles_created": 2000,
+    "fgs_start_requests": 1500,
+    "pending_deferred_created": 1500,
+    "pending_deferred_completed_or_cancelled": 1500,
+    "pending_at_end": 0,
+    "lifecycle": "Idle",
+    "foreground": false,
+    "muted": true
+  },
+  "apk": {
+    "source_head": "d008a1a5945174ff3f68ece0493dc3e4655c51bd",
+    "rust_profile": "dev debug=0; validation only",
+    "built_jni_sha256": "c492c3295641a3c2550bd0349080370ae41d5ecbf7d07822ca521f853518f3fe",
+    "independently_stripped_jni_sha256": "0d41f9e667c1ff2bff4749db57619c8f4570c4650407f7d4b3f0cfdf088d7070",
+    "apk_sha256": "feadf9e05210cf7222b46dba50fd4fa1f3e0de9217d6581b06f607762362df47",
+    "apk_bytes": 99771187,
+    "apk_jni_exact_match_after_independent_strip": true,
+    "jni_exports": [
+      "Java_dev_flint_CallSession_nativeSetSession",
+      "Java_dev_flint_CallSession_nativeEndCall",
+      "Java_dev_flint_FlintActivity_nativeSetActivity",
+      "Java_dev_flint_FlintActivity_nativeBack",
+      "Java_dev_flint_FlintActivity_nativeClearActivity",
+      "Java_dev_flint_FlintActivity_nativeVideoReadbackCheck"
+    ],
+    "native_entry_points": [
+      "ANativeActivity_onCreate",
+      "android_main"
+    ],
+    "needed_closure_verified": true,
+    "abi": "arm64-v8a",
+    "elfs": [
+      {
+        "entry": "lib/arm64-v8a/libflint_android.so",
+        "sha256": "0d41f9e667c1ff2bff4749db57619c8f4570c4650407f7d4b3f0cfdf088d7070",
+        "load_alignments": [
+          "0x4000",
+          "0x4000",
+          "0x4000",
+          "0x4000"
+        ],
+        "needed": [
+          "libandroid.so",
+          "libdl.so",
+          "liblog.so",
+          "libEGL.so",
+          "libGLESv2.so",
+          "libm.so",
+          "libc.so"
+        ]
+      },
+      {
+        "entry": "lib/arm64-v8a/libjnidispatch.so",
+        "sha256": "ddfc6c965bbe366615c000ec1f06552ddf0bb2b4f9d921d0bff8c75b3cb2ca4c",
+        "load_alignments": [
+          "0x4000",
+          "0x4000"
+        ],
+        "needed": [
+          "libc.so",
+          "libdl.so",
+          "libm.so"
+        ]
+      },
+      {
+        "entry": "lib/arm64-v8a/liblivekit_uniffi.so",
+        "sha256": "58f40b25bb960e45cebfbb63d9637b635d3a404aab13661d794a6312d8285d16",
+        "load_alignments": [
+          "0x4000",
+          "0x4000",
+          "0x4000",
+          "0x4000"
+        ],
+        "needed": [
+          "libdl.so",
+          "libm.so",
+          "libc.so"
+        ]
+      },
+      {
+        "entry": "lib/arm64-v8a/liblkjingle_peerconnection_so.so",
+        "sha256": "827922506ab840b639836ffc28ae80a33dd7c3c4a0ee33cf374989c31828e6fb",
+        "load_alignments": [
+          "0x4000",
+          "0x4000",
+          "0x4000"
+        ],
+        "needed": [
+          "libEGL.so",
+          "libdl.so",
+          "libm.so",
+          "liblog.so",
+          "libc.so"
+        ]
+      }
+    ],
+    "elf_and_zip_16_kib": true,
+    "package": "dev.flint",
+    "minSdk": 28,
+    "targetSdk": 35,
+    "unsigned": true
+  },
+  "ready_for_merge": false,
+  "ready_for_release": false
+}

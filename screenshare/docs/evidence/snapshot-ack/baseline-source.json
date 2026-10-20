@@ -1,0 +1,7 @@
+{
+  "commit": "14a5b5a46886976b5ee0e4697225d6ee0758ccfb",
+  "source": "screenshare/src/backend/stage_b_tests.rs",
+  "sha256": "da53336c79c35d10d525cd26ed8a3f8210d6b82014cca4772c86343d12938598",
+  "binary": "work/final-stabilization/baseline-integration-tests",
+  "binary_sha256": "1cb32936735fdc116a3afe55bcd6e765c95c131d86977c88d02806744bedd31e"
+}

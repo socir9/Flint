@@ -1,0 +1,20 @@
+{
+  "screenshare/android/platform/app/build.gradle": "df5e8242ea89e6028e247d3aaba3b63eea3d9b8401b2d85a95a2076f9056a161",
+  "screenshare/android/platform/app/src/androidTest/java/dev/flint/DeviceChecks.java": "1a892745254afd2cf33f72bd53cd699eb7792973aae352df68584783fd44e88d",
+  "screenshare/android/platform/app/src/main/java/dev/flint/FlintActivity.java": "3cb0ed17e642530a2d2abcda04c380ac8db40a258657f071e0081bff658a3c96",
+  "screenshare/android/platform/app/src/main/java/dev/flint/RealtimeBridge.kt": "59e21a73658df1bdf6271ed2c0c3bc245072157bed5f6b6f19ff87122e4ad8f2",
+  "screenshare/android/platform/app/src/main/java/dev/flint/StreamAudio.kt": "a3119924d9f4e8eaecdab4232adc94c19048753277ae0a90c6519d66d60caab7",
+  "screenshare/android/src/mobile_audio.rs": "6872f1a4fa9d5762da368b87d4e890d5a1c915a10c4ca33914bfdc6dd7f737e3",
+  "screenshare/android/src/rtc.rs": "6d5c827d7ce40b7c54703298ac82f2db8d56050f97a22eb113269ab035ed961e",
+  "screenshare/android/ui/app.slint": "22f378e34124c7362d489e9bc0ea4e6cd5e1d7b0e726922fc7e615712a653582",
+  "screenshare/src/backend.rs": "467a27b81061be60a647b85344397c33059c9b06d0254129d2f96426567aa710",
+  "screenshare/src/chat.rs": "b45b72e89daa72d4e1b33c7046319843fdce21dd280e554041010fd211161a08",
+  "screenshare/tests/android_microphone_state.rs": "00625a1c77b2caa4a9bc1a7b2d83b25b7c55d6ddc470b738f77abd679fe09d74",
+  "screenshare/tests/call-feedback.rs": "b56c50f1d40f2467e0d78e3a6099d501da1937e0273668d1e415664e254b66ee",
+  "screenshare/ui/app.slint": "d2cf433e0332327568bdc9c5452f6def1c3585a1a629933753d620facec246a6",
+  "screenshare/android/platform/app/src/main/java/dev/flint/CaptureFence.kt": "bab1e19bffca362a24e7fdaa5babdd7ce433b0818ad763ebc5383cd32dd06352",
+  "screenshare/android/platform/app/src/main/java/dev/flint/MicrophoneGain.kt": "acc747779dbd8c5b9de9b57afef14f2e6515138611c59d123d0f49b66ef8b3d0",
+  "screenshare/android/platform/app/src/test/java/dev/flint/MicrophoneGainTest.kt": "de221c60f638c46745f01b851c9541c3d0bb5aa44f750a66e78e394be64da6fa",
+  "screenshare/android/platform/app/src/test/java/dev/flint/CaptureFenceTest.kt": "140a44a980fbb93a6f9931a6bec7b9396cbd7b0b2335d8a4881131fcb98b073f",
+  "screenshare/android/platform/app/src/test/java/dev/flint/MediaIsolationTest.kt": "2d5000997320c1d9429a093856d797c5ab34c73aab5610535262c354c06a774d"
+}

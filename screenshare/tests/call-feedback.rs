@@ -40,5 +40,13 @@ fn active_call_renders_operation_errors() -> Result<(), Box<dyn std::error::Erro
         normal == snapshot(&window),
         "clearing an error restores the call UI"
     );
+    app.set_call_capture_status("Camera: permission pending · Screen: starting".into());
+    assert!(!app.get_call_camera() && !app.get_call_sharing());
+    assert!(
+        normal != snapshot(&window),
+        "pending capture must be visible before tracks are active"
+    );
+    app.set_call_capture_status("".into());
+    assert_eq!(normal, snapshot(&window));
     Ok(())
 }

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"python3\", \"/workspace/work/stage-e-promotion/verify-scope.py\"]",
+  "started": "2026-10-17T17:32:38.214374+00:00",
+  "finished": "2026-10-17T17:32:40.449678+00:00",
+  "duration_seconds": 2.203917,
+  "exitCode": 0,
+  "result": "PASS",
+  "container_cpu": {
+    "limit": "400000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 8903031,
+    "nr_periods_delta": 23,
+    "nr_throttled_delta": 22,
+    "throttled_usec_delta": 1534714
+  }
+}

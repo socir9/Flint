@@ -1,25 +1,32 @@
 //! Local attachment previews. FFmpeg decodes pixels; Slint displays them inside
 //! the app. ffplay runs audio-only, with no external player window.
 use crate::{AppWindow, ChatAudio};
-use screenshare::media_types::chat_image_preview;
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use slint::{ComponentHandle, Model};
+#[cfg(test)]
+use slint::{ModelRc, VecModel};
 use std::{
     cell::{Cell, RefCell},
-    collections::{HashMap, HashSet},
     io::Read,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     rc::Rc,
-    sync::{mpsc,Arc,atomic::{AtomicU32,Ordering}},
+    sync::{
+        atomic::{AtomicBool, AtomicU32, Ordering},
+        mpsc, Arc,
+    },
     time::{Duration, Instant},
 };
 
 const WIDTH: u32 = 1280;
 const HEIGHT: u32 = 720;
+#[cfg(test)]
 const FRAME_BYTES: usize = WIDTH as usize * HEIGHT as usize * 4;
 
-pub fn kind(path: &Path) -> &'static str { screenshare::media_types::path(path) }
+pub fn kind(path: &Path) -> &'static str {
+    screenshare::media_types::path(path)
+}
 
+#[cfg(test)]
 fn decoder(path: &Path, position: f32) -> Command {
     let mut cmd = crate::process::local_media_command("ffmpeg");
     cmd.args([
@@ -46,18 +53,22 @@ fn decoder(path: &Path, position: f32) -> Command {
     cmd
 }
 
+#[cfg(test)]
 fn preview(path: &Path) -> Result<Vec<u8>, String> {
     if !path.is_file() {
         return Err("This file is no longer available.".into());
     }
-    let output = decoder(path, 0.0)
-        .args(["-frames:v", "1", "pipe:1"])
-        .output()
-        .map_err(|_| "Preview unavailable. Install FFmpeg to view this file.".to_string())?;
-    if !output.status.success() || output.stdout.len() != FRAME_BYTES {
-        return Err("This file could not be previewed. It may be missing or unsupported.".into());
+    preview_cancel(path, &AtomicBool::new(false))
+}
+#[cfg(test)]
+fn preview_cancel(path: &Path, cancel: &AtomicBool) -> Result<Vec<u8>, String> {
+    let mut cmd = decoder(path, 0.0);
+    cmd.args(["-frames:v", "1", "pipe:1"]);
+    let bytes = crate::process::run_preview(&mut cmd, Duration::from_secs(8), cancel, FRAME_BYTES)?;
+    if bytes.len() != FRAME_BYTES {
+        return Err("Invalid preview frame".into());
     }
-    Ok(output.stdout)
+    Ok(bytes)
 }
 
 #[derive(Debug)]
@@ -66,26 +77,26 @@ struct Info {
     audio: bool,
     fps: f32,
 }
+#[cfg(test)]
 fn probe(path: &Path) -> Result<Info, String> {
+    probe_cancel(path, &AtomicBool::new(false))
+}
+fn probe_cancel(path: &Path, cancel: &AtomicBool) -> Result<Info, String> {
     if !path.is_file() {
         return Err("This file is no longer available.".into());
     }
-    let output = crate::process::local_media_command("ffprobe")
-        .args([
-            "-v",
-            "error",
-            "-show_entries",
-            "format=duration:stream=codec_type,avg_frame_rate",
-            "-of",
-            "json",
-        ])
-        .arg(path)
-        .output()
-        .map_err(|_| "Media playback requires FFmpeg and ffplay.".to_string())?;
-    if !output.status.success() {
-        return Err("This file is unavailable or unsupported.".into());
-    }
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout)
+    let mut cmd = crate::process::local_media_command("ffprobe");
+    cmd.args([
+        "-v",
+        "error",
+        "-show_entries",
+        "format=duration:stream=codec_type,avg_frame_rate",
+        "-of",
+        "json",
+    ])
+    .arg(path);
+    let bytes = crate::process::run_preview(&mut cmd, Duration::from_secs(5), cancel, 1024 * 1024)?;
+    let json: serde_json::Value = serde_json::from_slice(&bytes)
         .map_err(|_| "Could not read media information.".to_string())?;
     let duration = json["format"]["duration"]
         .as_str()
@@ -95,13 +106,24 @@ fn probe(path: &Path) -> Result<Info, String> {
     let audio = json["streams"]
         .as_array()
         .is_some_and(|streams| streams.iter().any(|s| s["codec_type"] == "audio"));
-    let fps=json["streams"].as_array().into_iter().flatten().find(|s|s["codec_type"]=="video")
-        .and_then(|s|s["avg_frame_rate"].as_str()).and_then(|s|s.split_once('/')).and_then(|(a,b)|Some(a.parse::<f32>().ok()?/b.parse::<f32>().ok()?))
-        .filter(|v|v.is_finite() && *v>0.0).unwrap_or(30.0);
-    Ok(Info { duration, audio, fps })
+    let fps = json["streams"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|s| s["codec_type"] == "video")
+        .and_then(|s| s["avg_frame_rate"].as_str())
+        .and_then(|s| s.split_once('/'))
+        .and_then(|(a, b)| Some(a.parse::<f32>().ok()? / b.parse::<f32>().ok()?))
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .unwrap_or(30.0);
+    Ok(Info {
+        duration,
+        audio,
+        fps,
+    })
 }
 
-#[cfg(all(test,feature="synthetic-media-tests"))]
+#[cfg(all(test, feature = "synthetic-media-tests"))]
 fn image(bytes: &[u8]) -> slint::Image {
     slint::Image::from_rgba8(
         slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(bytes, WIDTH, HEIGHT),
@@ -112,52 +134,171 @@ fn time(seconds: f32) -> String {
     format!("{:02}:{:02}", seconds / 60, seconds % 60)
 }
 
-struct StillFrame { width: u32, height: u32, bytes: Vec<u8> }
+struct StillFrame {
+    width: u32,
+    height: u32,
+    bytes: Vec<u8>,
+}
 impl StillFrame {
-    fn video(bytes: Vec<u8>) -> Self { Self { width: WIDTH, height: HEIGHT, bytes } }
     fn image(&self) -> slint::Image {
-        slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&self.bytes, self.width, self.height))
+        slint::Image::from_rgba8(
+            slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+                &self.bytes,
+                self.width,
+                self.height,
+            ),
+        )
     }
 }
 fn still_original(path: &Path) -> Result<StillFrame, String> {
-    let pixels=screenshare::media_types::original_image(path)?;
-    Ok(StillFrame {width:pixels.width(),height:pixels.height(),bytes:pixels.into_raw()})
+    let pixels = screenshare::media_types::original_image(path)?;
+    Ok(StillFrame {
+        width: pixels.width(),
+        height: pixels.height(),
+        bytes: pixels.into_raw(),
+    })
 }
 fn still_preview(path: &Path) -> Result<StillFrame, String> {
-    let frame=still_original(path)?;
-    let pixels=image::RgbaImage::from_raw(frame.width,frame.height,frame.bytes).ok_or("Invalid image")?;
-    let pixels=chat_image_preview(pixels);
-    Ok(StillFrame{width:pixels.width(),height:pixels.height(),bytes:pixels.into_raw()})
+    let pixels =
+        screenshare::media_types::thumbnail_image(path, screenshare::thumbnail::DESKTOP_SCRATCH)?;
+    Ok(StillFrame {
+        width: pixels.width(),
+        height: pixels.height(),
+        bytes: pixels.into_raw(),
+    })
 }
-fn original_decoder(path:&Path, position:f32) -> Command {
-    let mut cmd=crate::process::local_media_command("ffmpeg");
-    cmd.args(["-v","error","-nostdin","-threads","2","-ss",&position.to_string()]).arg("-i").arg(path)
-        .args(["-an","-pix_fmt","rgba","-threads","2","-f","rawvideo"]);
-    cmd.stdin(Stdio::null()).stderr(Stdio::null()); cmd
+fn original_decoder(path: &Path, position: f32) -> Command {
+    let mut cmd = crate::process::local_media_command("ffmpeg");
+    cmd.args([
+        "-v",
+        "error",
+        "-nostdin",
+        "-threads",
+        "2",
+        "-ss",
+        &position.to_string(),
+    ])
+    .arg("-i")
+    .arg(path)
+    .args(["-an", "-pix_fmt", "rgba", "-threads", "2", "-f", "rawvideo"]);
+    cmd.stdin(Stdio::null()).stderr(Stdio::null());
+    cmd
 }
-fn original_frame(path:&Path, position:f32) -> Result<StillFrame,String> {
-    const ENCODED_LIMIT: u64 = 256 * 1024 * 1024;
-    let mut child=crate::process::local_media_command("ffmpeg").args(["-v","error","-nostdin","-threads","2","-ss",&position.to_string()])
-        .arg("-i").arg(path).args(["-frames:v","1","-f","image2pipe","-vcodec","png","pipe:1"])
-        .stdin(Stdio::null()).stderr(Stdio::null()).stdout(Stdio::piped()).spawn().map_err(|e|e.to_string())?;
-    let mut bytes = Vec::new();
-    let read = child.stdout.take().unwrap().take(ENCODED_LIMIT + 1).read_to_end(&mut bytes);
-    if read.is_err() || bytes.len() as u64 > ENCODED_LIMIT {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err("Original media exceeds the preview memory budget.".into());
+#[cfg(test)]
+fn original_frame(path: &Path, position: f32) -> Result<StillFrame, String> {
+    original_frame_cancel(path, position, &AtomicBool::new(false))
+}
+fn original_frame_cancel(
+    path: &Path,
+    position: f32,
+    cancel: &AtomicBool,
+) -> Result<StillFrame, String> {
+    const ENCODED_LIMIT: usize = 256 * 1024 * 1024;
+    let mut cmd = crate::process::local_media_command("ffmpeg");
+    cmd.args([
+        "-v",
+        "error",
+        "-nostdin",
+        "-threads",
+        "2",
+        "-ss",
+        &position.to_string(),
+    ])
+    .arg("-i")
+    .arg(path)
+    .args([
+        "-frames:v",
+        "1",
+        "-f",
+        "image2pipe",
+        "-vcodec",
+        "png",
+        "pipe:1",
+    ]);
+    let bytes =
+        crate::process::run_preview(&mut cmd, Duration::from_secs(12), cancel, ENCODED_LIMIT)?;
+    let reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| e.to_string())?;
+    let pixels = screenshare::media_types::decode_original(reader)?;
+    Ok(StillFrame {
+        width: pixels.width(),
+        height: pixels.height(),
+        bytes: pixels.into_raw(),
+    })
+}
+
+fn thumbnail(path: &Path, cancel: &AtomicBool) -> Result<screenshare::thumbnail::Frame, String> {
+    if cancel.load(Ordering::Acquire) {
+        return Err("cancelled".into());
     }
-    if !child.wait().map_err(|e| e.to_string())?.success() {return Err("Original media could not be decoded.".into());}
-    let reader=image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().map_err(|e|e.to_string())?;
-    let pixels=screenshare::media_types::decode_original(reader)?;
-    Ok(StillFrame{width:pixels.width(),height:pixels.height(),bytes:pixels.into_raw()})
+    if kind(path) == "image" {
+        if let Ok(frame) = still_preview(path) {
+            if cancel.load(Ordering::Acquire) {
+                return Err("cancelled".into());
+            }
+            return Ok(screenshare::thumbnail::Frame {
+                width: frame.width,
+                height: frame.height,
+                bytes: frame.bytes,
+            });
+        }
+    }
+    let mut cmd = crate::process::local_media_command("ffmpeg");
+    cmd.args([
+        "-v",
+        "error",
+        "-nostdin",
+        "-max_alloc",
+        "67108864",
+        "-max_pixels",
+        "16777216",
+        "-threads",
+        "1",
+        "-i",
+    ])
+    .arg(path)
+    .args([
+        "-an",
+        "-vf",
+        "scale=640:640:force_original_aspect_ratio=decrease:flags=lanczos",
+        "-frames:v",
+        "1",
+        "-pix_fmt",
+        "rgba",
+        "-threads",
+        "1",
+        "-f",
+        "image2pipe",
+        "-vcodec",
+        "png",
+        "pipe:1",
+    ]);
+    let bytes = crate::process::run_preview(
+        &mut cmd,
+        Duration::from_secs(8),
+        cancel,
+        2 * screenshare::thumbnail::FRAME_BYTES,
+    )?;
+    let reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| e.to_string())?;
+    let pixels = screenshare::media_types::decode_original(reader)?;
+    Ok(screenshare::thumbnail::Frame {
+        width: pixels.width(),
+        height: pixels.height(),
+        bytes: pixels.into_raw(),
+    })
 }
+#[path = "media_loader.rs"]
+mod loader;
 
 enum Event {
     Loaded(u64, Result<(Info, Option<StillFrame>), String>),
     Frame(u64, Vec<u8>),
 }
 struct Player {
+    loader: Rc<loader::Loader>,
     conversation: String,
     path: PathBuf,
     generation: u64,
@@ -184,6 +325,7 @@ impl Player {
         .min(self.duration)
     }
     fn stop(&mut self) {
+        self.loader.cancel();
         self.offset = self.position();
         self.started = None;
         for child in [&mut self.audio, &mut self.audio_source, &mut self.video] {
@@ -199,19 +341,70 @@ impl Player {
         if self.offset >= self.duration {
             self.offset = 0.0;
         }
-        self.gain.store(volume.clamp(0.0,100.0) as u32,Ordering::Release);
+        self.gain
+            .store(volume.clamp(0.0, 100.0) as u32, Ordering::Release);
         if self.has_audio {
-            let mut output=crate::process::local_media_command("ffplay").args(["-nodisp","-autoexit","-loglevel","error","-nostats","-f","s16le","-ar","48000","-ch_layout","stereo","-i","pipe:0"])
-                .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|_|"Audio playback requires FFplay.")?;
-            let source=crate::process::local_media_command("ffmpeg").args(["-v","error","-nostdin","-ss",&self.offset.to_string()]).arg("-i").arg(&self.path)
-                .args(["-vn","-f","s16le","-ar","48000","-ac","2","pipe:1"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
-            let mut source=match source {Ok(source)=>source,Err(_)=>{let _=output.kill();let _=output.wait();return Err("Audio decoding requires FFmpeg.".into());}};
-            let mut input=source.stdout.take().unwrap();let mut sink=output.stdin.take().unwrap();let gain=self.gain.clone();
-            std::thread::spawn(move || {use std::io::Write; let mut block=[0u8;1920];loop{if input.read_exact(&mut block).is_err(){break;}let level=gain.load(Ordering::Acquire) as f32/100.0;
-                for sample in block.chunks_exact_mut(2){let value=i16::from_le_bytes([sample[0],sample[1]]);let bytes=((value as f32*level).round() as i16).to_le_bytes();sample.copy_from_slice(&bytes);}
-                if sink.write_all(&block).is_err(){break;}
-            }});
-            self.audio=Some(output);self.audio_source=Some(source);
+            let mut output = crate::process::local_media_command("ffplay")
+                .args([
+                    "-nodisp",
+                    "-autoexit",
+                    "-loglevel",
+                    "error",
+                    "-nostats",
+                    "-f",
+                    "s16le",
+                    "-ar",
+                    "48000",
+                    "-ch_layout",
+                    "stereo",
+                    "-i",
+                    "pipe:0",
+                ])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|_| "Audio playback requires FFplay.")?;
+            let source = crate::process::local_media_command("ffmpeg")
+                .args(["-v", "error", "-nostdin", "-ss", &self.offset.to_string()])
+                .arg("-i")
+                .arg(&self.path)
+                .args(["-vn", "-f", "s16le", "-ar", "48000", "-ac", "2", "pipe:1"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn();
+            let mut source = match source {
+                Ok(source) => source,
+                Err(_) => {
+                    let _ = output.kill();
+                    let _ = output.wait();
+                    return Err("Audio decoding requires FFmpeg.".into());
+                }
+            };
+            let mut input = source.stdout.take().unwrap();
+            let mut sink = output.stdin.take().unwrap();
+            let gain = self.gain.clone();
+            std::thread::spawn(move || {
+                use std::io::Write;
+                let mut block = [0u8; 1920];
+                loop {
+                    if input.read_exact(&mut block).is_err() {
+                        break;
+                    }
+                    let level = gain.load(Ordering::Acquire) as f32 / 100.0;
+                    for sample in block.chunks_exact_mut(2) {
+                        let value = i16::from_le_bytes([sample[0], sample[1]]);
+                        let bytes = ((value as f32 * level).round() as i16).to_le_bytes();
+                        sample.copy_from_slice(&bytes);
+                    }
+                    if sink.write_all(&block).is_err() {
+                        break;
+                    }
+                }
+            });
+            self.audio = Some(output);
+            self.audio_source = Some(source);
         }
         if kind(&self.path) == "video" {
             // Pace the decoded frames at 20fps; the pipe applies backpressure.
@@ -226,8 +419,8 @@ impl Player {
             let mut output = child.stdout.take().unwrap();
             let sender = self.sender.clone();
             let generation = self.generation;
-            let frame_bytes=self.width as usize*self.height as usize*4;
-            let fps=self.fps;
+            let frame_bytes = self.width as usize * self.height as usize * 4;
+            let fps = self.fps;
             std::thread::spawn(move || {
                 let started = Instant::now();
                 let mut count = 0;
@@ -263,6 +456,7 @@ impl Drop for Player {
 
 pub struct Runtime {
     _timer: slint::Timer,
+    _thumbnails: crate::chat::thumbnail_ui::Runtime,
     _player: Rc<RefCell<Player>>,
     _fullscreen_previous: Rc<Cell<Option<bool>>>,
     _app: slint::Weak<AppWindow>,
@@ -270,6 +464,7 @@ pub struct Runtime {
 impl Drop for Runtime {
     fn drop(&mut self) {
         self._player.borrow_mut().stop();
+        self._player.borrow().loader.shutdown();
         if let Some(app) = self._app.upgrade() {
             exit_fullscreen(&app, &self._fullscreen_previous);
         }
@@ -338,7 +533,9 @@ pub fn setup(app: &AppWindow) -> Runtime {
         }
     });
     let (sender, receiver) = mpsc::sync_channel(3);
+    let loader = Rc::new(loader::Loader::new(sender.clone()));
     let player = Rc::new(RefCell::new(Player {
+        loader,
         conversation: String::new(),
         path: PathBuf::new(),
         generation: 0,
@@ -346,7 +543,9 @@ pub fn setup(app: &AppWindow) -> Runtime {
         offset: 0.0,
         started: None,
         has_audio: false,
-        width: WIDTH, height: HEIGHT, fps:30.0,
+        width: WIDTH,
+        height: HEIGHT,
+        fps: 30.0,
         audio: None,
         audio_source: None,
         gain: Arc::new(AtomicU32::new(80)),
@@ -370,7 +569,6 @@ pub fn setup(app: &AppWindow) -> Runtime {
         player.duration = 0.0;
         player.offset = 0.0;
         let generation = player.generation;
-        let sender = player.sender.clone();
         app.set_media_filename(
             path.file_name()
                 .unwrap_or_default()
@@ -404,28 +602,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
         app.set_media_duration(0.0);
         app.set_media_position(0.0);
         app.set_media_time("00:00 / 00:00".into());
-        std::thread::spawn(move || {
-            let loaded = if kind(&path) == "image" {
-                still_original(&path).or_else(|_| original_frame(&path,0.0)).map(|frame| {
-                    (
-                        Info {
-                            duration: 0.0,
-                            audio: false, fps:30.0,
-                        },
-                        Some(frame),
-                    )
-                })
-            } else {
-                probe(&path).and_then(|info| {
-                    if kind(&path) == "video" {
-                        original_frame(&path,0.0).map(|frame| (info,Some(frame)))
-                    } else {
-                        Ok((info, None))
-                    }
-                })
-            };
-            let _ = sender.send(Event::Loaded(generation, loaded));
-        });
+        player.loader.submit(path, 0.0, generation, false);
     });
     let weak = app.as_weak();
     let state = player.clone();
@@ -469,17 +646,17 @@ pub fn setup(app: &AppWindow) -> Runtime {
             let path = player.path.clone();
             let offset = player.offset;
             let generation = player.generation;
-            let sender = player.sender.clone();
-            std::thread::spawn(move || {
-                if let Ok(frame)=original_frame(&path,offset) { let _=sender.send(Event::Frame(generation,frame.bytes)); }
-            });
+            player.loader.submit(path, offset, generation, true);
         }
     });
     let weak = app.as_weak();
     let state = player.clone();
     app.on_media_volume_edited(move || {
         let Some(app) = weak.upgrade() else { return };
-        state.borrow().gain.store(app.get_media_volume().clamp(0.0,100.0) as u32,Ordering::Release);
+        state.borrow().gain.store(
+            app.get_media_volume().clamp(0.0, 100.0) as u32,
+            Ordering::Release,
+        );
     });
     let weak = app.as_weak();
     let state = player.clone();
@@ -489,29 +666,18 @@ pub fn setup(app: &AppWindow) -> Runtime {
         if let Some(app) = weak.upgrade() {
             exit_fullscreen(&app, &previous);
             app.set_media_open(false);
+            app.set_media_frame(slint::Image::default());
+            app.global::<ChatAudio>().set_frame(slint::Image::default());
             app.set_media_playing(false);
             app.global::<ChatAudio>().set_path("".into());
         }
     });
 
-    let (thumb_sender, thumb_receiver) = mpsc::channel::<PathBuf>();
-    let (result_sender, result_receiver) = mpsc::channel();
-    std::thread::spawn(move || {
-        while let Ok(path) = thumb_receiver.recv() {
-            let frame = if kind(&path) == "image" {
-                still_preview(&path).or_else(|_| preview(&path).map(StillFrame::video))
-            } else { preview(&path).map(StillFrame::video) };
-            if result_sender.send((path, frame)).is_err() {
-                break;
-            }
-        }
-    });
-    let mut previews = HashMap::<PathBuf, slint::Image>::new();
-    let mut requested = HashSet::new();
-    let mut retry_after = HashMap::<PathBuf, Instant>::new();
+    let thumbnails = crate::chat::thumbnail_ui::setup(app, thumbnail);
     let weak = app.as_weak();
     let state = player.clone();
     let previous = fullscreen_previous.clone();
+    let mut ownership_key = None;
     let timer = slint::Timer::default();
     timer.start(
         slint::TimerMode::Repeated,
@@ -519,128 +685,18 @@ pub fn setup(app: &AppWindow) -> Runtime {
         move || {
             let Some(app) = weak.upgrade() else { return };
             app.set_media_pixel_ratio(app.window().scale_factor());
-            let model = app.get_chat_messages();
-            let drafts = app.get_chat_draft_attachments();
-            let mut visible_paths = HashSet::new();
-            for message in model.iter() {
-                if !message.attachment_path.is_empty()
-                    && matches!(message.attachment_kind.as_str(), "image" | "video")
-                {
-                    visible_paths.insert(PathBuf::from(message.attachment_path.as_str()));
-                }
-                for file in message.extra_attachments.iter() {
-                    if !file.path.is_empty() && matches!(file.kind.as_str(), "image" | "video") {
-                        visible_paths.insert(PathBuf::from(file.path.as_str()));
-                    }
-                }
-            }
-            for file in drafts.iter() {
-                if !file.path.is_empty() && matches!(file.kind.as_str(), "image" | "video") {
-                    visible_paths.insert(PathBuf::from(file.path.as_str()));
-                }
-            }
-            previews.retain(|path, _| visible_paths.contains(path));
-            requested.retain(|path| visible_paths.contains(path));
-            retry_after.retain(|path, _| visible_paths.contains(path));
-            for path in &visible_paths {
-                if !previews.contains_key(path)
-                    && retry_after.get(path).is_none_or(|until| Instant::now() >= *until)
-                    && requested.insert(path.clone()) {
-                    let _ = thumb_sender.send(path.clone());
-                }
-            }
-            for (path, result) in result_receiver
-                .try_iter()
-                .filter(|(path, _)| visible_paths.contains(path))
-            {
-                match result {
-                    Ok(frame) => { previews.insert(path, frame.image()); }
-                    Err(_) => {
-                        requested.remove(&path);
-                        retry_after.insert(path, Instant::now() + Duration::from_secs(30));
-                    }
-                }
-            }
-            let mut replacements = Vec::new();
-            for (index, mut message) in model.iter().enumerate() {
-                let mut changed = false;
-                if message.attachment_kind == "image" || message.attachment_kind == "video" {
-                    let path = Path::new(message.attachment_path.as_str());
-                    if let Some(preview) = previews.get(path) {
-                        if message.attachment_preview != *preview {
-                            message.attachment_preview = preview.clone();
-                            changed = true;
-                        }
-                    }
-                }
-                let mut files: Vec<_> = message.extra_attachments.iter().collect();
-                for file in &mut files {
-                    if let Some(preview) = previews.get(Path::new(file.path.as_str())) {
-                        if file.preview != *preview {
-                            file.preview = preview.clone();
-                            changed = true;
-                        }
-                    }
-                }
-                if changed {
-                    if let Some(rows) = message
-                        .extra_attachments
-                        .as_any()
-                        .downcast_ref::<VecModel<crate::ChatAttachment>>()
-                    {
-                        for (index, file) in files.into_iter().enumerate() {
-                            if rows.row_data(index).as_ref() != Some(&file) {
-                                rows.set_row_data(index, file);
-                            }
-                        }
-                    } else {
-                        message.extra_attachments = ModelRc::new(VecModel::from(files));
-                    }
-                    replacements.push((index, message));
-                }
-            }
-            if !replacements.is_empty() {
-                if let Some(rows) = model
-                    .as_any()
-                    .downcast_ref::<VecModel<crate::ChatMessage>>()
-                {
-                    for (index, message) in replacements {
-                        rows.set_row_data(index, message);
-                    }
-                } else {
-                    let mut messages: Vec<_> = model.iter().collect();
-                    for (index, message) in replacements {
-                        messages[index] = message;
-                    }
-                    app.set_chat_messages(ModelRc::new(VecModel::from(messages)));
-                }
-            }
-            let mut draft_files: Vec<_> = drafts.iter().collect();
-            let mut draft_changed = false;
-            for file in &mut draft_files {
-                if let Some(preview) = previews.get(Path::new(file.path.as_str())) {
-                    if file.preview != *preview {
-                        file.preview = preview.clone();
-                        draft_changed = true;
-                    }
-                }
-            }
-            if draft_changed {
-                if let Some(rows) = drafts
-                    .as_any()
-                    .downcast_ref::<VecModel<crate::ChatAttachment>>()
-                {
-                    for (index, file) in draft_files.into_iter().enumerate() {
-                        if rows.row_data(index).as_ref() != Some(&file) {
-                            rows.set_row_data(index, file);
-                        }
-                    }
-                } else {
-                    app.set_chat_draft_attachments(ModelRc::new(VecModel::from(draft_files)));
-                }
-            }
             let mut player = state.borrow_mut();
+            let key = (
+                app.get_chat_media_revision(),
+                app.get_page(),
+                app.get_chat_media_epoch(),
+                app.get_chat_active_id(),
+                player.generation,
+            );
+            let ownership_changed = ownership_key.as_ref() != Some(&key);
+            ownership_key = Some(key);
             if app.get_media_open()
+                && ownership_changed
                 && (app.get_page() != 1
                     || app.get_chat_active_id().as_str() != player.conversation
                     || !app.get_chat_messages().iter().any(|m| {
@@ -656,6 +712,8 @@ pub fn setup(app: &AppWindow) -> Runtime {
                 exit_fullscreen(&app, &previous);
                 player.stop();
                 app.set_media_open(false);
+                app.set_media_frame(slint::Image::default());
+                app.global::<ChatAudio>().set_frame(slint::Image::default());
                 app.set_media_playing(false);
                 app.global::<ChatAudio>().set_path("".into());
             }
@@ -669,8 +727,11 @@ pub fn setup(app: &AppWindow) -> Runtime {
                             Ok((info, frame)) => {
                                 player.duration = info.duration;
                                 player.has_audio = info.audio;
-                                player.fps=info.fps;
-                                if let Some(frame)=&frame { player.width=frame.width; player.height=frame.height; }
+                                player.fps = info.fps;
+                                if let Some(frame) = &frame {
+                                    player.width = frame.width;
+                                    player.height = frame.height;
+                                }
                                 app.set_media_duration(info.duration);
                                 if kind(&player.path) == "audio" || kind(&player.path) == "video" {
                                     match player.play(app.get_media_volume()) {
@@ -687,10 +748,18 @@ pub fn setup(app: &AppWindow) -> Runtime {
                     }
                     Event::Frame(generation, frame)
                         if generation == player.generation
-                            && frame.len() == player.width as usize * player.height as usize * 4
+                            && frame.len()
+                                == player.width as usize * player.height as usize * 4
                             && app.get_media_open() =>
                     {
-                        app.set_media_frame(StillFrame{width:player.width,height:player.height,bytes:frame}.image())
+                        app.set_media_frame(
+                            StillFrame {
+                                width: player.width,
+                                height: player.height,
+                                bytes: frame,
+                            }
+                            .image(),
+                        )
                     }
                     _ => {}
                 }
@@ -733,6 +802,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
     );
     Runtime {
         _timer: timer,
+        _thumbnails: thumbnails,
         _player: player,
         _fullscreen_previous: fullscreen_previous,
         _app: app.as_weak(),
@@ -742,47 +812,343 @@ pub fn setup(app: &AppWindow) -> Runtime {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn stage_c_blocked_metadata_switch_and_shutdown_reap_children() {
+        fn child_for(path: &Path) -> Option<u32> {
+            // Observe the owned synthetic ffprobe by its unique input path.
+            // Thread children lists differ between process/container runtimes.
+            for process in std::fs::read_dir("/proc").ok()?.flatten() {
+                let Ok(pid) = process.file_name().to_string_lossy().parse::<u32>() else {
+                    continue;
+                };
+                if std::fs::read_to_string(process.path().join("comm"))
+                    .unwrap_or_default()
+                    .trim()
+                    != "ffprobe"
+                {
+                    continue;
+                }
+                let cmd = std::fs::read(process.path().join("cmdline")).unwrap_or_default();
+                if String::from_utf8_lossy(&cmd).contains(path.to_string_lossy().as_ref()) {
+                    return Some(pid);
+                }
+            }
+            None
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let fifo = dir.path().join("blocked-segment.mp4");
+        assert!(Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success());
+        let playlist = dir.path().join("owned.mp4");
+        std::fs::write(&playlist, format!(r#"<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011" type="static" minBufferTime="PT1S" mediaPresentationDuration="PT1S"><Period duration="PT1S"><AdaptationSet mimeType="video/mp4"><Representation id="1" bandwidth="1000"><BaseURL>{}</BaseURL><SegmentBase indexRange="0-100"><Initialization range="0-100"/></SegmentBase></Representation></AdaptationSet></Period></MPD>"#,fifo.display())).unwrap();
+        let photo = dir.path().join("next.png");
+        image::RgbaImage::new(16, 16).save(&photo).unwrap();
+        let (sender, receiver) = mpsc::sync_channel(3);
+        let loader = loader::Loader::new(sender);
+        for generation in [1, 3] {
+            loader.submit(playlist.clone(), 0.0, generation, false);
+            let deadline = Instant::now() + Duration::from_secs(2);
+            let pid = loop {
+                if let Some(pid) = child_for(&playlist) {
+                    break pid;
+                }
+                if Instant::now() >= deadline {
+                    if let Ok(Event::Loaded(_, Err(error))) = receiver.try_recv() {
+                        panic!("blocking fixture exited before observation: {error}");
+                    }
+                    panic!("owned ffprobe was not observed for generation {generation}");
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            };
+            let start = Instant::now();
+            if generation == 1 {
+                loader.submit(photo.clone(), 0.0, 2, false);
+                match receiver.recv_timeout(Duration::from_secs(1)).unwrap() {
+                    Event::Loaded(2, result) => assert!(result.is_ok()),
+                    _ => panic!("stale load escaped cancellation"),
+                }
+            } else {
+                loader.shutdown();
+            }
+            assert!(start.elapsed() < Duration::from_millis(500));
+            assert!(
+                !Path::new("/proc").join(pid.to_string()).exists(),
+                "child survived switch/shutdown"
+            );
+        }
+    }
+    #[test]
+    fn stage_c_real_thumbnail_image_video_corrupt_and_loader_shutdown() {
+        let dir = tempfile::tempdir().unwrap();
+        let photo = dir.path().join("owned.png");
+        image::RgbaImage::from_pixel(80, 40, image::Rgba([10u8, 30, 80, 255]))
+            .save(&photo)
+            .unwrap();
+        let frame = thumbnail(&photo, &AtomicBool::new(false)).unwrap();
+        assert_eq!((frame.width, frame.height), (80, 40));
+        let video = dir.path().join("owned.mkv");
+        assert!(crate::process::command("ffmpeg")
+            .args([
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=s=80x40:d=0.1",
+                "-c:v",
+                "ffv1",
+                "-threads",
+                "1"
+            ])
+            .arg(&video)
+            .status()
+            .unwrap()
+            .success());
+        let frame = thumbnail(&video, &AtomicBool::new(false)).unwrap();
+        assert_eq!(frame.width, 2 * frame.height);
+        assert!(frame.valid());
+        let corrupt = dir.path().join("bad.mp4");
+        std::fs::write(&corrupt, b"owned invalid fixture").unwrap();
+        assert!(thumbnail(&corrupt, &AtomicBool::new(false)).is_err());
+        let (sender, receiver) = mpsc::sync_channel(3);
+        let loader = loader::Loader::new(sender);
+        for generation in 0..100 {
+            loader.submit(corrupt.clone(), 0.0, generation, false);
+            loader.cancel();
+        }
+        loader.submit(photo, 0.0, 101, false);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            if let Ok(Event::Loaded(101, result)) = receiver.recv_timeout(Duration::from_millis(10))
+            {
+                assert!(result.is_ok());
+                break;
+            }
+            assert!(Instant::now() < deadline);
+        }
+        let start = Instant::now();
+        loader.shutdown();
+        assert!(start.elapsed() < Duration::from_millis(300));
+    }
     #[test]
     fn repair_photo_zoom_controls_use_original_pixels() {
-        use slint::platform::{Platform,WindowAdapter,WindowEvent,PointerEventButton,software_renderer::{MinimalSoftwareWindow,RepaintBufferType}};
-        struct Headless(Rc<MinimalSoftwareWindow>);impl Platform for Headless{fn create_window_adapter(&self)->Result<Rc<dyn WindowAdapter>,slint::PlatformError>{Ok(self.0.clone())}}
-        let window=MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);slint::platform::set_platform(Box::new(Headless(window.clone()))).unwrap();let app=AppWindow::new().unwrap();app.set_login_visible(false);app.set_page(1);
-        window.set_size(slint::LogicalSize::new(1200.0,800.0));app.set_media_open(true);app.set_media_kind("image".into());app.set_media_frame(slint::Image::from_rgba8(slint::SharedPixelBuffer::new(3840,2160)));app.show().unwrap();
-        let mut pixels=vec![slint::platform::software_renderer::Rgb565Pixel::default();1200*800];window.draw_if_needed(|renderer|{renderer.render(&mut pixels,1200);});
-        let position=slint::LogicalPosition::new(300.0,127.0);window.dispatch_event(WindowEvent::PointerPressed{position,button:PointerEventButton::Left});window.dispatch_event(WindowEvent::PointerReleased{position,button:PointerEventButton::Left});
-        assert!(app.get_media_zoom()>1.0,"The actual visible + control must increase magnification");assert_eq!(app.get_media_frame().size().width,3840);
+        use slint::platform::{
+            software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
+            Platform, PointerEventButton, WindowAdapter, WindowEvent,
+        };
+        struct Headless(Rc<MinimalSoftwareWindow>);
+        impl Platform for Headless {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+                Ok(self.0.clone())
+            }
+        }
+        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        slint::platform::set_platform(Box::new(Headless(window.clone()))).unwrap();
+        let app = AppWindow::new().unwrap();
+        app.set_login_visible(false);
+        app.set_page(1);
+        window.set_size(slint::LogicalSize::new(1200.0, 800.0));
+        app.set_media_open(true);
+        app.set_media_kind("image".into());
+        app.set_media_frame(slint::Image::from_rgba8(slint::SharedPixelBuffer::new(
+            3840, 2160,
+        )));
+        app.show().unwrap();
+        let mut pixels =
+            vec![slint::platform::software_renderer::Rgb565Pixel::default(); 1200 * 800];
+        window.draw_if_needed(|renderer| {
+            renderer.render(&mut pixels, 1200);
+        });
+        let position = slint::LogicalPosition::new(300.0, 127.0);
+        window.dispatch_event(WindowEvent::PointerPressed {
+            position,
+            button: PointerEventButton::Left,
+        });
+        window.dispatch_event(WindowEvent::PointerReleased {
+            position,
+            button: PointerEventButton::Left,
+        });
+        assert!(
+            app.get_media_zoom() > 1.0,
+            "The actual visible + control must increase magnification"
+        );
+        assert_eq!(app.get_media_frame().size().width, 3840);
     }
     #[test]
     fn repair_volume_adjustment_keeps_video_process_and_clock_running() {
-        let directory=tempfile::tempdir().unwrap();let path=directory.path().join("with-audio.mkv");let status=crate::process::command("ffmpeg").args(["-v","error","-nostdin","-f","lavfi","-i","testsrc2=s=64x64:r=30:d=3","-f","lavfi","-i","sine=frequency=440:sample_rate=48000:duration=3","-c:v","ffv1","-c:a","pcm_s16le","-threads","1"]).arg(&path).status().unwrap();assert!(status.success());
-        let (sender,receiver)=mpsc::sync_channel(3);let mut player=Player{conversation:"fixture".into(),path,generation:0,duration:3.0,offset:0.0,started:None,has_audio:true,width:64,height:64,fps:30.0,audio:None,audio_source:None,gain:Arc::new(AtomicU32::new(100)),video:None,sender};
-        player.play(100.0).unwrap();let id=player.video.as_ref().unwrap().id();let generation=player.generation;
-        std::thread::sleep(Duration::from_millis(100));let start=player.position();let mut count=0;
-        for gain in [80,40,0,100,30,70]{player.gain.store(gain,Ordering::Release);std::thread::sleep(Duration::from_millis(60));count+=receiver.try_iter().count();}
-        assert!(player.audio.as_mut().unwrap().try_wait().unwrap().is_none(),"Audio sink must remain running");assert_eq!(player.video.as_ref().unwrap().id(),id);assert_eq!(player.generation,generation);assert!(player.position()>start+0.25);assert!(count>3);player.stop();
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("with-audio.mkv");
+        let fixture_started = Instant::now();
+        let status = crate::process::command("ffmpeg")
+            .args([
+                "-v",
+                "error",
+                "-nostdin",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=s=64x64:r=30:d=3",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:sample_rate=48000:duration=3",
+                "-c:v",
+                "ffv1",
+                "-c:a",
+                "pcm_s16le",
+                "-threads",
+                "1",
+            ])
+            .arg(&path)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let generated_in = fixture_started.elapsed();
+        let mut probe = crate::process::local_media_command("ffprobe");
+        probe
+            .args([
+                "-v",
+                "error",
+                "-count_frames",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=nb_read_frames",
+                "-of",
+                "csv=p=0",
+            ])
+            .arg(&path);
+        let generated = crate::process::run_preview(
+            &mut probe,
+            Duration::from_secs(5),
+            &AtomicBool::new(false),
+            1024,
+        )
+        .unwrap();
+        assert_eq!(String::from_utf8(generated).unwrap().trim(), "90");
+        eprintln!(
+            "fixture: 90 generated frames in {} ms",
+            generated_in.as_millis()
+        );
+        let (sender, receiver) = mpsc::sync_channel(3);
+        let mut player = Player {
+            loader: Rc::new(loader::Loader::new(sender.clone())),
+            conversation: "fixture".into(),
+            path,
+            generation: 0,
+            duration: 3.0,
+            offset: 0.0,
+            started: None,
+            has_audio: true,
+            width: 64,
+            height: 64,
+            fps: 30.0,
+            audio: None,
+            audio_source: None,
+            gain: Arc::new(AtomicU32::new(100)),
+            video: None,
+            sender,
+        };
+        let playback_started = Instant::now();
+        player.play(100.0).unwrap();
+        let id = player.video.as_ref().unwrap().id();
+        let generation = player.generation;
+        let accept_frame = |deadline: Instant, checkpoint: &str| {
+            let event = receiver
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .unwrap_or_else(|error| panic!("{checkpoint}: no decoded frame: {error}"));
+            match event {
+                Event::Frame(frame_generation, frame) => {
+                    assert_eq!(frame_generation, generation, "stale decoder frame");
+                    assert_eq!(frame.len(), 64 * 64 * 4, "incomplete RGBA frame");
+                }
+                _ => panic!("{checkpoint}: unexpected metadata event"),
+            }
+        };
+        // Process creation is not decoder readiness. Begin the gain exercise
+        // only after a complete frame crosses the real FFmpeg pipe and queue.
+        accept_frame(Instant::now() + Duration::from_secs(3), "decoder startup");
+        eprintln!(
+            "playback: first accepted frame after {} ms",
+            playback_started.elapsed().as_millis()
+        );
+        let start = player.position();
+        let mut count = 0;
+        let deadline = Instant::now() + Duration::from_secs(2);
+        for gain in [80, 40, 0, 100, 30, 70] {
+            player.gain.store(gain, Ordering::Release);
+            let changed_at = player.position();
+            // Require BOTH decoded-frame progress and clock progress after
+            // every gain change, rather than sleeping through a cold startup.
+            loop {
+                accept_frame(deadline, "video progress after gain change");
+                count += 1;
+                if player.position() > changed_at + 0.06 {
+                    break;
+                }
+            }
+            assert_eq!(player.video.as_ref().unwrap().id(), id);
+            assert_eq!(player.generation, generation);
+        }
+        assert!(
+            player.audio.as_mut().unwrap().try_wait().unwrap().is_none(),
+            "Audio sink must remain running"
+        );
+        assert!(
+            player.video.as_mut().unwrap().try_wait().unwrap().is_none(),
+            "Video decoder must remain running"
+        );
+        assert_eq!(player.video.as_ref().unwrap().id(), id);
+        assert_eq!(player.generation, generation);
+        assert!(player.position() > start + 0.25);
+        assert!(count > 3);
+        eprintln!(
+            "playback: {count} accepted gain-phase frames; clock {start:.3} -> {:.3}",
+            player.position()
+        );
+        player.stop();
     }
     #[test]
     fn delivery_legacy_photo_keeps_native_detail_and_aspect_ratio() {
         let directory = tempfile::tempdir().unwrap();
         let photo = directory.path().join("legacy.bin");
-        let original = image::RgbaImage::from_fn(3840,2160,|x,y| {
-            let value = if (x+y)%2 == 0 { 20 } else { 220 };
-            image::Rgba([value,50,140,255])
+        let original = image::RgbaImage::from_fn(3840, 2160, |x, y| {
+            let value = if (x + y) % 2 == 0 { 20 } else { 220 };
+            image::Rgba([value, 50, 140, 255])
         });
-        original.save_with_format(&photo,image::ImageFormat::Png).unwrap();
-        assert_eq!(kind(&photo),"image");
+        original
+            .save_with_format(&photo, image::ImageFormat::Png)
+            .unwrap();
+        assert_eq!(kind(&photo), "image");
         let frame = still_original(&photo).unwrap();
-        assert_eq!((frame.width,frame.height),(3840,2160));
-        assert_eq!(frame.bytes,original.into_raw());
-        let decoded=frame.image();
-        assert_eq!((decoded.size().width,decoded.size().height),(3840,2160));
-        let video=directory.path().join("original.mkv");
-        let status=crate::process::command("ffmpeg").args(["-v","error","-nostdin","-i"]).arg(&photo).args(["-frames:v","1","-c:v","ffv1","-pix_fmt","bgra"]).arg(&video).status().unwrap();
+        assert_eq!((frame.width, frame.height), (3840, 2160));
+        assert_eq!(frame.bytes, original.into_raw());
+        let decoded = frame.image();
+        assert_eq!((decoded.size().width, decoded.size().height), (3840, 2160));
+        let video = directory.path().join("original.mkv");
+        let status = crate::process::command("ffmpeg")
+            .args(["-v", "error", "-nostdin", "-i"])
+            .arg(&photo)
+            .args(["-frames:v", "1", "-c:v", "ffv1", "-pix_fmt", "bgra"])
+            .arg(&video)
+            .status()
+            .unwrap();
         assert!(status.success());
-        let full=original_frame(&video,0.0).unwrap();assert_eq!((full.width,full.height),(3840,2160));assert_eq!(full.bytes,frame.bytes);
-        let playback=original_decoder(&video,0.0).args(["-frames:v","1","pipe:1"]).output().unwrap();assert!(playback.status.success());assert_eq!(playback.stdout,frame.bytes);
-        let thumb=still_preview(&photo).unwrap();assert_eq!((thumb.width,thumb.height),(2048,1152));
-
+        let full = original_frame(&video, 0.0).unwrap();
+        assert_eq!((full.width, full.height), (3840, 2160));
+        assert_eq!(full.bytes, frame.bytes);
+        let playback = original_decoder(&video, 0.0)
+            .args(["-frames:v", "1", "pipe:1"])
+            .output()
+            .unwrap();
+        assert!(playback.status.success());
+        assert_eq!(playback.stdout, frame.bytes);
+        let thumb = still_preview(&photo).unwrap();
+        assert_eq!((thumb.width, thumb.height), (640, 360));
     }
     #[cfg(feature = "synthetic-media-tests")]
     fn for_global(app: &AppWindow, clicks: Rc<Cell<usize>>) {
@@ -1075,3 +1441,7 @@ mod tests {
         assert_eq!(time(65.9), "01:05");
     }
 }
+
+#[cfg(test)]
+#[path = "media_memory_tests.rs"]
+mod memory_tests;

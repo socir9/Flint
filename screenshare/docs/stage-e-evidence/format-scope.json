@@ -1,0 +1,44 @@
+[
+  {
+    "file": "screenshare/src/backend.rs",
+    "unformatted_changed_hunks": 0,
+    "remaining_existing_hunks": 72,
+    "base_unformatted_hunks": 72
+  },
+  {
+    "file": "screenshare/src/chat.rs",
+    "unformatted_changed_hunks": 0,
+    "remaining_existing_hunks": 41,
+    "base_unformatted_hunks": 41
+  },
+  {
+    "file": "screenshare/src/login.rs",
+    "unformatted_changed_hunks": 0,
+    "remaining_existing_hunks": 1,
+    "base_unformatted_hunks": 1
+  },
+  {
+    "file": "screenshare/android/src/mobile.rs",
+    "unformatted_changed_hunks": 0,
+    "remaining_existing_hunks": 4,
+    "base_unformatted_hunks": 4
+  },
+  {
+    "file": "screenshare/android/src/native.rs",
+    "unformatted_changed_hunks": 0,
+    "remaining_existing_hunks": 9,
+    "base_unformatted_hunks": 9
+  },
+  {
+    "file": "screenshare/android/src/rtc.rs",
+    "unformatted_changed_hunks": 0,
+    "remaining_existing_hunks": 0,
+    "base_unformatted_hunks": 0
+  },
+  {
+    "file": "screenshare/tests/android_microphone_state.rs",
+    "unformatted_changed_hunks": 0,
+    "remaining_existing_hunks": 0,
+    "base_unformatted_hunks": 0
+  }
+]

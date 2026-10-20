@@ -1,0 +1,27 @@
+{
+  "main_source_count": 339,
+  "ack_head": "a511f96cf590bd41dfb400b1f6e5c5075529a792",
+  "different_source_files": [
+    "screenshare/src/backend/stage_b_tests.rs"
+  ],
+  "ack_cases": [
+    {
+      "case": "stage_b_snapshot_ack_waits_for_newer_dirty_unread",
+      "runs": 100,
+      "passed": 100,
+      "failed": []
+    },
+    {
+      "case": "stage_b_snapshot_ack_with_runtime_load",
+      "runs": 100,
+      "passed": 100,
+      "failed": []
+    },
+    {
+      "case": "stage_b_snapshot_ack_with_overlapping_refresh",
+      "runs": 100,
+      "passed": 100,
+      "failed": []
+    }
+  ]
+}

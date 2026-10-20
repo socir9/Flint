@@ -4,6 +4,7 @@
 mod native;
 mod mobile {
     pub fn back() {}
+    pub fn end_call(_: &str) {}
 }
 #[test]
 fn no_activity_fails_closed_for_import_and_media_requests() {

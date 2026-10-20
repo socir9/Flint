@@ -1,0 +1,208 @@
+{
+  "version": 1,
+  "tests": [
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--manifest-path\", \"screenshare/android/preview/Cargo.toml\", \"--tests\", \"--\", \"--test-threads=1\", \"--nocapture\"]",
+      "environment": "Local Linux x86_64, Rust 1.98.0 / Slint 1.18.1 / FFmpeg 7.1.5; Android SDK35, NDK27.2, JDK17, Gradle8.11.1; owned synthetic headless fixtures.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-c-promotion/c-android-preview.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"check\", \"--locked\", \"--manifest-path\", \"screenshare/android/Cargo.toml\", \"--lib\", \"--target\", \"aarch64-linux-android\"]",
+      "environment": "Local Linux x86_64, Rust 1.98.0 / Slint 1.18.1 / FFmpeg 7.1.5; Android SDK35, NDK27.2, JDK17, Gradle8.11.1; owned synthetic headless fixtures.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-c-promotion/c-arm64-check.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"cargo\", \"clippy\", \"--locked\", \"--manifest-path\", \"screenshare/android/Cargo.toml\", \"--lib\", \"--target\", \"aarch64-linux-android\"]",
+      "environment": "Local Linux x86_64, Rust 1.98.0 / Slint 1.18.1 / FFmpeg 7.1.5; Android SDK35, NDK27.2, JDK17, Gradle8.11.1; owned synthetic headless fixtures.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-c-promotion/c-clippy-android.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"flock\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"cargo\", \"clippy\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--workspace\", \"--features\", \"synthetic-media-tests\", \"--lib\", \"--bins\", \"--tests\"]",
+      "environment": "Local Linux x86_64, Rust 1.98.0 / Slint 1.18.1 / FFmpeg 7.1.5; Android SDK35, NDK27.2, JDK17, Gradle8.11.1; owned synthetic headless fixtures.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-c-promotion/c-clippy-linux.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"rustfmt\", \"--edition\", \"2021\", \"--check\", \"screenshare/src/chat_preload_tests.rs\", \"screenshare/tests/support/thumbnail_viewport.rs\", \"/workspace/OrbitChat/work/promote-c/helper.rs\"]",
+      "environment": "Local Linux x86_64, Rust 1.98.0 / Slint 1.18.1 / FFmpeg 7.1.5; Android SDK35, NDK27.2, JDK17, Gradle8.11.1; owned synthetic headless fixtures.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-c-promotion/c-format-new.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"rustfmt\", \"--edition\", \"2021\", \"--check\", \"/workspace/OrbitChat/work/promote-c/preload_fragment.rs\"]",
+      "environment": "Local Linux x86_64, Rust 1.98.0 / Slint 1.18.1 / FFmpeg 7.1.5; Android SDK35, NDK27.2, JDK17, Gradle8.11.1; owned synthetic headless fixtures.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-c-promotion/c-format-preload-context.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"rustfmt\", \"--edition\", \"2021\", \"--check\", \"/workspace/OrbitChat/work/promote-c/preload_fragment.rs\"]",
+      "environment": "Local Linux x86_64, Rust 1.98.0 / Slint 1.18.1 / FFmpeg 7.1.5; Android SDK35, NDK27.2, JDK17, Gradle8.11.1; owned synthetic headless fixtures.",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-c-promotion/c-format-preload-fragment.json",
+      "reason": "Temporary fragment extraction removed production nesting and changed rustfmt wrapping. Correct-context extraction passes; production code was unchanged."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"/workspace/OrbitChat/work/stage-f/toolchains/gradle-8.11.1/bin/gradle\", \"-p\", \"screenshare/android/platform\", \":app:compileReleaseJavaWithJavac\", \":app:testReleaseUnitTest\", \"--no-daemon\", \"--max-workers=2\", \"--console=plain\"]",
+      "environment": "Local Linux x86_64, Rust 1.98.0 / Slint 1.18.1 / FFmpeg 7.1.5; Android SDK35, NDK27.2, JDK17, Gradle8.11.1; owned synthetic headless fixtures. Java/Kotlin compile PASS; JUnit task NO-SOURCE, zero JVM tests executed.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-c-promotion/c-gradle-jvm.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"/workspace/OrbitChat/work/promote-c/verify-jni.py\"]",
+      "environment": "Local Linux x86_64, Rust 1.98.0 / Slint 1.18.1 / FFmpeg 7.1.5; Android SDK35, NDK27.2, JDK17, Gradle8.11.1; owned synthetic headless fixtures.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-c-promotion/c-jni-descriptors.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"--bin\", \"screenshare\", \"chat::preload_tests\", \"--\", \"--test-threads=1\"]",
+      "environment": "Local Linux x86_64, Rust 1.98.0 / Slint 1.18.1 / FFmpeg 7.1.5; Android SDK35, NDK27.2, JDK17, Gradle8.11.1; owned synthetic headless fixtures.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-c-promotion/c-preload-regressions.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--workspace\", \"--features\", \"synthetic-media-tests\", \"--lib\", \"--bins\", \"--tests\", \"--no-fail-fast\", \"--\", \"--test-threads=1\"]",
+      "environment": "Local Linux x86_64, Rust 1.98.0 / Slint 1.18.1 / FFmpeg 7.1.5; Android SDK35, NDK27.2, JDK17, Gradle8.11.1; owned synthetic headless fixtures.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-c-promotion/c-rust-workspace.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"/workspace/OrbitChat/work/promote-c/verify-source.py\"]",
+      "environment": "Local Linux x86_64, Rust 1.98.0 / Slint 1.18.1 / FFmpeg 7.1.5; Android SDK35, NDK27.2, JDK17, Gradle8.11.1; owned synthetic headless fixtures.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-c-promotion/c-source-after-checks.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"/workspace/OrbitChat/work/promote-c/verify-source.py\"]",
+      "environment": "Local Linux x86_64, Rust 1.98.0 / Slint 1.18.1 / FFmpeg 7.1.5; Android SDK35, NDK27.2, JDK17, Gradle8.11.1; owned synthetic headless fixtures.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-c-promotion/c-source-final.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"/workspace/OrbitChat/work/promote-c/verify-promotion.py\"]",
+      "environment": "Local Linux x86_64, Rust 1.98.0 / Slint 1.18.1 / FFmpeg 7.1.5; Android SDK35, NDK27.2, JDK17, Gradle8.11.1; owned synthetic headless fixtures.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-c-promotion/c-source-scope.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"--bin\", \"screenshare\", \"--\", \"--test-threads=1\"]",
+      "environment": "Local Linux x86_64, Rust 1.98.0 / Slint 1.18.1 / FFmpeg 7.1.5; Android SDK35, NDK27.2, JDK17, Gradle8.11.1; owned synthetic headless fixtures. Temporary C+#225 SHA 5d54c97; no change to PR221 fixture.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-c-promotion/c-with-225-main.json"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --locked --manifest-path screenshare/Cargo.toml --workspace --features synthetic-media-tests --lib --bins --tests",
+      "environment": "Native Windows runner unavailable",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/STAGE_C_PROMOTION.md",
+      "reason": "No Windows executor; no execution claimed."
+    },
+    {
+      "platform": "Other",
+      "kind": "automated",
+      "area": "client",
+      "command": ":app:testReleaseUnitTest",
+      "environment": "JDK17 / Gradle8.11.1, promoted C scope",
+      "result": "SKIPPED",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-c-promotion/c-gradle-jvm.json",
+      "reason": "Gradle task executed but reports NO-SOURCE; there are no JVM unit tests in A+C. D/E/F tests and dependencies were not imported."
+    },
+    {
+      "platform": "Other",
+      "kind": "manual",
+      "area": "client",
+      "command": "Install exact-SHA Android build; verify JNI dispatch, SAF, 40 attachments and 100/500 images on device.",
+      "environment": "Physical Android/emulator unavailable",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/STAGE_C_PROMOTION.md",
+      "reason": "No device/emulator/USB supplied. Slint software rendering and ARM64 checks do not certify device behavior."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "GitHub Actions for promoted PR #221 HEAD",
+      "environment": "Hosted GitHub Actions, before branch update",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "https://github.com/socir9/OrbitChat/pull/221/checks",
+      "reason": "Report prepared before push. Current hosted result is recorded in the updated PR description; no hosted success is inferred from local receipts."
+    }
+  ],
+  "limitations": [
+    "Local process receipts and PR text are self-reported, not hosted CI authority.",
+    "17 default ignored Rust cases are not PASS; they require services/SFU/hardware/Qt/install fixtures.",
+    "Physical Android and native Windows acceptance NOT RUN. Gradle JUnit NO-SOURCE.",
+    "One formatting extraction probe exited 1; corrected production-context extraction and changed/new Rust fragments pass without source changes. No global rustfmt PASS claim.",
+    "The known fixture race in integration belongs to #225; its fixture remains outside PR221. A single passing run on C does not prove fixture stabilization.",
+    "Cache bounds cover thumbnail pixels, not total RSS/GPU/original media."
+  ]
+}
