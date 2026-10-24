@@ -292,6 +292,7 @@ pub struct Hub {
     remote_messages: Mutex<HashMap<Uuid, models::Message>>,
     peer_read: Mutex<HashMap<Uuid, chrono::DateTime<chrono::Utc>>>,
     downloads: Mutex<HashMap<Uuid, CancellationToken>>,
+    playback: Mutex<Option<(Uuid, Uuid, screenshare::network::api::RamPlayback)>>,
     history: Mutex<HashMap<Uuid, HistoryCursor>>,
     audio_settings: Mutex<crate::chat::AudioSettings>,
     receive_gains: Mutex<(f32, f32)>,
@@ -371,6 +372,7 @@ impl Hub {
             remote_messages: Mutex::new(HashMap::new()),
             peer_read: Mutex::new(HashMap::new()),
             downloads: Mutex::new(HashMap::new()),
+            playback: Mutex::new(None),
             history: Mutex::new(HashMap::new()),
             audio_settings: Mutex::new(Default::default()),
             receive_gains: Mutex::new((1.0, 1.0)),
@@ -826,6 +828,13 @@ impl Hub {
         id: i32,
         index: i32,
     ) -> Result<(), String> {
+        self.request_download_with_destination(conversation,id,index,None)
+    }
+    pub fn request_download_to(self: &Arc<Self>, conversation: &str, id: i32, index: i32, target: std::path::PathBuf) -> Result<(), String> {
+        if !target.is_absolute() {return Err("Choose an absolute save destination.".into());}
+        self.request_download_with_destination(conversation,id,index,Some(target))
+    }
+    fn request_download_with_destination(self: &Arc<Self>, conversation: &str, id: i32, index: i32, target: Option<std::path::PathBuf>) -> Result<(), String> {
         if !self.session_alive() {
             return Err("Sign in before downloading attachments.".into());
         }
@@ -875,6 +884,19 @@ impl Hub {
             let _busy = Busy(hub.clone());
             let api = hub.api.scoped(epoch);
             let result = async {
+                if let Some(target)=target {
+                    let parent=target.parent().ok_or("Save destination unavailable")?;
+                    // A private staging directory on the destination filesystem permits
+                    // atomic publication without chmod'ing the user's Downloads directory.
+                    let staging=parent.join(".flint-partials").join(user.id.to_string());
+                    tokio::fs::create_dir_all(&staging).await.map_err(|_|"Could not prepare download destination")?;
+                    let download=api.download_verified_file(upload,Some(&staging),cancel.clone(),Arc::new(|_,_|{})).await.map_err(|e|e.to_string())?;
+                    let current:models::Upload=api.get(&format!("uploads/{upload}")).await.map_err(|e|e.to_string())?;
+                    if current.state!="ready" || hub.api.epoch()!=epoch || cancel.is_cancelled() {return Err("Download cancelled".into());}
+                    download.file.persist(&target).map_err(|_|"Could not publish verified download")?;
+                    hub.emit(epoch,ChatEvent::TransferProgress("Attachment saved.".into()));
+                    return Ok::<(),String>(());
+                }
                 if !hub.files.lock().unwrap().contains_key(&upload) {
                     let cache = hub.profile.join("cache").join(user.id.to_string());
                     tokio::fs::create_dir_all(&cache)
@@ -1023,6 +1045,7 @@ impl Hub {
         *self.user.lock().unwrap() = None;
         *self.identities.lock().unwrap() = Identities::default();
         self.files.lock().unwrap().clear();
+        self.playback.lock().unwrap().take();
         self.profile_files.lock().unwrap().clear();
         self.events.lock().unwrap().clear();
         self.presence.lock().unwrap().clear();
@@ -2109,7 +2132,7 @@ impl Hub {
                         )
                         .await
                         .map_err(|e| e.to_string())?;
-                    if crate::chat::media::kind(std::path::Path::new(&file.name)) != "file" {
+                    if crate::chat::media::kind(std::path::Path::new(&file.name)) == "image" {
                         if let Some(user) = self.current_user() {
                             let cache = self.profile.join("cache").join(user.id.to_string());
                             if let Ok(preview) = api
@@ -2522,6 +2545,34 @@ impl ChatAdapter {
     }
 }
 impl ChatBackend for ChatAdapter {
+    fn play_attachment(&mut self, conversation: &str, id: i32, index: i32) -> Result<Option<String>, String> {
+        if !self.hub.session_alive() { return Err("Sign in before playing attachments.".into()); }
+        let scope=Uuid::parse_str(conversation).map_err(|_|"Invalid conversation")?;
+        let server=self.hub.identities.lock().unwrap().server(id,scope)?;
+        let message=self.hub.remote_messages.lock().unwrap().get(&server).cloned().ok_or("Attachment unavailable")?;
+        if self.hub.revisions.lock().unwrap().updates.get(&server).is_some_and(|(_,m)|m.is_none()) {return Err("Message was deleted".into());}
+        let attachment=message.attachments.get(usize::try_from(index).map_err(|_|"Invalid attachment")?).ok_or("Attachment unavailable")?;
+        if !matches!(screenshare::media_types::filename(std::path::Path::new(&attachment.filename)),"video"|"audio") {return Ok(None);}
+        let _runtime=self.hub.runtime.enter();
+        let stream=screenshare::network::api::RamPlayback::start(self.hub.api.scoped(self.hub.api.epoch()),attachment.upload_id,&attachment.filename)?;
+        let url=stream.url.clone();
+        *self.hub.playback.lock().unwrap()=Some((server,attachment.upload_id,stream));
+        Ok(Some(url))
+    }
+    fn playback_state(&mut self, path: &str, paused: bool, completed: bool) -> bool {
+        let mut slot=self.hub.playback.lock().unwrap();
+        let Some((message,upload,stream))=slot.as_ref() else {return true};
+        if stream.url!=path {slot.take();return true;}
+        let deleted=self.hub.revisions.lock().unwrap().updates.get(message).is_some_and(|(_,m)|m.is_none());
+        let attached=self.hub.remote_messages.lock().unwrap().get(message).is_some_and(|m|m.attachments.iter().any(|a|a.upload_id==*upload));
+        if !self.hub.session_alive() || deleted || !attached {slot.take();return false;}
+        stream.pause(paused);
+        if completed {
+            let _runtime=self.hub.runtime.enter();
+            stream.clear();
+        }
+        true
+    }
     #[cfg(target_os = "android")]
     fn resumed_call(&self) -> Option<(String, bool, bool)> {
         self.hub.resumed_call()

@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "tests": [
+    {
+      "kind": "automated",
+      "source": "self-reported",
+      "platform": "Linux",
+      "area": "backend",
+      "command": "pytest -q -x --tb=short --cov=orbitchat --cov-report=term:skip-covered --cov-fail-under=90",
+      "environment": "Python 3.12.13, FFmpeg 8.0.1, orbitchat-ram-playback-test container, isolated PostgreSQL/Redis/MinIO/LiveKit; contracts mounted at /app/contracts and private-service no_proxy configured",
+      "result": "PASS",
+      "artifact": "Tool process exit 0; 484 passed, 2 subtests; coverage 94.54%"
+    },
+    {
+      "kind": "automated",
+      "source": "self-reported",
+      "platform": "Linux",
+      "area": "integration",
+      "command": "pytest -q tests/integration/test_playback_api.py tests/unit/test_playback.py --no-cov --tb=short",
+      "environment": "Same isolated Docker test environment; includes real MinIO to FFmpeg compatible playback and original preservation",
+      "result": "PASS",
+      "artifact": "Tool process exit 0; 15 passed after final changes"
+    },
+    {
+      "kind": "automated",
+      "source": "self-reported",
+      "platform": "Linux",
+      "area": "client",
+      "command": "cargo test -q --offline --locked --manifest-path screenshare/Cargo.toml --lib --bins --tests --features synthetic-media-tests",
+      "environment": "orbitchat-integration-rust container; headless software UI, dummy SDL, synthetic media only",
+      "result": "PASS",
+      "artifact": "screenshare/artifacts/ram-streaming/full-client.json; pre-final-cache-EOF refinement full regression passed"
+    },
+    {
+      "kind": "automated",
+      "source": "self-reported",
+      "platform": "Linux",
+      "area": "client",
+      "command": "cargo test -q --offline --locked --manifest-path screenshare/Cargo.toml --lib --bins --features synthetic-media-tests",
+      "environment": "Same headless container; final source-cache EOF changes and decoder-clock regression",
+      "result": "PASS",
+      "artifact": "screenshare/artifacts/ram-streaming/final-library-bin.json; 104 library and 120 binary tests passed, 5 ignored library tests"
+    },
+    {
+      "kind": "automated",
+      "source": "self-reported",
+      "platform": "Linux",
+      "area": "client",
+      "command": "cargo test -q --offline --locked --manifest-path screenshare/Cargo.toml --lib --features synthetic-media-tests network::api",
+      "environment": "Same container; dedicated playback lane remains usable while upload permits are occupied",
+      "result": "PASS",
+      "artifact": "screenshare/artifacts/ram-streaming/final-network.json; 39 passed, 1 ignored"
+    },
+    {
+      "kind": "automated",
+      "source": "self-reported",
+      "platform": "Linux",
+      "area": "client",
+      "command": "java -m jdk.compiler/com.sun.tools.javac.Main -source 17 -target 17 -nowarn -cp /workspace/scratch/android-java-check/android-all.jar -d /workspace/scratch/android-java-check/classes screenshare/android/platform/app/src/main/java/dev/flint/OriginalVideoDialog.java",
+      "environment": "JDK 21 compiler with Android API 35 reference classes; compilation only",
+      "result": "PASS",
+      "artifact": "Tool process exit 0; compiled OriginalVideoDialog classes in task scratch directory"
+    },
+    {
+      "kind": "automated",
+      "source": "self-reported",
+      "platform": "Linux",
+      "area": "backend",
+      "command": "ruff check src/orbitchat/uploads/playback.py src/orbitchat/uploads/transcode.py src/orbitchat/api/uploads.py src/orbitchat/uploads/schemas.py src/orbitchat/uploads/service.py src/orbitchat/resources.py src/orbitchat/adapters/storage.py tests/unit/test_playback.py tests/unit/test_playback_formats.py tests/integration/test_playback_api.py",
+      "environment": "Backend test container",
+      "result": "PASS",
+      "artifact": "Tool process exit 0; All checks passed"
+    },
+    {
+      "kind": "automated",
+      "source": "self-reported",
+      "platform": "Linux",
+      "area": "backend",
+      "command": "pyright src/orbitchat/uploads/playback.py src/orbitchat/uploads/transcode.py src/orbitchat/api/uploads.py src/orbitchat/resources.py src/orbitchat/uploads/schemas.py src/orbitchat/uploads/service.py src/orbitchat/adapters/storage.py",
+      "environment": "Backend test container",
+      "result": "PASS",
+      "artifact": "Tool process exit 0; 0 errors, 0 warnings"
+    },
+    {
+      "kind": "automated",
+      "source": "self-reported",
+      "platform": "Windows",
+      "area": "client",
+      "command": "cargo test --workspace --locked --manifest-path screenshare/Cargo.toml --all-targets",
+      "environment": "No Windows executor selected",
+      "result": "NOT RUN",
+      "artifact": "none",
+      "reason": "Windows binary/build/device validation requires a Windows executor"
+    },
+    {
+      "kind": "automated",
+      "source": "self-reported",
+      "platform": "Other",
+      "area": "client",
+      "command": "Android APK build and physical-device playback acceptance",
+      "environment": "No Android NDK/SDK build environment or device selected",
+      "result": "NOT RUN",
+      "artifact": "none",
+      "reason": "Native dialog compilation and shared Rust/headless checks do not establish complete APK/device acceptance"
+    }
+  ],
+  "limitations": [
+    "No production deployment, release signing or physical camera/microphone/screen/device tests were performed.",
+    "Original playback uses a 16 MiB compressed-block RAM cache plus bounded active transport/decoder allocations; this is not total process memory.",
+    "Compatible Android fallback uses H.264/AAC fragmented MP4 (default up to 720p) and may change quality; originals remain available. Automatic HLS/ABR switching is not implemented.",
+    "Initial full-backend attempts failed because contracts were mounted at the wrong path and lowercase no_proxy was absent for the local LiveKit test. Corrected full suite passed. Existing headless receipts retain intermediate compile/cache/checkpoint failures and their subsequent passing checks.",
+    "Local tool/process outcomes are self-reported review evidence, not hosted CI provenance."
+  ]
+}

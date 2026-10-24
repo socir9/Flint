@@ -1320,3 +1320,14 @@ visibility emits the existing `channel.deleted` with IDs only. Replay validates
 all rows against a single-snapshot high-water; retention deletes contiguous
 published prefixes. No migration or new client event type. Evidence and rollout
 limits: [realtime remediation](../audits/backend-remediation-realtime.md).
+
+## RAM playback and large transfers (implementation for review)
+
+Branch `feat/ram-video-streaming`, based on integration `f783730`.
+New authenticated `/uploads/{id}/playback`, `/playback/content` and
+`/playback/transcode` contracts provide RAM-only original-range/virtual-faststart
+playback plus a bounded compatible fragmented-MP4 fallback. Backend images now
+include FFmpeg/FFprobe. Original object bytes, original SHA-256 and explicit
+Download semantics are preserved. Deploy the backend capability together with
+clients consuming it; no production deployment has been performed. Validation
+and limitations: `docs/verification/ram-playback-test-evidence.json`.

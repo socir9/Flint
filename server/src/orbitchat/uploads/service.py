@@ -356,6 +356,12 @@ class UploadService:
         upload = await self._authorized(user_id, upload_id)
         return self._response(upload)
 
+    async def authorize_playback(self, user_id: UUID, upload_id: UUID) -> StorageObject:
+        upload = await self._authorized(user_id, upload_id)
+        if upload.state is not UploadState.READY:
+            raise ApiError(404, "upload_not_found", "Upload not found")
+        return upload
+
     async def download(
         self,
         user_id: UUID,

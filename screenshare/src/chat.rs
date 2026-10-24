@@ -362,6 +362,11 @@ pub trait ChatBackend {
             .into_iter()
             .collect()
     }
+    /// A streaming source is separate from attachment paths used by Save.
+    fn play_attachment(&mut self, _conversation: &str, _id: i32, _index: i32) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+    fn playback_state(&mut self, _path: &str, _paused: bool, _completed: bool) -> bool { true }
     fn send_many(
         &mut self,
         conversation: &str,
@@ -2422,8 +2427,21 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
     });
     let previews = preview_requests.clone();
     let weak = app.as_weak();
+    let playback_state = state.clone();
     app.on_chat_preview_attachment_at(move |id, index| {
         if let Some(app) = weak.upgrade() {
+            let streaming = playback_state.try_borrow_mut().ok().map(|mut state| {
+                let conversation=state.active.clone();
+                state.backend.play_attachment(&conversation,id,index)
+            }).unwrap_or(Ok(None));
+            match streaming {
+                Ok(Some(url)) => {
+                    app.invoke_chat_open_media(url.into());
+                    return;
+                }
+                Err(error) => { app.set_chat_status(error.into()); return; }
+                Ok(None) => {}
+            }
             let path = app
                 .get_chat_messages()
                 .iter()
@@ -2478,6 +2496,11 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                 }
             }
             let mut state = state.borrow_mut();
+            let playback_path = if app.get_media_open() { app.global::<crate::ChatAudio>().get_path() } else { "".into() };
+            let completed = !app.get_media_playing() && app.get_media_duration() > 0.0 && app.get_media_position() >= app.get_media_duration();
+            if !state.backend.playback_state(playback_path.as_str(), !app.get_media_playing() && !app.get_media_loading(), completed) {
+                app.invoke_media_dismissed();
+            }
             state.viewing = app.get_page() == 1;
             state.follow_incoming = app.get_chat_at_bottom();
             if preview_conversation != state.active {
@@ -2675,7 +2698,7 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                             app.invoke_chat_media_attachment_priority(message.id, index as i32);
                         if priority < 2
                             && file.path.as_os_str().is_empty()
-                            && file.preview_kind() != "file"
+                            && file.preview_kind() == "image"
                             && file.bytes
                                 <= if file.preview_kind() == "image"
                                     || cfg!(target_os = "android") && file.preview_kind() == "video"

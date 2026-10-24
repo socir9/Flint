@@ -116,6 +116,15 @@ class UploadPrepareResponse(UploadResponse):
     )
 
 
+class PlaybackMetadataResponse(BaseModel):
+    size: int = Field(ge=0, description="Length of the seekable playback representation")
+    filename: str
+    mode: Literal["faststart", "range", "transcode"]
+    etag: str = Field(description="Playback representation validator; not the original SHA-256")
+    block_size: Literal[1048576] = 1048576
+    duration_ms: int = 0
+
+
 class MessageAttachmentResponse(BaseModel):
     id: UUID
     upload_id: UUID

@@ -26,6 +26,11 @@ mod file_transfer;
 mod multipart;
 #[path = "resumable_download.rs"]
 mod resumable_download;
+#[path = "ram_playback.rs"]
+mod ram_playback;
+#[path = "fingerprint.rs"]
+mod fingerprint;
+pub use ram_playback::{RamPlayback, is_ram_playback, clear_playback_cache};
 #[cfg(test)]
 #[path = "transfer_tests.rs"]
 mod transfer_tests;
@@ -64,6 +69,7 @@ pub struct UploadAttempt {
     multipart_nonce: Option<Uuid>,
     journal_directory: Option<std::path::PathBuf>,
     journal: Option<std::path::PathBuf>,
+    part_digests: Option<(u64, Vec<String>)>,
 }
 impl UploadAttempt {
     pub fn set_journal_directory(&mut self, directory: std::path::PathBuf) {
@@ -324,6 +330,7 @@ pub struct ApiClient {
     requests: Arc<Semaphore>,
     revocation_requests: Arc<Semaphore>,
     file_requests: Arc<Semaphore>,
+    playback_requests: Arc<Semaphore>,
     state: Arc<Mutex<AuthState>>,
     refresh_gate: Arc<Mutex<()>>,
     persist_gate: Arc<Mutex<()>>,
@@ -394,6 +401,7 @@ impl ApiClient {
             requests: Arc::new(Semaphore::new(6)),
             revocation_requests: Arc::new(Semaphore::new(2)),
             file_requests: Arc::new(Semaphore::new(2)),
+            playback_requests: Arc::new(Semaphore::new(2)),
             state: Arc::new(Mutex::new(AuthState::default())),
             refresh_gate: Arc::new(Mutex::new(())),
             persist_gate: Arc::new(Mutex::new(())),
@@ -1160,7 +1168,6 @@ impl ApiClient {
         progress: Arc<dyn Fn(u64, u64) + Send + Sync>,
     ) -> Result<Upload, ApiError> {
         use futures_util::TryStreamExt;
-        use sha2::{Digest, Sha256};
         use tokio::io::{AsyncReadExt, AsyncSeekExt};
         let UploadFile {
             path,
@@ -1200,7 +1207,9 @@ impl ApiClient {
         if size == 0 && purpose != "attachment" {
             return Err(ApiError::local("size", "The selected file is empty"));
         }
-        let mut hash = Sha256::new();
+        let requested_part_size=64u64*1024*1024;
+        let digest_part_size=requested_part_size.max(size.div_ceil(10000).div_ceil(1024*1024)*1024*1024);
+        let mut fingerprint=fingerprint::Fingerprint::new(digest_part_size);
         let mut buffer = vec![0; 65536];
         let mut remaining = size;
         while remaining > 0 {
@@ -1218,7 +1227,7 @@ impl ApiClient {
                     "The selected file changed while preparing the upload",
                 ));
             }
-            hash.update(&buffer[..count]);
+            fingerprint.update(&buffer[..count]);
             remaining -= count as u64;
         }
         if file
@@ -1240,11 +1249,12 @@ impl ApiClient {
             .file_name()
             .and_then(|name| name.to_str())
             .ok_or_else(|| ApiError::local("file", "Invalid selected filename"))?;
+        let (checksum,part_digests)=fingerprint.finish();
         let mut body = scope.map(Scope::target).unwrap_or_else(|| json!({}));
         body["filename"] = filename.into();
         body["content_type"] = content_type.into();
         body["size"] = size.into();
-        body["checksum_sha256"] = format!("{:x}", hash.finalize()).into();
+        body["checksum_sha256"] = checksum.into();
         body["purpose"] = purpose.into();
         if attempt
             .binding
@@ -1258,8 +1268,12 @@ impl ApiClient {
         }
         attempt.binding = Some((epoch, body.clone()));
         if purpose == "attachment" && size >= 16 * 1024 * 1024 {
+            body["part_size"]=requested_part_size.into();
+            attempt.part_digests=Some((digest_part_size,part_digests));
             match self.multipart_upload(path, size, body.clone(), attempt, cancel.clone(), progress.clone()).await {
-                Err(error) if error.code == "multipart_unsupported" && size <= 5*1024*1024*1024 => {},
+                Err(error) if error.code == "multipart_unsupported" && size <= 5*1024*1024*1024 => {
+                    body.as_object_mut().unwrap().remove("part_size");
+                },
                 outcome => return outcome,
             }
         }

@@ -66,16 +66,23 @@ async fn multipart_restart_skips_confirmed_parts_renews_expired_urls_and_checks_
             f.nonces.lock().await.push(Uuid::parse_str(body["client_nonce"].as_str().unwrap()).unwrap());axum::Json(status(&f).await)
         }))
         .route("/api/v1/uploads/{id}/multipart/parts",post(|State(f):State<Fixture>,axum::Json(body):axum::Json<Value>|async move {
-            let n=body["numbers"][0].as_u64().unwrap();
             let sign=f.signed.fetch_add(1,Ordering::SeqCst);
-            axum::Json(json!([{"number":n,"url":format!("http://{}/storage/{n}?sign={sign}",f.address)}]))
+            axum::Json(json!(body["numbers"].as_array().unwrap().iter().map(|number| {
+                let n=number.as_u64().unwrap();
+                json!({"number":n,"url":format!("http://{}/storage/{n}?sign={sign}",f.address)})
+            }).collect::<Vec<_>>()))
         }))
         .route("/api/v1/uploads/{id}/multipart",get(|State(f):State<Fixture>|async move {axum::Json(status(&f).await)}))
         .route("/api/v1/uploads/{id}/multipart/finalize",post(|State(f):State<Fixture>|async move{
             f.finished.store(true,Ordering::SeqCst);axum::Json(status(&f).await)
         }))
         .route("/storage/{number}",put(|State(f):State<Fixture>,Path(number):Path<u32>,headers:HeaderMap,bytes:Bytes|async move {
-            if number==2 && f.signed.load(Ordering::SeqCst)<=3 {f.expired.notify_one();return (StatusCode::FORBIDDEN,[("etag","expired")]);}
+            if number==2 && f.signed.load(Ordering::SeqCst)<=3 {
+                tokio::time::timeout(Duration::from_secs(5),async {
+                    while !f.parts.lock().await.contains_key(&1) {tokio::task::yield_now().await;}
+                }).await.unwrap();
+                f.expired.notify_one();return (StatusCode::FORBIDDEN,[("etag","expired")]);
+            }
             use md5::{Digest,Md5};use base64::Engine;
             assert_eq!(headers.get("Content-MD5").unwrap().to_str().unwrap(),base64::engine::general_purpose::STANDARD.encode(Md5::digest(&bytes)));
             *f.puts.lock().await.entry(number).or_default()+=1;

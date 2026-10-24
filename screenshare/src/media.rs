@@ -55,7 +55,7 @@ fn decoder(path: &Path, position: f32) -> Command {
 
 #[cfg(test)]
 fn preview(path: &Path) -> Result<Vec<u8>, String> {
-    if !path.is_file() {
+    if !path.is_file() && !crate::process::is_ram_playback(&path.to_string_lossy()) {
         return Err("This file is no longer available.".into());
     }
     preview_cancel(path, &AtomicBool::new(false))
@@ -71,6 +71,14 @@ fn preview_cancel(path: &Path, cancel: &AtomicBool) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+fn media_prepare(cmd: &mut Command, path: &Path, timeout: Duration, cancel: &AtomicBool, limit: usize) -> Result<Vec<u8>, String> {
+    if crate::process::is_ram_playback(&path.to_string_lossy()) {
+        crate::process::run_ram_preview(cmd, timeout, cancel, limit)
+    } else {
+        crate::process::run_preview(cmd, timeout, cancel, limit)
+    }
+}
+
 #[derive(Debug)]
 struct Info {
     duration: f32,
@@ -82,10 +90,10 @@ fn probe(path: &Path) -> Result<Info, String> {
     probe_cancel(path, &AtomicBool::new(false))
 }
 fn probe_cancel(path: &Path, cancel: &AtomicBool) -> Result<Info, String> {
-    if !path.is_file() {
+    if !path.is_file() && !crate::process::is_ram_playback(&path.to_string_lossy()) {
         return Err("This file is no longer available.".into());
     }
-    let mut cmd = crate::process::local_media_command("ffprobe");
+    let mut cmd = crate::process::playback_command("ffprobe", path);
     cmd.args([
         "-v",
         "error",
@@ -95,13 +103,14 @@ fn probe_cancel(path: &Path, cancel: &AtomicBool) -> Result<Info, String> {
         "json",
     ])
     .arg(path);
-    let bytes = crate::process::run_preview(&mut cmd, Duration::from_secs(5), cancel, 1024 * 1024)?;
+    let bytes = media_prepare(&mut cmd, path, Duration::from_secs(30), cancel, 1024 * 1024)?;
     let json: serde_json::Value = serde_json::from_slice(&bytes)
         .map_err(|_| "Could not read media information.".to_string())?;
     let duration = json["format"]["duration"]
         .as_str()
         .and_then(|s| s.parse::<f32>().ok())
         .filter(|v| v.is_finite() && *v > 0.0)
+        .or_else(||crate::process::is_ram_playback(&path.to_string_lossy()).then_some(0.0))
         .ok_or("Could not read the media duration.")?;
     let audio = json["streams"]
         .as_array()
@@ -168,7 +177,7 @@ fn still_preview(path: &Path) -> Result<StillFrame, String> {
     })
 }
 fn original_decoder(path: &Path, position: f32) -> Command {
-    let mut cmd = crate::process::local_media_command("ffmpeg");
+    let mut cmd = crate::process::playback_command("ffmpeg", path);
     cmd.args([
         "-v",
         "error",
@@ -194,7 +203,7 @@ fn original_frame_cancel(
     cancel: &AtomicBool,
 ) -> Result<StillFrame, String> {
     const ENCODED_LIMIT: usize = 256 * 1024 * 1024;
-    let mut cmd = crate::process::local_media_command("ffmpeg");
+    let mut cmd = crate::process::playback_command("ffmpeg", path);
     cmd.args([
         "-v",
         "error",
@@ -216,7 +225,7 @@ fn original_frame_cancel(
         "pipe:1",
     ]);
     let bytes =
-        crate::process::run_preview(&mut cmd, Duration::from_secs(12), cancel, ENCODED_LIMIT)?;
+        media_prepare(&mut cmd, path, Duration::from_secs(30), cancel, ENCODED_LIMIT)?;
     let reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|e| e.to_string())?;
@@ -314,17 +323,25 @@ struct Player {
     gain: Arc<AtomicU32>,
     video: Option<Child>,
     sender: mpsc::SyncSender<Event>,
+    played: Arc<std::sync::atomic::AtomicU64>,
+    video_drained: Arc<AtomicBool>,
+    reader_cancel: Arc<AtomicBool>,
 }
 impl Player {
     fn position(&self) -> f32 {
-        (self.offset
+        if self.started.is_some() && crate::process::is_ram_playback(&self.path.to_string_lossy()) {
+            let played=self.played.load(Ordering::Acquire) as f32 / 1_000_000.0;
+            return if self.duration>0.0 {played.min(self.duration)} else {played};
+        }
+        let position=self.offset
             + self
                 .started
                 .map(|t| t.elapsed().as_secs_f32())
-                .unwrap_or(0.0))
-        .min(self.duration)
+                .unwrap_or(0.0);
+        if self.duration>0.0 {position.min(self.duration)} else {position}
     }
     fn stop(&mut self) {
+        self.reader_cancel.store(true,Ordering::Release);
         self.loader.cancel();
         self.offset = self.position();
         self.started = None;
@@ -338,11 +355,14 @@ impl Player {
     }
     fn play(&mut self, volume: f32) -> Result<(), String> {
         self.stop();
-        if self.offset >= self.duration {
+        if self.duration>0.0 && self.offset >= self.duration {
             self.offset = 0.0;
         }
         self.gain
             .store(volume.clamp(0.0, 100.0) as u32, Ordering::Release);
+        self.played=Arc::new(std::sync::atomic::AtomicU64::new((self.offset*1_000_000.0) as u64));
+        self.video_drained=Arc::new(AtomicBool::new(false));
+        self.reader_cancel=Arc::new(AtomicBool::new(false));
         if self.has_audio {
             let mut output = crate::process::local_media_command("ffplay")
                 .args([
@@ -365,7 +385,7 @@ impl Player {
                 .stderr(Stdio::null())
                 .spawn()
                 .map_err(|_| "Audio playback requires FFplay.")?;
-            let source = crate::process::local_media_command("ffmpeg")
+            let source = crate::process::playback_command("ffmpeg", &self.path)
                 .args(["-v", "error", "-nostdin", "-ss", &self.offset.to_string()])
                 .arg("-i")
                 .arg(&self.path)
@@ -385,10 +405,18 @@ impl Player {
             let mut input = source.stdout.take().unwrap();
             let mut sink = output.stdin.take().unwrap();
             let gain = self.gain.clone();
+            let played=self.played.clone();
+            let base=self.offset;
+            let audio_only=kind(&self.path)=="audio";
+            let streamed=crate::process::is_ram_playback(&self.path.to_string_lossy());
+            let cancel=self.reader_cancel.clone();
             std::thread::spawn(move || {
                 use std::io::Write;
                 let mut block = [0u8; 1920];
+                let mut samples=0u64;
+                let mut due=Instant::now();
                 loop {
+                    if cancel.load(Ordering::Acquire){break;}
                     if input.read_exact(&mut block).is_err() {
                         break;
                     }
@@ -400,6 +428,17 @@ impl Player {
                     }
                     if sink.write_all(&block).is_err() {
                         break;
+                    }
+                    if streamed {
+                        while let Some(delay)=due.checked_duration_since(Instant::now()) {
+                            if cancel.load(Ordering::Acquire){return;}
+                            std::thread::sleep(delay.min(Duration::from_millis(10)));
+                        }
+                        due=Instant::now()+Duration::from_millis(10);
+                    }
+                    if audio_only {
+                        samples+=block.len() as u64/4;
+                        played.store((base*1_000_000.0) as u64+samples*1_000_000/48000,Ordering::Release);
                     }
                 }
             });
@@ -421,18 +460,25 @@ impl Player {
             let generation = self.generation;
             let frame_bytes = self.width as usize * self.height as usize * 4;
             let fps = self.fps;
+            let played=self.played.clone();
+            let drained=self.video_drained.clone();
+            let cancel=self.reader_cancel.clone();
+            let base=self.offset;
             std::thread::spawn(move || {
-                let started = Instant::now();
+                let mut due = Instant::now();
                 let mut count = 0;
                 loop {
+                    if cancel.load(Ordering::Acquire){break;}
                     let mut frame = vec![0; frame_bytes];
                     if output.read_exact(&mut frame).is_err() {
                         break;
                     }
-                    let due = Duration::from_secs_f64(count as f64 / fps as f64);
-                    if let Some(delay) = due.checked_sub(started.elapsed()) {
-                        std::thread::sleep(delay);
+                    while let Some(delay) = due.checked_duration_since(Instant::now()) {
+                        if cancel.load(Ordering::Acquire){return;}
+                        std::thread::sleep(delay.min(Duration::from_millis(10)));
                     }
+                    played.store(((base+(count+1) as f32/fps)*1_000_000.0) as u64,Ordering::Release);
+                    due=Instant::now()+Duration::from_secs_f64(1.0/fps as f64);
                     if matches!(
                         sender.try_send(Event::Frame(generation, frame)),
                         Err(mpsc::TrySendError::Disconnected(_))
@@ -441,6 +487,7 @@ impl Player {
                     }
                     count += 1;
                 }
+                drained.store(true,Ordering::Release);
             });
             self.video = Some(child);
         }
@@ -551,6 +598,9 @@ pub fn setup(app: &AppWindow) -> Runtime {
         gain: Arc::new(AtomicU32::new(80)),
         video: None,
         sender,
+        played: Default::default(),
+        video_drained: Default::default(),
+        reader_cancel: Default::default(),
     }));
     let weak = app.as_weak();
     let state = player.clone();
@@ -699,7 +749,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
                 && ownership_changed
                 && (app.get_page() != 1
                     || app.get_chat_active_id().as_str() != player.conversation
-                    || !app.get_chat_messages().iter().any(|m| {
+                    || !crate::process::is_ram_playback(&player.path.to_string_lossy()) && !app.get_chat_messages().iter().any(|m| {
                         m.attachment_path.as_str() == player.path.to_string_lossy()
                             || m.extra_attachments
                                 .iter()
@@ -777,9 +827,13 @@ pub fn setup(app: &AppWindow) -> Runtime {
                             .into(),
                     );
                     app.set_media_playing(false);
-                } else if player.position() >= player.duration {
+                } else if if crate::process::is_ram_playback(&player.path.to_string_lossy()) {
+                    (player.video.is_none() || player.video_drained.load(Ordering::Acquire))
+                    && [&mut player.audio,&mut player.video].into_iter().filter_map(|child|child.as_mut()).all(|child|child.try_wait().ok().flatten().is_some_and(|s|s.success()))
+                } else {player.position() >= player.duration} {
                     player.stop();
                     player.offset = player.duration;
+                    screenshare::network::api::clear_playback_cache(&player.path.to_string_lossy());
                     app.set_media_playing(false);
                 }
             }
@@ -812,6 +866,28 @@ pub fn setup(app: &AppWindow) -> Runtime {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn streaming_clock_does_not_advance_while_waiting_for_decoded_media() {
+        let runtime=tokio::runtime::Runtime::new().unwrap();
+        let _entered=runtime.enter();
+        let api=screenshare::network::api::ApiClient::new(
+            screenshare::network::endpoints::Endpoints::new("http://127.0.0.1:1/api/v1/",true).unwrap(),
+            Arc::new(screenshare::network::vault::MemoryVault::default()),
+        ).unwrap();
+        let source=screenshare::network::api::RamPlayback::start(api,uuid::Uuid::new_v4(),"movie.mp4").unwrap();
+        let(sender,_receiver)=mpsc::sync_channel(2);
+        let mut player=Player {
+            loader:Rc::new(loader::Loader::new(sender.clone())),conversation:"fixture".into(),path:source.url.clone().into(),generation:0,
+            duration:1.0,offset:0.0,started:Some(Instant::now()-Duration::from_secs(30)),has_audio:false,width:64,height:48,fps:10.0,
+            audio:None,audio_source:None,gain:Arc::new(AtomicU32::new(100)),video:None,sender,
+            played:Default::default(),video_drained:Default::default(),reader_cancel:Default::default(),
+        };
+        assert_eq!(player.position(),0.0);
+        player.played.store(350000,Ordering::Release);
+        assert!((player.position()-0.35).abs()<0.001);
+        player.stop();
+        assert!(player.reader_cancel.load(Ordering::Acquire));
+    }
     #[cfg(target_os = "linux")]
     #[test]
     fn stage_c_blocked_metadata_switch_and_shutdown_reap_children() {
@@ -1052,6 +1128,9 @@ mod tests {
             gain: Arc::new(AtomicU32::new(100)),
             video: None,
             sender,
+            played: Default::default(),
+            video_drained: Default::default(),
+            reader_cancel: Default::default(),
         };
         let playback_started = Instant::now();
         player.play(100.0).unwrap();

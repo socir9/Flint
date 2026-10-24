@@ -133,6 +133,129 @@ impl ApiClient {
         Ok(())
     }
 
+    async fn upload_part(
+        &self,
+        path: &Path,
+        upload: Uuid,
+        number: u32,
+        offset: u64,
+        length: u64,
+        digest: Option<String>,
+        mut signed: String,
+        cancel: CancellationToken,
+        progress: Arc<dyn Fn(u64) + Send + Sync>,
+    ) -> Result<(), ApiError> {
+        use base64::Engine;
+        use futures_util::TryStreamExt;
+        use md5::{Digest, Md5};
+        let session = self.cancel_token().await;
+        let content_md5 = if let Some(digest) = digest {
+            digest
+        } else {
+            // Compatibility with a server negotiating a different part geometry.
+            let mut file = tokio::fs::File::open(path)
+                .await
+                .map_err(|_| ApiError::local("file", "Selected file unavailable"))?;
+            file.seek(std::io::SeekFrom::Start(offset))
+                .await
+                .map_err(|_| ApiError::local("file", "Could not seek file"))?;
+            let mut hash = Md5::new();
+            let mut remaining = length;
+            let mut buffer = vec![0; 65536];
+            while remaining > 0 {
+                let capacity = remaining.min(buffer.len() as u64) as usize;
+                let count = tokio::select! {
+                    _=cancel.cancelled()=>return Err(ApiError::cancelled()),
+                    _=session.cancelled()=>return Err(ApiError::cancelled()),
+                    count=file.read(&mut buffer[..capacity])=>count.map_err(|_|ApiError::local("file","Could not hash part"))?,
+                };
+                if count == 0 {
+                    return Err(ApiError::local(
+                        "upload_changed",
+                        "Selected file is truncated",
+                    ));
+                }
+                hash.update(&buffer[..count]);
+                remaining -= count as u64;
+            }
+            base64::engine::general_purpose::STANDARD.encode(hash.finalize())
+        };
+        for retry in 0..6 {
+            if retry > 0 {
+                let urls: Vec<PartUrl> = self
+                    .transfer_request(
+                        Method::POST,
+                        &format!("uploads/{upload}/multipart/parts"),
+                        Some(json!({"numbers":[number],"retry_reason":"network"})),
+                        &cancel,
+                    )
+                    .await?;
+                signed = urls
+                    .into_iter()
+                    .find(|u| u.number == number)
+                    .ok_or_else(|| ApiError::local("upload_protocol", "Missing signed part"))?
+                    .url;
+            }
+            let url = Url::parse(&signed)
+                .map_err(|_| ApiError::local("storage_origin", "Invalid storage URL"))?;
+            if url.origin() != self.endpoints.storage_origin.origin()
+                || !url.username().is_empty()
+                || url.password().is_some()
+                || url.fragment().is_some()
+            {
+                return Err(ApiError::local(
+                    "storage_origin",
+                    "Upload URL changed storage origin",
+                ));
+            }
+            let mut file = tokio::fs::File::open(path)
+                .await
+                .map_err(|_| ApiError::local("file", "Selected file unavailable"))?;
+            file.seek(std::io::SeekFrom::Start(offset))
+                .await
+                .map_err(|_| ApiError::local("file", "Could not seek file"))?;
+            let slot = tokio::select! {
+                _=cancel.cancelled()=>return Err(ApiError::cancelled()),
+                _=session.cancelled()=>return Err(ApiError::cancelled()),
+                slot=self.file_requests.clone().acquire_owned()=>slot.map_err(|_|ApiError::cancelled())?,
+            };
+            let observing = progress.clone();
+            let mut sent = 0;
+            let (activity, idle) = tokio::sync::watch::channel(tokio::time::Instant::now());
+            let stream = tokio_util::io::ReaderStream::with_capacity(file.take(length), 65536)
+                .inspect_ok(move |bytes| {
+                    sent += bytes.len() as u64;
+                    activity.send_replace(tokio::time::Instant::now());
+                    observing(sent);
+                });
+            let result = tokio::select! {
+                _=cancel.cancelled()=>return Err(ApiError::cancelled()),
+                _=session.cancelled()=>return Err(ApiError::cancelled()),
+                _=file_transfer::upload_idle(idle,Duration::from_secs(30))=>None,
+                result=self.file_http.put(url).header(header::CONTENT_LENGTH,length).header("Content-MD5",&content_md5).body(reqwest::Body::wrap_stream(stream)).send()=>result.ok(),
+            };
+            drop(slot);
+            if result
+                .is_some_and(|r| r.status().is_success() && r.headers().contains_key(header::ETAG))
+            {
+                progress(length);
+                return Ok(());
+            }
+            progress(0);
+            if retry < 5 {
+                tokio::select! {
+                    _=cancel.cancelled()=>return Err(ApiError::cancelled()),
+                    _=session.cancelled()=>return Err(ApiError::cancelled()),
+                    _=tokio::time::sleep(Duration::from_secs(1<<retry))=>{},
+                }
+            }
+        }
+        Err(ApiError::local(
+            "upload_retry",
+            "Retry to resume confirmed upload parts",
+        ))
+    }
+
     pub(super) async fn multipart_upload(
         &self,
         path: &Path,
@@ -223,15 +346,10 @@ impl ApiClient {
             ));
         }
         if status.transfer_state == "uploading" {
-            // One streamed part at a time, globally bounded by file_requests.
-            // This conservative default stays below mobile/desktop socket and RAM budgets.
-            let session = self.cancel_token().await;
-            let _slot = tokio::select! {
-                _=cancel.cancelled()=>return Err(ApiError::cancelled()),
-                _=session.cancelled()=>return Err(ApiError::cancelled()),
-                slot=self.file_requests.clone().acquire_owned()=>slot.map_err(|_|ApiError::cancelled())?,
-            };
+            // Two bounded streams share the global file budget. Sign a batch while
+            // the preceding batch is idle; retries renew only their own part URL.
             let mut confirmed = 0u64;
+            let mut missing = Vec::new();
             for number in 1..=status.part_count {
                 let offset = (number as u64 - 1) * status.part_size;
                 let length = status.part_size.min(size - offset);
@@ -241,119 +359,79 @@ impl ApiClient {
                     .any(|p| p.number == number && p.size == length && !p.etag.is_empty())
                 {
                     confirmed += length;
-                    progress(confirmed, size);
-                    continue;
+                } else {
+                    missing.push(number);
                 }
-                let mut stored = false;
-                let mut retry_reason: Option<&str> = None;
-                for retry in 0..6 {
-                    let urls: Vec<PartUrl> = self
-                        .transfer_request(
-                            Method::POST,
-                            &format!("uploads/{}/multipart/parts", status.upload.id),
-                            Some(json!({"numbers":[number],"retry_reason":retry_reason})),
-                            &cancel,
-                        )
-                        .await?;
-                    let signed = urls
-                        .first()
-                        .filter(|p| p.number == number && urls.len() == 1)
-                        .ok_or_else(|| {
-                            ApiError::local("upload_protocol", "Invalid signed part response")
-                        })?;
-                    let url = Url::parse(&signed.url)
-                        .map_err(|_| ApiError::local("storage_origin", "Invalid storage URL"))?;
-                    if url.origin() != self.endpoints.storage_origin.origin()
-                        || !url.username().is_empty()
-                        || url.password().is_some()
-                        || url.fragment().is_some()
-                    {
-                        return Err(ApiError::local(
-                            "storage_origin",
-                            "Upload URL changed storage origin",
-                        ));
-                    }
-                    let mut file = tokio::fs::File::open(path)
-                        .await
-                        .map_err(|_| ApiError::local("file", "Could not open selected file"))?;
-                    file.seek(std::io::SeekFrom::Start(offset))
-                        .await
-                        .map_err(|_| ApiError::local("file", "Could not seek selected file"))?;
-                    // Content-MD5 is the S3 UploadPart transport integrity check,
-                    // independent of ETag and the authoritative whole-file SHA-256.
-                    use base64::Engine;
-                    use md5::{Digest, Md5};
-                    let mut md5 = Md5::new();
-                    let mut remaining = length;
-                    let mut buffer = vec![0; 65536];
-                    while remaining > 0 {
-                        let capacity = remaining.min(buffer.len() as u64) as usize;
-                        let count = tokio::select! {
-                            _=cancel.cancelled()=>return Err(ApiError::cancelled()),
-                            _=session.cancelled()=>return Err(ApiError::cancelled()),
-                            count=file.read(&mut buffer[..capacity])=>count.map_err(|_|ApiError::local("file","Could not hash upload part"))?,
-                        };
-                        if count == 0 {
-                            return Err(ApiError::local(
-                                "upload_changed",
-                                "Selected file is truncated",
-                            ));
-                        }
-                        md5.update(&buffer[..count]);
-                        remaining -= count as u64;
-                    }
-                    let content_md5 =
-                        base64::engine::general_purpose::STANDARD.encode(md5.finalize());
-                    file.seek(std::io::SeekFrom::Start(offset))
-                        .await
-                        .map_err(|_| ApiError::local("file", "Could not rewind upload part"))?;
-                    let observing = progress.clone();
-                    let mut sent = confirmed;
-                    let (activity, idle) = tokio::sync::watch::channel(tokio::time::Instant::now());
-                    use futures_util::TryStreamExt;
-                    let stream =
-                        tokio_util::io::ReaderStream::with_capacity(file.take(length), 65536)
-                            .inspect_ok(move |chunk| {
-                                sent += chunk.len() as u64;
-                                activity.send_replace(tokio::time::Instant::now());
-                                observing(sent, size);
-                            });
-                    let result = tokio::select! {
-                        _=cancel.cancelled()=>return Err(ApiError::cancelled()),
-                        _=session.cancelled()=>return Err(ApiError::cancelled()),
-                        _=file_transfer::upload_idle(idle,Duration::from_secs(30))=>None,
-                        result=self.file_http.put(url).header(header::CONTENT_LENGTH,length).header("Content-MD5",content_md5).body(reqwest::Body::wrap_stream(stream)).send()=>result.ok(),
-                    };
-                    if result.as_ref().is_some_and(|r| {
-                        r.status().is_success() && r.headers().contains_key(header::ETAG)
-                    }) {
-                        stored = true;
-                        break;
-                    }
-                    retry_reason = Some(if result.is_some() {
-                        "storage_http"
-                    } else {
-                        "network"
-                    });
-                    // A lost ACK is harmless: replacing the same part number is idempotent.
-                    // Every retry asks for a fresh URL (including expired signature/403).
-                    progress(confirmed, size);
-                    tokio::select! {
-                        _=cancel.cancelled()=>return Err(ApiError::cancelled()),
-                        _=session.cancelled()=>return Err(ApiError::cancelled()),
-                        _=tokio::time::sleep(Duration::from_secs(1 << retry))=>{},
-                    }
-                }
-                if !stored {
+            }
+            progress(confirmed, size);
+            let counters = Arc::new(std::sync::Mutex::new((
+                confirmed,
+                HashMap::<u32, u64>::new(),
+                Instant::now(),
+            )));
+            for batch in missing.chunks(2) {
+                let urls: Vec<PartUrl> = self
+                    .transfer_request(
+                        Method::POST,
+                        &format!("uploads/{}/multipart/parts", status.upload.id),
+                        Some(json!({"numbers":batch})),
+                        &cancel,
+                    )
+                    .await?;
+                if urls.len() != batch.len()
+                    || batch
+                        .iter()
+                        .any(|number| urls.iter().filter(|u| u.number == *number).count() != 1)
+                {
                     return Err(ApiError::local(
-                        "upload_retry",
-                        "Part upload interrupted; retry to resume confirmed parts",
+                        "upload_protocol",
+                        "Invalid signed part batch",
                     ));
                 }
-                confirmed += length;
-                progress(confirmed, size);
+                let mut pending = futures_util::stream::FuturesUnordered::new();
+                for number in batch {
+                    let number = *number;
+                    let offset = (number as u64 - 1) * status.part_size;
+                    let length = status.part_size.min(size - offset);
+                    let signed = urls
+                        .iter()
+                        .find(|u| u.number == number)
+                        .unwrap()
+                        .url
+                        .clone();
+                    let digest = attempt
+                        .part_digests
+                        .as_ref()
+                        .filter(|(geometry, _)| *geometry == status.part_size)
+                        .and_then(|(_, digests)| digests.get(number as usize - 1))
+                        .cloned();
+                    let counters = counters.clone();
+                    let progress = progress.clone();
+                    let observing: Arc<dyn Fn(u64) + Send + Sync> = Arc::new(move |sent| {
+                        let mut current = counters.lock().unwrap();
+                        let previous = current.1.insert(number, sent).unwrap_or(0);
+                        current.0 = current.0 - previous + sent;
+                        if current.2.elapsed() >= Duration::from_millis(80) || sent == length {
+                            progress(current.0, size);
+                            current.2 = Instant::now();
+                        }
+                    });
+                    pending.push(self.upload_part(
+                        path,
+                        status.upload.id,
+                        number,
+                        offset,
+                        length,
+                        digest,
+                        signed,
+                        cancel.clone(),
+                        observing,
+                    ));
+                }
+                while let Some(result) = pending.next().await {
+                    result?;
+                }
             }
-            drop(_slot);
             status = self
                 .transfer_request(
                     Method::POST,

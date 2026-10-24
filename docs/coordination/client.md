@@ -415,3 +415,15 @@ Nowa regresja: Rust377 PASS/17 ignored, JVM110 PASS, Slint21 PASS, ACK140/140;
 ARM64/JNI, Gradle, Clippy i aktualny APK16KiB exit0. Android runtime/Windows NOT RUN.
 [Raport, nazwy konfliktów i nowe dowody](../../screenshare/docs/STAGE_F_CONFLICT_RESOLUTION.md).
 PR #224 nadal do oceny; ten etap nie scala go do integration ani nie wdraża produktu.
+
+## RAM playback and large transfers (implementation for review)
+
+Branch `feat/ram-video-streaming`, based on integration `f783730`.
+Play uses one revocable loopback source and a 16 MiB compressed-block RAM cache,
+separate from explicit original-file downloads. Decoder EOF/close/account and
+conversation boundaries clear or cancel the source. Android can consume a
+compatible in-flight fragmented-MP4 rendition for unsupported codecs/containers.
+Multipart uses two parallel streamed parts, batched signing, combined SHA/MD5
+preparation and an independent playback request lane. Desktop Download chooses
+its destination before transfer and publishes the verified file atomically.
+See `screenshare/docs/RAM_PLAYBACK.md` and the tracked verification record.
