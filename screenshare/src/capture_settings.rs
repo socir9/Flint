@@ -17,6 +17,7 @@ pub struct AudioSettings {
     pub bitrate_bps: u64,
     pub input_volume: f32,
     pub output_volume: f32,
+    pub processing: screenshare::audio_processing::Settings,
 }
 impl Default for AudioSettings {
     fn default() -> Self {
@@ -25,6 +26,7 @@ impl Default for AudioSettings {
             bitrate_bps: 128_000,
             input_volume: 100.0,
             output_volume: 100.0,
+            processing: Default::default(),
         }
     }
 }
@@ -35,6 +37,17 @@ impl AudioSettings {
             bitrate_bps: AUDIO_BITRATES[app.get_audio_bitrate_index().clamp(0, 5) as usize],
             input_volume: app.get_audio_input_volume().clamp(0.0, 100.0),
             output_volume: app.get_audio_output_volume().clamp(0.0, 100.0),
+            processing: screenshare::audio_processing::Settings {
+                echo_cancellation: app.get_audio_echo_cancellation(),
+                noise_suppression: app.get_audio_noise_suppression(),
+                auto_gain_control: app.get_audio_auto_gain(),
+                auto_gain_strength: app.get_audio_auto_gain_strength(),
+                high_pass_filter: app.get_audio_high_pass(),
+                gate_enabled: app.get_audio_gate_enabled(),
+                gate_threshold_db: -80.0 + app.get_audio_gate_threshold() * 0.6,
+                gate_strength: app.get_audio_gate_strength(),
+            }
+            .normalized(),
         }
     }
 }

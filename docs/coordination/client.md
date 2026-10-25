@@ -415,3 +415,8 @@ Nowa regresja: Rust377 PASS/17 ignored, JVM110 PASS, Slint21 PASS, ACK140/140;
 ARM64/JNI, Gradle, Clippy i aktualny APK16KiB exit0. Android runtime/Windows NOT RUN.
 [Raport, nazwy konfliktów i nowe dowody](../../screenshare/docs/STAGE_F_CONFLICT_RESOLUTION.md).
 PR #224 nadal do oceny; ten etap nie scala go do integration ani nie wdraża produktu.
+
+
+## 2026-10-25 — shared audio controls
+
+Windows/Linux now scale decoded stereo PCM before playback; Android retains native per-track volume. Microphone preferences persist `audio_processing` with echo/noise/high-pass switches, bounded automatic gain strength, and a soft noise gate (-80..-20 dB threshold, 0..100% strength). `rtcConnect` carries initial processing/input gain; `rtcProcessing` updates the current Android owner without unmuting. Desktop processing uses explicit APM and bounded render references. Android screen mixing keeps HPF/gate/gain before the mixer and requires platform-only AEC/NS; unavailable or unconfirmed hardware activation is visible rather than falling back to processing shared music. No backend contract, version or release change. Test commands/results and native-device limits: `screenshare/docs/audio-controls-test-evidence.json`.

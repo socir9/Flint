@@ -3073,6 +3073,7 @@ mod tests {
             bitrate_bps: 192_000,
             input_volume: 35.0,
             output_volume: 60.0,
+            processing: Default::default(),
         };
         backend.set_audio_settings("alex", audio.clone()).unwrap();
         assert_eq!(backend.audio_settings, audio);

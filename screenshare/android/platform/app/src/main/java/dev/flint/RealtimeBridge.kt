@@ -52,7 +52,7 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
     // native track. Later End must join that same teardown before finishing FGS.
     private val retiringMedia = java.util.concurrent.ConcurrentHashMap<String, CompletableDeferred<Unit>>()
     // One running and one conflated pending operation per control; never one waiting job per click.
-    private val controls = listOf("camera","screen","microphone","volumes").associateWith {
+    private val controls = listOf("camera","screen","microphone","volumes","processing").associateWith {
         Channel<suspend () -> Unit>(Channel.CONFLATED)
     }
     init {
@@ -170,7 +170,10 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
             // Serialize the final enable with synchronous teardown, not just
             // the check before a JNI worker can replace this Room.
             (current.lkObjects.audioDeviceModule as? JavaAudioDeviceModule)?.setAudioRecordEnabled(enabled)
-            if (enabled) current.localParticipant.getOrCreateDefaultAudioTrack().setAudioBufferCallback(gain)
+            if (enabled) current.localParticipant.getOrCreateDefaultAudioTrack().also {
+                it.applyOptions(gain.processing.captureOptions()).getOrThrow()
+                it.setAudioBufferCallback(gain)
+            }
         }
         val published = current.localParticipant.setMicrophoneEnabled(enabled)
         val stale = synchronized(this) {
@@ -316,7 +319,7 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
             if (payload.isNotEmpty() && payload == closedId) JSONObject().put("connected", false)
                 .put("microphoneEnabled", false).put("error", "Call ended.").toString() else "{}"
         } else JSONObject()
-            .put("localVideoFrames",localFrames.get()).put("connected", connected).put("remoteVideo", remoteVideo).put("remoteAudioTracks",remoteAudioTracks).put("error", error)
+            .put("localVideoFrames",localFrames.get()).put("connected", connected).put("remoteVideo", remoteVideo).put("remoteAudioTracks",remoteAudioTracks).put("error", error.ifEmpty { streamAudio?.processingStatus().orEmpty() })
             .put("microphoneEnabled", microphoneWanted && !microphoneGain.muted &&
                 (streamAudio?.active == true || room?.localParticipant?.isMicrophoneEnabled == true))
             .put("screenAudioActive",streamAudio?.active == true)
@@ -352,7 +355,10 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                 synchronized(this@RealtimeBridge) {
                     if (epoch != connectionEpoch.get()) return@launch
                     releaseResources()
-                    captures = CaptureFence(); microphoneGain = MicrophoneGain()
+                    captures = CaptureFence(); microphoneGain = MicrophoneGain().also {
+                        it.processing = AudioProcessingSettings.from(data.optJSONObject("processing") ?: JSONObject())
+                        it.percent = data.optDouble("inputVolume",100.0).toFloat()
+                    }
                     id = commandId; error = ""
                 }
                 val startingIntent = microphoneIntent.get()
@@ -380,8 +386,8 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                         builder.setUseLowLatency(true)
                     })
                 ), options = RoomOptions(
-                    audioTrackCaptureDefaults=io.livekit.android.room.track.LocalAudioTrackOptions(autoGainControl=false),
-                    audioTrackPublishDefaults=AudioTrackPublishDefaults(audioBitrate=data.optInt("bitrate",48000).coerceIn(16000,128000),dtx=true,red=true),
+                    audioTrackCaptureDefaults=microphoneGain.processing.captureOptions(),
+                    audioTrackPublishDefaults=AudioTrackPublishDefaults(audioBitrate=data.optInt("bitrate",128000).coerceIn(64000,320000),dtx=false,red=true),
                     videoTrackPublishDefaults=VideoTrackPublishDefaults(videoCodec="h264",simulcast=false),
                     screenShareTrackPublishDefaults=VideoTrackPublishDefaults(videoCodec="h264",simulcast=false))) }
                 catch (_: Exception) {
@@ -438,7 +444,7 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
         }
         val commandEpoch = connectionEpoch.get()
         val commandRoom = room ?: return "ERROR:Wait for the media connection."
-        if (!connected && action !in listOf("rtcVideoStop","rtcInputGain","rtcVolumes") &&
+        if (!connected && action !in listOf("rtcVideoStop","rtcInputGain","rtcVolumes","rtcProcessing") &&
             !(action == "rtcMute" && data.optBoolean("muted"))) return "ERROR:Call is disconnected."
         val commandTransport = transportEpoch.get()
         if (action == "rtcInputGain") {
@@ -547,6 +553,17 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                             voiceGain=data.optDouble("voice",1.0).coerceIn(0.0,1.0)
                             applyVolumes()
                         }
+                        "rtcProcessing" -> {
+                            val settings = AudioProcessingSettings.from(data.getJSONObject("settings"))
+                            // Do not create or start a microphone just to change preferences.
+                            val audio=streamAudio
+                            if(audio?.active==true) audio.processing(settings,microphoneWanted)
+                            else {
+                                (current.localParticipant.getTrackPublication(Track.Source.MICROPHONE)?.track as? io.livekit.android.room.track.LocalAudioTrack)
+                                    ?.applyOptions(settings.captureOptions())?.getOrThrow()
+                                microphoneGain.processing = settings
+                            }
+                        }
                         "rtcVideo" -> {
                             if (!captures.starting(source, requestGeneration)) return@withLock
                             // Replacement is explicit and limited to this source; the other source stays published.
@@ -623,10 +640,21 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
             "rtcVideo", "rtcVideoStop" -> source
             "rtcMute" -> "microphone"
             "rtcVolumes" -> "volumes"
+            "rtcProcessing" -> "processing"
             else -> return "ERROR:Unknown RTC action."
         }
         val guardedOperation: suspend () -> Unit = {
             try { operation() }
+            catch (failure: MicrophoneProcessingUnavailable) {
+                if(id==commandId && commandEpoch==connectionEpoch.get() && room===commandRoom) {
+                    error=failure.message ?: "Microphone filters are unavailable."
+                    if(action=="rtcMute") {
+                        microphoneGain.muted=true;microphoneWanted=false
+                        (commandRoom.lkObjects.audioDeviceModule as? JavaAudioDeviceModule)?.setAudioRecordEnabled(false)
+                        microphoneFailureRequest=data.optLong("muteRequest")
+                    }
+                }
+            }
             catch (cancelled: CancellationException) {
                 currentCoroutineContext().ensureActive()
                 if (id == commandId && commandEpoch == connectionEpoch.get() && room === commandRoom) {
@@ -723,11 +751,12 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                     }
                     error = ""
                 } catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) {
+                catch (failure: Exception) {
                     if(room === current && epoch == connectionEpoch.get()) {
                         stopSource(current,"screen")
                         captures.complete("screen",request,"failed")
-                        error = "Screen sharing audio/video could not start. Check capture and audio permissions."
+                        error = if(failure is MicrophoneProcessingUnavailable) failure.message.orEmpty()
+                            else "Screen sharing audio/video could not start. Check capture and audio permissions."
                     }
                 }
             }
