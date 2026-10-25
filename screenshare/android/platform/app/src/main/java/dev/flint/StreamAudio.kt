@@ -14,7 +14,8 @@ import kotlinx.coroutines.CompletableDeferred
 /** Android's ADM supplies one input mix. Keep its microphone gate independent of screen audio. */
 internal class StreamAudio @JvmOverloads constructor(private val activity: RtcHost, private val room: Room, private val microphoneGain: MicrophoneGain, private val callId: String, internal val cleanupDiagnostics: CleanupDiagnostics = CleanupDiagnostics(),
     private val playbackSupported: Boolean = Build.VERSION.SDK_INT >= 29,
-    private val createCapturer: (VideoTrack) -> ScreenAudioCapturer? = { ScreenAudioCapturer.createFromScreenShareTrack(it) }) {
+    private val createCapturer: (VideoTrack) -> ScreenAudioCapturer? = { ScreenAudioCapturer.createFromScreenShareTrack(it) },
+    private val applyProcessing: (LocalAudioTrack, JavaAudioDeviceModule, AudioProcessingSettings) -> Unit = ::applyMixedMicrophoneProcessing) {
     private var capturer: ScreenAudioCapturer? = null
     @Volatile private var track: LocalAudioTrack? = null
     @Volatile private var closed = false
@@ -53,6 +54,7 @@ internal class StreamAudio @JvmOverloads constructor(private val activity: RtcHo
                 output = room.localParticipant.createAudioTrack("screen-playback",
                     LocalAudioTrackOptions(noiseSuppression=false,echoCancellation=false,autoGainControl=false,highPassFilter=false,typingNoiseDetection=false))
                 track = output
+                applyProcessing(output,module,if(microphone) microphoneGain.processing else AudioProcessingSettings(echoCancellation=false))
                 output.setAudioBufferCallback(MicrophoneMixer(microphoneGain, object : io.livekit.android.audio.MixerAudioBufferCallback() {
                     override fun onBufferRequest(originalBuffer: java.nio.ByteBuffer, audioFormat: Int, channelCount: Int, sampleRate: Int, bytesRead: Int, captureTimeNs: Long): BufferResponse? {
                         if (closed) {
@@ -96,7 +98,20 @@ internal class StreamAudio @JvmOverloads constructor(private val activity: RtcHo
             throw failure
         }
     }
-    @Synchronized fun microphone(enabled: Boolean) { if (!closed) module.setAudioRecordEnabled(enabled) }
+    @Synchronized fun microphone(enabled: Boolean) { if (!closed) {
+        track?.let { applyProcessing(it,module,if(enabled) microphoneGain.processing else AudioProcessingSettings(echoCancellation=false)) }
+        module.setAudioRecordEnabled(enabled)
+    } }
+    @Synchronized fun processing(settings: AudioProcessingSettings, microphone: Boolean) {
+        check(!closed) { "Screen audio was superseded." }
+        track?.let { applyProcessing(it,module,if(microphone) settings else AudioProcessingSettings(echoCancellation=false)) }
+        microphoneGain.processing=settings
+    }
+    fun processingStatus(): String {
+        if(closed || !active || microphoneGain.muted) return ""
+        return try { mixedProcessingStatus(microphoneGain.processing,module.platformAudioProcessingState) }
+        catch (_: Exception) { "Microphone filters requested; activation is not confirmed yet." }
+    }
     /** Room.release invalidates RTCThreadToken: it must wait for this output's last SDK use. */
     fun beforeRoomRelease(action: () -> Unit) { outputClosed.invokeOnCompletion { action() } }
     private fun finishOutputLocked() {
@@ -166,4 +181,29 @@ internal class StreamAudio @JvmOverloads constructor(private val activity: RtcHo
         if (!publishing) finishOutputLocked()
         return cleanupErrors.toList()
     }
+}
+
+/** Called under the output owner's lifetime lock, before screen PCM is mixed in. */
+internal fun applyMixedMicrophoneProcessing(track: LocalAudioTrack, module: JavaAudioDeviceModule, settings: AudioProcessingSettings) {
+    val state=module.platformAudioProcessingState
+    if(settings.echoCancellation && state.echoCancellation.isAvailable!=true)
+        throw MicrophoneProcessingUnavailable("This device cannot cancel microphone echo while sharing system audio. Disable echo cancellation or stop system audio sharing.")
+    if(settings.noiseSuppression && state.noiseSuppression.isAvailable!=true)
+        throw MicrophoneProcessingUnavailable("This device cannot suppress microphone noise while sharing system audio. Use the noise gate or stop system audio sharing.")
+    check(track.rtcThreadToken?.isDisposed!=true && track.rtcTrack?.isDisposed!=true) { "Microphone processing track is unavailable." }
+    // AudioTrackProxy marshals SetAudioProcessingOptions to the signaling thread.
+    val result=track.rtcTrack.setAudioProcessingOptions(settings.mixedCaptureOptions())
+    if(!result.isSuccess) throw MicrophoneProcessingUnavailable("Microphone filters could not be applied. Disable echo/noise suppression or stop system audio sharing.")
+}
+
+/** Poll actual hardware state; accepting options alone does not prove activation. */
+internal fun mixedProcessingStatus(settings: AudioProcessingSettings, state: JavaAudioDeviceModule.PlatformAudioProcessingState?): String {
+    if(!settings.echoCancellation && !settings.noiseSuppression) return ""
+    if(state==null) return "Microphone filters requested; activation is not confirmed yet."
+    val requested=listOf(settings.echoCancellation to state.echoCancellation,settings.noiseSuppression to state.noiseSuppression).filter { it.first }
+    if(requested.any { !it.second.isAvailable || it.second.isActive==false })
+        return "Microphone echo/noise processing could not activate while sharing system audio. Disable those filters or stop system audio sharing."
+    if(requested.any { it.second.isActive!=true })
+        return "Microphone filters requested; activation is not confirmed yet."
+    return ""
 }

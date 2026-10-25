@@ -84,6 +84,14 @@ impl Rtc {
         bitrate: u64,
         join: crate::media_join::MediaJoin,
     ) -> Result<Arc<Self>, String> {
+        Self::connect_with_audio_settings(url, token, microphone, device, bitrate, 100.0, Default::default(), join).await
+    }
+    pub async fn connect_with_audio_settings(
+        url: &str, token: &str, microphone: bool, device: &str, bitrate: u64,
+        input_volume: f32, processing: screenshare::audio_processing::Settings,
+        join: crate::media_join::MediaJoin,
+    ) -> Result<Arc<Self>, String> {
+        let input_volume = if input_volume.is_finite() { input_volume.clamp(0.0,100.0) } else { 0.0 };
         let cancel = join.token();
         let id = uuid::Uuid::new_v4().to_string();
         let connection = NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed);
@@ -94,7 +102,7 @@ impl Rtc {
                 ("microphone", Diagnostic::Bool(microphone)),
             ],
         );
-        join.admit(|| native::request("rtcConnect", &serde_json::json!({"id":id,"url":url,"token":token,"microphone":microphone,"device":device,"bitrate":bitrate}).to_string()))?;
+        join.admit(|| native::request("rtcConnect", &serde_json::json!({"id":id,"url":url,"token":token,"microphone":microphone,"device":device,"bitrate":bitrate,"inputVolume":input_volume,"processing":processing.normalized()}).to_string()))?;
         let rtc = Arc::new(Self {
             id: id.clone(),
             connection,
@@ -332,6 +340,9 @@ impl Rtc {
             "rtcInputGain",
             &serde_json::json!({"id":self.id,"percent":percent}).to_string(),
         );
+    }
+    pub fn set_audio_processing(&self, settings: screenshare::audio_processing::Settings) -> Result<(), String> {
+        native::request("rtcProcessing", &serde_json::json!({"id": self.id, "settings": settings.normalized()}).to_string()).map(|_| ())
     }
     pub fn capture_request_for(&self, camera: bool) -> (CancellationToken, u64) {
         // Keep allocation, cancellation and JNI admission in one critical section.

@@ -7,6 +7,8 @@ pub mod process;
 pub mod rtc;
 pub mod gpu_encoder;
 pub mod microphone;
+pub mod audio_processing;
+mod microphone_processing;
 
 pub mod media_join;
 pub mod media_stats;

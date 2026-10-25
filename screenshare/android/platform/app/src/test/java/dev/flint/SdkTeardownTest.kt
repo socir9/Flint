@@ -288,7 +288,7 @@ class SdkTeardownTest {
             kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED
         }
         val gain=MicrophoneGain().also{it.muted=false}
-        val audio=StreamAudio(session,room,gain,"old",playbackSupported=true,createCapturer={input})
+        val audio=StreamAudio(session,room,gain,"old",playbackSupported=true,createCapturer={input},applyProcessing={_,_,_->})
         val start=async{runCatching{audio.start(mock(io.livekit.android.room.track.VideoTrack::class.java),true,128000)}};runCurrent()
         assertTrue(audio.active);audio.close();audio.close();audio.microphone(true)
         assertFalse(audio.active);verify(input,times(1)).releaseAudioResources();verify(module,times(1)).setAudioRecordEnabled(false)

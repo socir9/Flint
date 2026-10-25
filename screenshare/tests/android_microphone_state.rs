@@ -36,7 +36,7 @@ mod native {
                     "microphoneEnabled":state.enabled,"microphoneFailureRequest":state.failure,
                     "error":if state.failure>0 {"Microphone permission was denied."} else {""}})
                 .to_string()),
-                "rtcMute" | "rtcVideo" | "rtcVideoStop" | "rtcCaptureRequest" | "rtcInputGain" | "rtcClose" => {
+                "rtcMute" | "rtcVideo" | "rtcVideoStop" | "rtcCaptureRequest" | "rtcInputGain" | "rtcProcessing" | "rtcClose" => {
                     if action == "rtcClose" && payload == state.active {
                         state.active.clear(); state.enabled = false;
                     }
@@ -67,6 +67,23 @@ async fn connect() -> std::sync::Arc<android_rtc::Rtc> {
     )
     .await
     .unwrap()
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn filter_controls_reach_android_without_activating_capture() {
+    let rtc = connect().await;
+    let settings = screenshare::audio_processing::Settings { noise_suppression: true, gate_enabled: true,
+        gate_threshold_db: -45.0, gate_strength: 35.0, auto_gain_strength: 20.0, ..Default::default() };
+    rtc.set_audio_processing(settings).unwrap();
+    native::STATE.with(|state| {
+        let state = state.borrow();
+        assert!(!state.enabled);
+        let command = state.commands.last().unwrap();
+        assert_eq!(command["action"], "rtcProcessing");
+        assert_eq!(command["payload"]["settings"]["gate_threshold_db"], -45.0);
+        assert_eq!(command["payload"]["settings"]["gate_strength"], 35.0);
+        assert_eq!(command["payload"]["settings"]["noise_suppression"], true);
+    });
 }
 
 #[tokio::test(flavor = "current_thread")]

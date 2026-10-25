@@ -86,7 +86,7 @@ def measure(before, after, source):
     samples = b['samples'] - a['samples']
     return {'frames': b['frames'] - a['frames'], 'nonzero_frames': b['nonzero_frames'] - a['nonzero_frames'],
             'rms_s16': round(math.sqrt(max(0, b['energy'] - a['energy']) / max(1, samples)), 2),
-            'frequency_hz': round((b['crossings'] - a['crossings']) * 48000 / max(1, samples), 2),
+            'frequency_hz': round((b['crossings'] - a['crossings']) * 48000 * b.get('channels',1) / max(1, samples), 2),
             'samples': samples}
 
 

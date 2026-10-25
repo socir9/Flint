@@ -11,6 +11,10 @@ import kotlin.math.roundToInt
 internal class MicrophoneGain : AudioBufferCallback {
     @Volatile private var retired = false
     @Volatile var muted = true
+        @Synchronized set(value) { if(field != value) {dynamics.reset();highPass.reset()}; field = value }
+    @Volatile var processing = AudioProcessingSettings()
+    private val dynamics = MicrophoneDynamics()
+    private val highPass = MicrophoneHighPass()
     @Volatile var percent = 100f
         set(value) { field = if (value.isFinite()) value.coerceIn(0f,100f) else 0f }
 
@@ -23,22 +27,49 @@ internal class MicrophoneGain : AudioBufferCallback {
         val scale = if (retired || muted) 0f else percent / 100f
         val pcm = buffer.duplicate().order(ByteOrder.nativeOrder())
         val bytes = bytesRead.coerceIn(0,pcm.limit())
+        val width = when(audioFormat) {
+            AudioFormat.ENCODING_DEFAULT, AudioFormat.ENCODING_PCM_16BIT -> 2
+            AudioFormat.ENCODING_PCM_FLOAT -> 4
+            AudioFormat.ENCODING_PCM_8BIT -> 1
+            else -> 0
+        }
+        val channels = channelCount.coerceAtLeast(1)
+        val frames = if(width>0) bytes / width / channels else 0
+        val settings=processing
+        var energy=0.0
+        for(index in 0 until frames*channels) {
+            val original=when(width) {
+                2 -> pcm.getShort(index*2).toDouble()/32768
+                4 -> pcm.getFloat(index*4).let { if(it.isFinite()) it.toDouble() else 0.0 }
+                else -> ((pcm.get(index).toInt() and 255)-128).toDouble()/128
+            }
+            val sample=highPass.sample(original,index%channels,channels,sampleRate,settings.highPass)
+            if(settings.highPass) when(width) {
+                2 -> pcm.putShort(index*2,(sample*32768).roundToInt().coerceIn(-32768,32767).toShort())
+                4 -> pcm.putFloat(index*4,sample.toFloat().coerceIn(-1f,1f))
+                1 -> pcm.put(index,((sample*128).roundToInt().coerceIn(-128,127)+128).toByte())
+            }
+            energy+=sample*sample
+        }
+        if(retired || muted) dynamics.reset()
+        val envelope=dynamics.gains(kotlin.math.sqrt(energy/(frames*channels).coerceAtLeast(1)),frames,sampleRate.coerceAtLeast(1),settings)
+        fun gain(index: Int) = scale * envelope.getOrElse(index/channels){1f}
         when (audioFormat) {
             AudioFormat.ENCODING_DEFAULT, AudioFormat.ENCODING_PCM_16BIT -> {
                 for (offset in 0 until bytes - 1 step 2) {
-                    val value = (pcm.getShort(offset).toInt() * scale).roundToInt().coerceIn(-32768,32767)
+                    val value = (pcm.getShort(offset).toInt() * gain(offset/2)).roundToInt().coerceIn(-32768,32767)
                     pcm.putShort(offset,value.toShort())
                 }
             }
             AudioFormat.ENCODING_PCM_FLOAT -> {
                 for (offset in 0 until bytes - 3 step 4) {
                     val sample = pcm.getFloat(offset)
-                    pcm.putFloat(offset, if (sample.isFinite()) (sample * scale).coerceIn(-1f,1f) else 0f)
+                    pcm.putFloat(offset, if (sample.isFinite()) (sample * gain(offset/4)).coerceIn(-1f,1f) else 0f)
                 }
             }
             AudioFormat.ENCODING_PCM_8BIT -> {
                 for (offset in 0 until bytes) {
-                    val value = (((pcm.get(offset).toInt() and 255) - 128) * scale).roundToInt()
+                    val value = (((pcm.get(offset).toInt() and 255) - 128) * gain(offset)).roundToInt()
                     pcm.put(offset,(value.coerceIn(-128,127)+128).toByte())
                 }
             }

@@ -30,6 +30,8 @@ pub mod profile_images;
 #[path = "../../src/media_types.rs"]
 pub mod media_types;
 pub mod rtc;
+#[path = "../../src/audio_processing.rs"]
+pub mod audio_processing;
 mod theme_maker;
 #[path = "../../src/appearance.rs"]
 mod appearance;

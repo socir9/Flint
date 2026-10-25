@@ -102,6 +102,7 @@ pub struct Rtc {
     raw_microphone: Mutex<Option<crate::microphone::Microphone>>,
     mic: Mutex<Option<LocalAudioTrack>>,
     remote_audio: Mutex<Vec<(RemoteAudioTrack, TrackSource, RemoteTrackPublication)>>,
+    audio_playback_cancel: Mutex<std::collections::HashMap<livekit::id::TrackSid, CancellationToken>>,
     receive_gains: Mutex<(f32, f32)>,
     capture: tokio::sync::Mutex<Option<CaptureRun>>,
     capture_permit: Mutex<Option<CancellationToken>>,
@@ -267,11 +268,14 @@ impl Rtc {
         };
         if let Some(audio) = audio.as_ref() {
             crate::playout_route::select(audio)?;
-            #[cfg(target_os = "linux")]
-            {
+            if !_synthetic {
+                #[cfg(target_os = "linux")]
                 let available = crate::process::command("pw-cat").arg("--version").output()
                     .is_ok_and(|output| output.status.success());
-                if !available { return Err("PipeWire playback utility (pw-cat) is unavailable.".into()); }
+                #[cfg(not(target_os = "linux"))]
+                let available = crate::process::command("ffplay").arg("-version").output()
+                    .is_ok_and(|output| output.status.success());
+                if !available { return Err("Call playback utility is unavailable. Repair the media tools installation.".into()); }
                 // ADM mixes remote tracks before playback, which makes the
                 // two call sliders binary gates. Play decoded tracks ourselves.
                 livekit::rtc_engine::lk_runtime::LkRuntime::instance()
@@ -317,6 +321,7 @@ impl Rtc {
             raw_microphone: Mutex::new(None),
             mic: Mutex::new(None),
             remote_audio: Mutex::new(Vec::new()),
+            audio_playback_cancel: Mutex::new(std::collections::HashMap::new()),
             receive_gains: Mutex::new((1.0, 1.0)),
             capture: tokio::sync::Mutex::new(None),
             capture_permit: Mutex::new(None),
@@ -482,6 +487,7 @@ impl Rtc {
                         track: RemoteTrack::Audio(track),
                         ..
                     } => {
+                        if let Some(stop) = rtc.audio_playback_cancel.lock().unwrap().remove(&track.sid()) { stop.cancel(); }
                         rtc.remote_audio
                             .lock()
                             .unwrap()
@@ -625,6 +631,10 @@ impl Rtc {
     }
     pub fn set_input_volume(&self,volume:f32){
         if let Some(input)=self.raw_microphone.lock().unwrap().as_ref(){input.volume(volume);}
+    }
+    pub fn set_audio_processing(&self, settings: crate::audio_processing::Settings) -> Result<(), String> {
+        if let Some(input) = self.raw_microphone.lock().unwrap().as_ref() { input.processing(settings); }
+        Ok(())
     }
     pub fn media_error(&self)->String{
         preferred_media_error(&self.error.lock().unwrap(),self.raw_microphone.lock().unwrap().as_ref().map(|input|input.status()).as_deref())
@@ -1356,6 +1366,7 @@ impl Rtc {
         for (track, _, _) in self.remote_audio.lock().unwrap().drain(..) {
             track.disable();
         }
+        self.audio_playback_cancel.lock().unwrap().clear();
     }
     pub async fn close(&self) {
         self.cancel();
