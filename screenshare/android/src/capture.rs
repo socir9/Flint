@@ -26,6 +26,15 @@ fn load(app: &AppWindow, path: &Path) {
     if let Some(value) = value["output_volume"].as_f64() {
         app.set_audio_output_volume(value.clamp(0.0, 100.0) as f32);
     }
+    let processing = serde_json::from_value::<screenshare::audio_processing::Settings>(value["audio_processing"].clone()).unwrap_or_default().normalized();
+    app.set_audio_echo_cancellation(processing.echo_cancellation);
+    app.set_audio_noise_suppression(processing.noise_suppression);
+    app.set_audio_auto_gain(processing.auto_gain_control);
+    app.set_audio_auto_gain_strength(processing.auto_gain_strength);
+    app.set_audio_high_pass(processing.high_pass_filter);
+    app.set_audio_gate_enabled(processing.gate_enabled);
+    app.set_audio_gate_threshold((processing.gate_threshold_db + 80.0) / 0.6);
+    app.set_audio_gate_strength(processing.gate_strength);
     if let Some(value) = value["app_volume"].as_f64() {
         app.set_app_volume(value.clamp(0.0, 100.0) as f32);
     }
@@ -75,6 +84,7 @@ fn save(app: &AppWindow, path: &Path) -> std::io::Result<()> {
         "developer_options": app.get_developer_options(),
         "audio_bitrate_bps": AUDIO_BITRATES[app.get_audio_bitrate_index().clamp(0, 5) as usize],
         "input_volume": app.get_audio_input_volume().clamp(0.0, 100.0),
+        "audio_processing": crate::chat::AudioSettings::from_app(app).processing,
         "app_volume": app.get_app_volume().clamp(0.0, 100.0),
         "output_volume": app.get_audio_output_volume().clamp(0.0, 100.0),
         "camera_resolution": CAMERA_QUALITIES[app.get_camera_quality_index().clamp(0, 4) as usize],

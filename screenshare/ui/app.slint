@@ -13,7 +13,7 @@ import { ProfilePage, ProfilePill, ProfileAccountDialog, ProfileColorDialog, Pro
 import { CallingScreen } from "calling.slint";
 import { StartCallDialog } from "call.slint";
 import { MediaViewer, ChatAudio } from "media.slint";
-import { SettingsToggle, SettingsVolume, SettingsSound } from "settings.slint";
+import { SettingsToggle, SettingsVolume, SettingsSound, SettingsProcessing } from "settings.slint";
 import { UpdatesPage } from "updates.slint";
 import { LoginPage, RegisterPage } from "login.slint";
 import { EmojiPicker, EmojiEntry } from "emoji.slint";
@@ -151,6 +151,15 @@ export component AppWindow inherits Window {
     in-out property <int> audio-bitrate-index: 2;
     in-out property <float> audio-input-volume: 100;
     in-out property <float> audio-output-volume: 100;
+    in-out property <bool> audio-echo-cancellation: true;
+    in-out property <bool> audio-noise-suppression: false;
+    in-out property <bool> audio-auto-gain: false;
+    in-out property <float> audio-auto-gain-strength: 50;
+    in-out property <bool> audio-high-pass: false;
+    in-out property <bool> audio-gate-enabled: false;
+    in-out property <float> audio-gate-threshold: 50;
+    in-out property <float> audio-gate-strength: 75;
+
     in-out property <float> app-volume: 100;
     callback app-volume-changed();
     callback app-sound-volume-changed();
@@ -184,7 +193,7 @@ export component AppWindow inherits Window {
     in-out property <length> settings-scroll-position: 0px;
     // Available card width: sidebar, two 32px margins and the 14px scroll gutter.
     private property <length> sidebar-settings-height: root.width - sidebar.width - 78px < 640px ? 680px : 440px;
-    private property <length> settings-content-height: 4980px + root.sidebar-settings-height + 16px;
+    private property <length> settings-content-height: 5948px + root.sidebar-settings-height + 16px;
     in property <[string]> sound-filenames: ["Default · notification-sound.mp3", "Default · ring.mp3", "Default · busy.mp3"];
     in property <bool> sound-picking;
     in property <string> sound-status;
@@ -626,20 +635,26 @@ export component AppWindow inherits Window {
                             clicked => { root.microphone-check-toggled(); }
                         }
                     }
-                    Rectangle { x: 0px; y: 3776px + root.sidebar-settings-height + 16px; width: parent.width; height: 1px; background: Theme.line; }
-                    Text { x: 0px; y: 3808px + root.sidebar-settings-height + 16px; text: "Camera"; color: Theme.text; font-size: 19px; font-weight: 600; }
-                    Text { x: 0px; y: 3840px + root.sidebar-settings-height + 16px; width: parent.width; text: "Choose your camera and its default video quality."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
-                    DeviceCard { x: 0px; y: 3884px + root.sidebar-settings-height + 16px; width: parent.width; title: "Default camera"; description: "Select the camera to use in calls.";
+                    SettingsProcessing { x: 0px; y: 3760px + root.sidebar-settings-height + 16px; width: parent.width;
+                        echo-cancellation <=> root.audio-echo-cancellation; noise-suppression <=> root.audio-noise-suppression;
+                        auto-gain <=> root.audio-auto-gain; auto-gain-strength <=> root.audio-auto-gain-strength; high-pass <=> root.audio-high-pass;
+                        gate-enabled <=> root.audio-gate-enabled; gate-threshold <=> root.audio-gate-threshold; gate-strength <=> root.audio-gate-strength;
+                        scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range; edited => { root.audio-settings-changed(); }
+                    }
+                    Rectangle { x: 0px; y: 4744px + root.sidebar-settings-height + 16px; width: parent.width; height: 1px; background: Theme.line; }
+                    Text { x: 0px; y: 4776px + root.sidebar-settings-height + 16px; text: "Camera"; color: Theme.text; font-size: 19px; font-weight: 600; }
+                    Text { x: 0px; y: 4808px + root.sidebar-settings-height + 16px; width: parent.width; text: "Choose your camera and its default video quality."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+                    DeviceCard { x: 0px; y: 4852px + root.sidebar-settings-height + 16px; width: parent.width; title: "Default camera"; description: "Select the camera to use in calls.";
                         icon: @image-url("icons/video.svg"); choices: root.cameras; current-index <=> root.camera-index;
                         scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range; selected(index) => { root.camera-selected(index); }
                     }
-                    DeviceCard { x: 0px; y: 4058px + root.sidebar-settings-height + 16px; width: parent.width; title: "Camera quality"; description: "Choose your outgoing camera resolution.";
+                    DeviceCard { x: 0px; y: 5026px + root.sidebar-settings-height + 16px; width: parent.width; title: "Camera quality"; description: "Choose your outgoing camera resolution.";
                         icon: @image-url("icons/monitor.svg"); choices: ["360p (640 × 360)", "480p (854 × 480)", "720p (1280 × 720)", "1080p (1920 × 1080)", "4K (3840 × 2160)"];
                         current-index <=> root.camera-quality-index; scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range; selected(index) => { root.capture-settings-changed(); }
                     }
-                    Rectangle { x: 0px; y: 4266px + root.sidebar-settings-height + 16px; width: parent.width; height: 1px; background: Theme.line; }
-                    Text { x: 0px; y: 4298px + root.sidebar-settings-height + 16px; text: "App sounds"; color: Theme.text; font-size: 19px; font-weight: 600; }
-                    sounds-description := Text { x: 0px; y: 4330px + root.sidebar-settings-height + 16px; width: parent.width; text: "Choose your notification, ringtone and unanswered-call sounds."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+                    Rectangle { x: 0px; y: 5234px + root.sidebar-settings-height + 16px; width: parent.width; height: 1px; background: Theme.line; }
+                    Text { x: 0px; y: 5266px + root.sidebar-settings-height + 16px; text: "App sounds"; color: Theme.text; font-size: 19px; font-weight: 600; }
+                    sounds-description := Text { x: 0px; y: 5298px + root.sidebar-settings-height + 16px; width: parent.width; text: "Choose your notification, ringtone and unanswered-call sounds."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
                     sound-cards := VerticalLayout {
                         x: 0px; y: sounds-description.y + sounds-description.height + 24px;
                         width: parent.width; height: self.preferred-height;

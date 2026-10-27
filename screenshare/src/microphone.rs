@@ -24,6 +24,7 @@ pub struct Microphone {
     gain: Arc<AtomicU32>,
     status: Arc<Mutex<String>>,
     stop: CancellationToken,
+    processing: Arc<Mutex<crate::microphone_processing::Processor>>,
 }
 impl Drop for Microphone {
     fn drop(&mut self) {
@@ -33,7 +34,8 @@ impl Drop for Microphone {
 pub fn source() -> NativeAudioSource {
     NativeAudioSource::new(
         AudioSourceOptions {
-            echo_cancellation: true,
+            // Processing runs explicitly on PCM, with the actual render reference.
+            echo_cancellation: false,
             noise_suppression: false,
             auto_gain_control: false,
         },
@@ -166,14 +168,22 @@ async fn while_current<T>(
 }
 
 impl Microphone {
+    pub fn processing(&self, settings: crate::audio_processing::Settings) {
+        self.processing.lock().unwrap().configure(settings);
+    }
+    pub fn playback_reference(&self, key: &str, stereo: &[i16]) {
+        self.processing.lock().unwrap().reference(key, stereo);
+    }
     pub fn volume(&self, value: f32) {
         self.gain
             .store(input_gain(value).to_bits(), Ordering::Release);
     }
     pub fn muted(&self, muted: bool) {
+        if muted { self.processing.lock().unwrap().reset(); }
         self.selection.send_modify(|s| s.muted = muted);
     }
     pub fn select(&self, id: &str, name: &str) {
+        self.processing.lock().unwrap().reset();
         self.selection.send_modify(|s| {
             s.id = id.into();
             s.name = name.into();
@@ -201,6 +211,8 @@ impl Microphone {
         let worker_gain = gain.clone();
         let worker_status = status.clone();
         let worker_stop = stop.clone();
+        let processing = Arc::new(Mutex::new(crate::microphone_processing::Processor::default()));
+        let worker_processing = processing.clone();
         let (ready, started) = tokio::sync::oneshot::channel();
         tokio::spawn(async move {
             let mut ready = Some(ready);
@@ -219,6 +231,7 @@ impl Microphone {
                     };
                     let mut child=command?.spawn().map_err(|_|"Could not open the selected microphone.")?;
                     let mut stdout=child.stdout.take().ok_or("Microphone output unavailable.")?;
+                    worker_processing.lock().unwrap().reset();
                     let mut bytes=vec![0;960];
                     loop{
                         let read=tokio::select!{biased;
@@ -230,6 +243,7 @@ impl Microphone {
                         worker_status.lock().unwrap().clear();
                         if let Some(ready)=ready.take(){let _=ready.send(Ok(()));}
                         let mut pcm:Vec<_>=bytes.chunks_exact(2).map(|b|i16::from_le_bytes([b[0],b[1]])).collect();
+                        worker_processing.lock().unwrap().process(&mut pcm)?;
                         scale(&mut pcm,f32::from_bits(worker_gain.load(Ordering::Acquire)));
                         let frame=AudioFrame{data:Cow::Owned(pcm),sample_rate:48000,num_channels:1,samples_per_channel:480};
                         if tokio::select!{biased;_=worker_stop.cancelled()=>true,_=settings.changed()=>true,r=source.capture_frame(&frame)=>r.is_err()}{break;}
@@ -261,6 +275,7 @@ impl Microphone {
             gain,
             status,
             stop,
+            processing,
         })
     }
 }
@@ -436,7 +451,10 @@ mod tests {
             audio_source::RtcAudioSource,
             audio_stream::native::{NativeAudioStream, NativeAudioStreamOptions},
         };
-        for volume in [0.0, 35.0] {
+        // Compare against the same processed signal: AEC may change the raw
+        // tone's peak, but input gain must still scale its actual output.
+        let mut full_volume_peak = 0;
+        for volume in [100.0, 0.0, 35.0] {
             let source = source();
             let track = livekit::track::LocalAudioTrack::create_audio_track(
                 "owned-initial-gain",
@@ -471,8 +489,10 @@ mod tests {
                     peak = peak.max((*value as i32).abs());
                 }
             }
+            if volume == 100.0 { full_volume_peak = peak; }
+            let expected = full_volume_peak as f32 * volume / 100.0;
             assert!(
-                peak <= (4096.0 * volume / 100.0).ceil() as i32,
+                (peak as f32 - expected).abs() <= if volume == 0.0 { 0.0 } else { 4.0 },
                 "Initial{volume}% leaked full-volume PCM: peak{peak}"
             );
             if volume > 0.0 {

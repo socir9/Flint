@@ -416,14 +416,7 @@ ARM64/JNI, Gradle, Clippy i aktualny APK16KiB exit0. Android runtime/Windows NOT
 [Raport, nazwy konfliktów i nowe dowody](../../screenshare/docs/STAGE_F_CONFLICT_RESOLUTION.md).
 PR #224 nadal do oceny; ten etap nie scala go do integration ani nie wdraża produktu.
 
-## RAM playback and large transfers (implementation for review)
 
-Branch `feat/ram-video-streaming`, based on integration `f783730`.
-Play uses one revocable loopback source and a 16 MiB compressed-block RAM cache,
-separate from explicit original-file downloads. Decoder EOF/close/account and
-conversation boundaries clear or cancel the source. Android can consume a
-compatible in-flight fragmented-MP4 rendition for unsupported codecs/containers.
-Multipart uses two parallel streamed parts, batched signing, combined SHA/MD5
-preparation and an independent playback request lane. Desktop Download chooses
-its destination before transfer and publishes the verified file atomically.
-See `screenshare/docs/RAM_PLAYBACK.md` and the tracked verification record.
+## 2026-10-25 — shared audio controls
+
+Windows/Linux now scale decoded stereo PCM before playback; Android retains native per-track volume. Microphone preferences persist `audio_processing` with echo/noise/high-pass switches, bounded automatic gain strength, and a soft noise gate (-80..-20 dB threshold, 0..100% strength). `rtcConnect` carries initial processing/input gain; `rtcProcessing` updates the current Android owner without unmuting. Desktop processing uses explicit APM and bounded render references. Android screen mixing keeps HPF/gate/gain before the mixer and requires platform-only AEC/NS; unavailable or unconfirmed hardware activation is visible rather than falling back to processing shared music. No backend contract, version or release change. Test commands/results and native-device limits: `screenshare/docs/audio-controls-test-evidence.json`.

@@ -160,7 +160,7 @@ class StreamAudioDisposalTest {
             doCallRealMethod().`when`(participant).unpublishTrack(output,true)
             doCallRealMethod().`when`(participant).unpublishTrack(output,false)
             doCallRealMethod().`when`(participant).cleanup()
-            audio=StreamAudio(session,room,gain,"old",playbackSupported=true,createCapturer={input})
+            audio=StreamAudio(session,room,gain,"old",playbackSupported=true,createCapturer={input},applyProcessing={_,_,_->})
             doAnswer {
                 assertFalse(Thread.holdsLock(audio));assertFalse(inPublish)
                 order.add("room");participant.cleanup();tokenDisposed.set(true);null

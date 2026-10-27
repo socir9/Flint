@@ -1954,7 +1954,7 @@ impl Hub {
                     );
                     #[cfg(target_os="android")]
                     let connect=
-                    screenshare::rtc::Rtc::connect_with_microphone(
+                    screenshare::rtc::Rtc::connect_with_audio_settings(
                         &grant.server_url,
                         &grant.participant_token,
                         // Android publishes only after the UI's current mute
@@ -1962,6 +1962,8 @@ impl Hub {
                         !cfg!(target_os = "android"),
                         &audio.microphone,
                         audio.bitrate_bps,
+                        audio.input_volume,
+                        audio.processing,
                         stop.clone(),
                     );
                     connect.await
@@ -1985,6 +1987,9 @@ impl Hub {
                             let gains = *hub.receive_gains.lock().unwrap();
                             rtc.set_receive_volumes(gains.0, gains.1);
                             rtc.set_input_volume(hub.audio_settings.lock().unwrap().input_volume);
+                            if let Err(error) = rtc.set_audio_processing(hub.audio_settings.lock().unwrap().processing) {
+                                *rtc.error.lock().unwrap() = error;
+                            }
                         }
                         *hub.rtc.lock().unwrap() = Some(rtc);
                     }
@@ -2910,6 +2915,7 @@ impl ChatBackend for ChatAdapter {
             commit_audio_settings(&mut applied,settings,|previous,requested|{
                 if let Some(rtc)=rtc.as_ref(){
                     rtc.set_input_volume(requested.input_volume);
+                    rtc.set_audio_processing(requested.processing)?;
                     if previous.microphone!=requested.microphone||rtc.microphone_needs_selection(&requested.microphone){
                         rtc.select_microphone(&requested.microphone)?;
                     }
@@ -2929,6 +2935,7 @@ impl ChatBackend for ChatAdapter {
                     rtc.select_microphone(&settings.microphone)?;
                 }
                 rtc.set_input_volume(settings.input_volume);
+                rtc.set_audio_processing(settings.processing)?;
             }
             let bitrate_changed = previous.bitrate_bps != settings.bitrate_bps;
             *self.hub.audio_settings.lock().unwrap() = settings;
