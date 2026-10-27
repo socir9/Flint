@@ -1,4 +1,5 @@
 //! ScreenShare's authenticated transport and signed update protocol.
+extern crate self as screenshare;
 pub mod diagnostics;
 pub mod profile_images;
 pub mod media_types;

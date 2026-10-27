@@ -22,7 +22,7 @@ pub(super) fn preview_suffix(filename: &str) -> String {
         .to_ascii_lowercase();
     if [
         "png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "mp4", "webm", "mkv", "mov", "avi",
-        "m4v", "mpeg", "mpg", "mpe", "m2v", "mts", "m2ts", "ts", "ogv", "flv", "wmv", "asf", "3gp",
+        "m4v", "m4b", "mka", "weba", "aif", "aiff", "amr", "mpeg", "mpg", "mpe", "m2v", "mts", "m2ts", "ts", "ogv", "flv", "wmv", "asf", "3gp",
         "3g2", "vob", "f4v", "mp3", "wav", "ogg", "oga", "flac", "m4a", "aac", "opus",
     ]
     .contains(&extension.as_str())
@@ -303,6 +303,14 @@ impl ApiClient {
         &self, method: Method, path: &str, body: Option<Value>, nonce: Option<Uuid>,
         epoch: u64, file_transfer: bool, range: Option<(u64, &str)>,
     ) -> Result<AuthenticatedResponse, ApiError> {
+        self.open_response_slice(method, path, body, nonce, epoch, file_transfer,
+            range.map(|(start, validator)| (start, None, validator))).await
+    }
+
+    pub(super) async fn open_response_slice(
+        &self, method: Method, path: &str, body: Option<Value>, nonce: Option<Uuid>,
+        epoch: u64, file_transfer: bool, range: Option<(u64, Option<u64>, &str)>,
+    ) -> Result<AuthenticatedResponse, ApiError> {
         if path.starts_with('/') || path.contains("..") || path.contains('#') {
             return Err(ApiError::local("endpoint", "Invalid API path"));
         }
@@ -328,8 +336,8 @@ impl ApiClient {
         let mut request = client
             .request(method, url.clone())
             .header(header::ORIGIN, "orbitchat://app");
-        if let Some((offset, validator)) = range {
-            request = request.header(header::RANGE,format!("bytes={offset}-"))
+        if let Some((offset, end, validator)) = range {
+            request = request.header(header::RANGE,format!("bytes={offset}-{}", end.map(|n| n.to_string()).unwrap_or_default()))
                 .header(header::IF_RANGE,validator);
         }
         if let Some(token) = &state.token {
@@ -346,7 +354,9 @@ impl ApiClient {
             request = request.json(&body)
         }
         // Full file bodies cannot exhaust the slots needed by text commands.
-        let permits = if file_transfer {
+        let permits = if path.contains("/playback/") {
+            &self.playback_requests
+        } else if file_transfer {
             &self.file_requests
         } else {
             &self.requests

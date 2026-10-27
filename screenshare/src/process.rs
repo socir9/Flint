@@ -68,6 +68,50 @@ pub fn local_media_command(name: &str) -> std::process::Command {
     command
 }
 
+/// Only the app-created capability URL can become a network media input. The
+/// explicit demuxer list excludes playlists and formats which follow nested URLs.
+pub fn playback_command(name: &str, path: &std::path::Path) -> std::process::Command {
+    if !is_ram_playback(path.to_string_lossy().as_ref()) { return local_media_command(name); }
+    let mut cmd=command(name);
+    cmd.args(["-protocol_whitelist","http,tcp","-format_whitelist",
+        "mov,matroska,webm,avi,mpeg,mpegts,mpegvideo,m4v,ogg,flv,asf,mp3,wav,flac,aac,aiff,amr",
+        "-rw_timeout","15000000"]);
+    cmd
+}
+
+pub fn is_ram_playback(value: &str) -> bool {
+    screenshare::network::api::is_ram_playback(value)
+}
+
+/// Metadata and first-frame output for streamed media must not use a disk spool.
+pub fn run_ram_preview(command: &mut std::process::Command, timeout: std::time::Duration,
+    cancel: &std::sync::atomic::AtomicBool, limit: usize) -> Result<Vec<u8>, String> {
+    use std::{io::Read, process::Stdio, sync::atomic::Ordering, time::{Duration,Instant}};
+    if cancel.load(Ordering::Acquire) {return Err("Preview cancelled".into());}
+    command.stdin(Stdio::null()).stderr(Stdio::null()).stdout(Stdio::piped());
+    let mut child=command.spawn().map_err(|_|"Could not start media decoder")?;
+    let stdout=child.stdout.take().ok_or("Media decoder pipe unavailable")?;
+    let reader=std::thread::spawn(move || {
+        let mut bytes=Vec::new();
+        stdout.take(limit as u64+1).read_to_end(&mut bytes).map(|_|bytes)
+    });
+    let deadline=Instant::now()+timeout;
+    let status=loop {
+        if cancel.load(Ordering::Acquire) || Instant::now()>=deadline {break Err("Media preparation cancelled or timed out");}
+        match child.try_wait() {
+            Ok(Some(status))=>break if status.success(){Ok(())}else{Err("Media decoder failed")},
+            Ok(None)=>std::thread::sleep(Duration::from_millis(10)),
+            Err(_)=>break Err("Media decoder unavailable"),
+        }
+
+    };
+    let _=child.kill(); let _=child.wait();
+    let bytes=reader.join().map_err(|_|"Media reader failed")?.map_err(|_|"Media reader failed")?;
+    status?;
+    if bytes.len()>limit {return Err("Media decoder output limit".into());}
+    Ok(bytes)
+}
+
 pub fn command(name: &str) -> std::process::Command {
     let filename = if cfg!(windows) {
         format!("{name}.exe")

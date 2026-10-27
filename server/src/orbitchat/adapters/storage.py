@@ -177,6 +177,12 @@ class StorageAdapter:
         except HTTPError as exc:
             raise OSError("storage transport unavailable") from exc
 
+    async def playback_url(self, key: str) -> str:
+        """Private decoder authority; never returned to a client or logged."""
+        return await self._multipart_io(
+            self.client.get_presigned_url, "GET", self.bucket, key, expires=timedelta(hours=24)
+        )
+
     # MinIO 7.2.20 exposes S3 multipart primitives through these SDK methods.
     # Keep the version-specific surface confined to this adapter (locked in uv.lock).
     async def create_multipart(self, key: str) -> str:

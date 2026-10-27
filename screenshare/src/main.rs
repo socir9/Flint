@@ -173,6 +173,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
     hub.bind_profile_sync(&app);
+    let weak=app.as_weak();
+    let saving=hub.clone();
+    app.on_chat_save_attachment_to(move |id,index,target| {
+        if let Some(app)=weak.upgrade() {
+            match saving.request_download_to(app.get_chat_active_id().as_str(),id,index,std::path::PathBuf::from(target.as_str())) {
+                Ok(())=>app.set_chat_status("Downloading attachment…".into()),
+                Err(error)=>app.set_chat_status(error.into()),
+            }
+        }
+    });
     let sounds = call_sounds::settings::setup(&app, config_dir().join("screenshare/sounds.json"));
     notifications::setup(&app, sounds.preferences.clone());
     let _call_sounds = call_sounds::setup_with_preferences(&app, sounds.preferences.clone());

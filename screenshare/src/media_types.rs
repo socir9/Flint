@@ -13,7 +13,7 @@ pub fn filename(path: &Path) -> &'static str {
         "mp4" | "webm" | "mkv" | "mov" | "avi" | "m4v" | "mpeg" | "mpg" | "mpe" | "m2v" | "mts"
         | "m2ts" | "ts" | "ogv" | "flv" | "wmv" | "asf" | "3gp" | "3g2" | "vob" | "f4v" => "video",
         "mp3" | "wav" | "ogg" | "oga" | "flac" | "m4a" | "aac" | "opus" | "aif" | "aiff"
-        | "amr" | "mka" | "weba" => "audio",
+        | "amr" | "mka" | "weba" | "m4b" => "audio",
         _ => "file",
     }
 }

@@ -274,10 +274,19 @@ impl ApiClient {
             let mut stream = response.bytes_stream();
             let mut interrupted = false;
             let mut last_progress = Instant::now();
+            let mut last_checkpoint = Instant::now();
             loop {
                 let chunk = tokio::select! {
                     _=cancel.cancelled()=>return Err(ApiError::cancelled()),
                     _=session.cancelled()=>return Err(ApiError::cancelled()),
+                    _=tokio::time::sleep(Duration::from_secs(5).saturating_sub(last_checkpoint.elapsed())), if received>checkpoint.committed => {
+                        writer.sync_all().await.map_err(|_|ApiError::local("file","Could not commit partial download"))?;
+                        checkpoint.committed=received;
+                        save_private_json(&journal,&checkpoint)?;
+                        progress(received,Some(size));
+                        last_checkpoint=Instant::now();
+                        continue;
+                    },
                     result=tokio::time::timeout(Duration::from_secs(30),stream.next())=>result,
                 };
                 match chunk {
@@ -295,14 +304,15 @@ impl ApiClient {
                             )
                         })?;
                         hash.update(&bytes);
-                        if received - checkpoint.committed >= 8 * 1024 * 1024
-                            || last_progress.elapsed() >= Duration::from_secs(1)
+                        if received - checkpoint.committed >= 64 * 1024 * 1024
+                            || last_checkpoint.elapsed() >= Duration::from_secs(5)
                         {
                             writer.sync_all().await.map_err(|_| {
                                 ApiError::local("file", "Could not commit partial download")
                             })?;
                             checkpoint.committed = received;
                             save_private_json(&journal, &checkpoint)?;
+                            last_checkpoint = Instant::now();
                             progress(received, Some(size));
                         }
                         if last_progress.elapsed() >= Duration::from_millis(80) {

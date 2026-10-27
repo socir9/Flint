@@ -9070,6 +9070,399 @@ paths:
                   code: service_unavailable
                   message: Storage or scanner unavailable
                   request_id: 019f5b20-0000-7000-8000-000000000001
+  /uploads/{upload_id}/playback:
+    get:
+      tags:
+      - uploads
+      summary: Playback Metadata
+      operationId: uploadsPlayback
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: upload_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Upload Id
+      - name: compatible
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+          title: Compatible
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaybackMetadataResponse'
+              example:
+                size: 0
+                filename: orbit.png
+                mode: faststart
+                etag: example
+                block_size: 1048576
+                duration_ms: 0
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Upload target authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Upload target authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Upload not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Upload not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Upload state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Upload state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '410':
+          description: Upload authorization expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_failed
+                  message: Upload authorization expired
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Upload or quota limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Upload or quota limit exceeded
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Upload validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Upload validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Storage or scanner unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Storage or scanner unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /uploads/{upload_id}/playback/transcode:
+    get:
+      tags:
+      - uploads
+      summary: Playback Compatible
+      operationId: uploadsPlaybackCompatible
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: upload_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Upload Id
+      - name: start
+        in: query
+        required: false
+        schema:
+          type: number
+          maximum: 31536000
+          minimum: 0
+          default: 0
+          title: Start
+      - name: quality
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 1080
+          minimum: 480
+          default: 720
+          title: Quality
+      responses:
+        '200':
+          description: Compatible fragmented MP4; closing the response releases its decoder
+          content:
+            video/mp4:
+              schema:
+                type: string
+                format: binary
+              example: example
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Upload target authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Upload target authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Upload not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Upload not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Upload state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Upload state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '410':
+          description: Upload authorization expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_failed
+                  message: Upload authorization expired
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Upload or quota limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Upload or quota limit exceeded
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Upload validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Upload validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Storage or scanner unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Storage or scanner unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /uploads/{upload_id}/playback/content:
+    get:
+      tags:
+      - uploads
+      summary: Playback Block
+      operationId: uploadsPlaybackBlock
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: upload_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Upload Id
+      responses:
+        '200':
+          description: Successful Response
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Upload target authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Upload target authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Upload not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Upload not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Upload state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Upload state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '410':
+          description: Upload authorization expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_failed
+                  message: Upload authorization expired
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Upload or quota limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Upload or quota limit exceeded
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Upload validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Upload validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Storage or scanner unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Storage or scanner unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '206':
+          description: One playback block, at most 1 MiB; X-Block-SHA256 verifies its bytes
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+              example: example
+        '412':
+          description: Playback validator changed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_failed
+                  message: Playback validator changed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '416':
+          description: Unsatisfiable byte range
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_failed
+                  message: Unsatisfiable byte range
+                  request_id: 019f5b20-0000-7000-8000-000000000001
   /uploads/{upload_id}/content:
     get:
       tags:
@@ -11187,6 +11580,43 @@ components:
       required:
       - items
       title: PinnedMessagesResponse
+    PlaybackMetadataResponse:
+      properties:
+        size:
+          type: integer
+          minimum: 0.0
+          title: Size
+          description: Length of the seekable playback representation
+        filename:
+          type: string
+          title: Filename
+        mode:
+          type: string
+          enum:
+          - faststart
+          - range
+          - transcode
+          title: Mode
+        etag:
+          type: string
+          title: Etag
+          description: Playback representation validator; not the original SHA-256
+        block_size:
+          type: integer
+          const: 1048576
+          title: Block Size
+          default: 1048576
+        duration_ms:
+          type: integer
+          title: Duration Ms
+          default: 0
+      type: object
+      required:
+      - size
+      - filename
+      - mode
+      - etag
+      title: PlaybackMetadataResponse
     PresencePreference:
       type: string
       enum:

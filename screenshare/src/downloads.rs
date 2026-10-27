@@ -176,10 +176,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
             };
             (file.path, file.name)
         };
-        if path.is_empty() {
-            app.invoke_chat_fetch_attachment_at(id, index);
-            return;
-        }
+        let remote=path.is_empty();
         let path = PathBuf::from(path.as_str());
         let name = name.to_string();
         let conversation = app.get_chat_active_id().to_string();
@@ -188,10 +185,10 @@ pub fn setup(app: &AppWindow) -> Runtime {
         let sender = sender.clone();
         std::thread::spawn(move || {
             let result = destination(&name).and_then(|target| match target {
-                Some(target) => save(&path, &target).map(|()| Some(target)),
+                Some(target) => if remote {Ok(Some(target))} else {save(&path, &target).map(|()| Some(target))},
                 None => Ok(None),
             });
-            let _ = sender.send((conversation, result));
+            let _ = sender.send((conversation, id, index, remote, result));
         });
     };
     let first = download.clone();
@@ -203,11 +200,17 @@ pub fn setup(app: &AppWindow) -> Runtime {
         slint::TimerMode::Repeated,
         Duration::from_millis(50),
         move || {
-            while let Ok((conversation, result)) = receiver.try_recv() {
+            while let Ok((conversation, id, index, remote, result)) = receiver.try_recv() {
                 busy.set(false);
                 if let Some(app) = weak.upgrade() {
                     if app.get_chat_active_id() != conversation {
                         continue;
+                    }
+                    if remote {
+                        if let Ok(Some(target))=&result {
+                            app.invoke_chat_save_attachment_to(id,index,target.to_string_lossy().into_owned().into());
+                            continue;
+                        }
                     }
                     app.set_chat_status(match result {
                         Ok(Some(path)) => format!("Saved to {}", path.display()).into(),

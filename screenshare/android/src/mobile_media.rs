@@ -68,9 +68,21 @@ pub fn setup(app: &AppWindow) -> Runtime {
         loop {
             match receiver.recv_timeout(Duration::from_millis(50)) {
                 Ok(Command::Open(path, generation, volume)) => {
+                    let streaming=screenshare::network::api::is_ram_playback(&path);
+                    let stream_info=if streaming {
+                        reqwest::blocking::Client::builder().no_proxy().timeout(Duration::from_secs(40)).build().ok()
+                            .and_then(|client|client.get(format!("{path}/info")).send().ok())
+                            .and_then(|response|response.json::<serde_json::Value>().ok())
+                    }else{None};
+                    if streaming && stream_info.is_none() {
+                        let _=events.try_send(Event::State(generation,serde_json::json!({"error":"Could not prepare streaming playback."}).to_string()));
+                        continue;
+                    }
                     let result = native::request(
                         "mediaOpen",
-                        &serde_json::json!({"path":path,"volume":volume,"nativeVideo":kind(Path::new(&path))=="video"}).to_string(),
+                        &serde_json::json!({"path":path,"volume":volume,"nativeVideo":kind(Path::new(&path))=="video",
+                            "compatible":stream_info.as_ref().is_some_and(|i|i["mode"]=="transcode"),
+                            "durationMs":stream_info.as_ref().and_then(|i|i["duration_ms"].as_u64()).unwrap_or(0)}).to_string(),
                     );
                     if let Err(error) = result {
                         let _ = events.try_send(Event::State(
@@ -78,14 +90,16 @@ pub fn setup(app: &AppWindow) -> Runtime {
                             serde_json::json!({"error":error}).to_string(),
                         ));
                     }
-                    let info = native::request("mediaInfo", &path)
+                    let info = if streaming { None } else { native::request("mediaInfo", &path)
                         .ok()
-                        .and_then(|v| serde_json::from_str::<serde_json::Value>(&v).ok());
+                        .and_then(|v| serde_json::from_str::<serde_json::Value>(&v).ok()) };
                     let dimensions = info.and_then(|v| {
                         Some((v["width"].as_u64()? as u32, v["height"].as_u64()? as u32))
                     });
                     if kind(Path::new(&path)) == "video" {
-                        if let Some((width, height)) = dimensions.filter(|(w, h)| {
+                        if streaming {
+                            active=Some((path,generation,0,0));
+                        } else if let Some((width, height)) = dimensions.filter(|(w, h)| {
                             *w > 0 && *h > 0 && (*w as u64) * (*h as u64) <= 64 * 1024 * 1024
                         }) {
                             active = Some((path, generation, width, height));
@@ -133,12 +147,15 @@ pub fn setup(app: &AppWindow) -> Runtime {
         }
     });
     let generation = std::rc::Rc::new(std::cell::Cell::new(0u64));
+    let opened_conversation=std::rc::Rc::new(std::cell::RefCell::new(String::new()));
+    let opening=opened_conversation.clone();
     let weak = app.as_weak();
     let sender = commands.clone();
     let current = generation.clone();
     app.on_chat_open_media(move |path| {
         let Some(app) = weak.upgrade() else { return };
         let media_kind = kind(Path::new(path.as_str()));
+        *opening.borrow_mut()=app.get_chat_active_id().to_string();
         app.set_media_filename(
             Path::new(path.as_str())
                 .file_name()
@@ -308,6 +325,9 @@ pub fn setup(app: &AppWindow) -> Runtime {
                         app.set_media_error(data["error"].as_str().unwrap_or("").into());
                         app.set_media_loading(data["loading"].as_bool().unwrap_or(false));
                         app.set_media_playing(data["playing"].as_bool().unwrap_or(false));
+                        if data["ended"].as_bool().unwrap_or(false) {
+                            screenshare::network::api::clear_playback_cache(app.global::<ChatAudio>().get_path().as_str());
+                        }
                         app.set_media_position(
                             data["position"].as_f64().unwrap_or(0.0) as f32 / 1000.0,
                         );
@@ -347,7 +367,8 @@ pub fn setup(app: &AppWindow) -> Runtime {
             if app.get_media_open()
                 && ownership_changed
                 && (app.get_page() != 1
-                    || !app.get_chat_messages().iter().any(|m| {
+                    || app.get_chat_active_id().as_str()!=opened_conversation.borrow().as_str()
+                    || !screenshare::network::api::is_ram_playback(app.global::<ChatAudio>().get_path().as_str()) && !app.get_chat_messages().iter().any(|m| {
                         m.attachment_path == app.global::<ChatAudio>().get_path()
                             || m.extra_attachments
                                 .iter()

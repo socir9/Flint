@@ -12,7 +12,9 @@ from orbitchat.db.session import Database
 from orbitchat.moderation.evictions import VoiceEvictionWorker
 from orbitchat.realtime.publisher import OutboxPublisher
 from orbitchat.uploads.budget import SharedSpoolBudget
+from orbitchat.uploads.playback import PlaybackReader
 from orbitchat.uploads.scanner import MalwareScanner, create_scanner
+from orbitchat.uploads.transcode import PlaybackTranscoder
 from orbitchat.uploads.worker import MultipartWorker
 
 
@@ -28,6 +30,8 @@ class ApplicationResources:
     multipart_worker: MultipartWorker
     spool_budget: SharedSpoolBudget
     session_checks: SessionCheckBatch
+    playback: PlaybackReader
+    playback_transcoder: PlaybackTranscoder
 
     @classmethod
     def create(cls, settings: Settings, metrics: HttpMetrics | None = None) -> ApplicationResources:
@@ -53,6 +57,8 @@ class ApplicationResources:
             multipart_worker=MultipartWorker(database, storage, settings),
             spool_budget=SharedSpoolBudget(database, settings),
             session_checks=SessionCheckBatch(database),
+            playback=PlaybackReader(storage),
+            playback_transcoder=PlaybackTranscoder(storage),
         )
 
     async def start(self, *, realtime: bool = True, voice_evictions: bool = True) -> None:
