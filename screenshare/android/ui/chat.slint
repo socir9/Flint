@@ -14,6 +14,7 @@ export struct ChatReaction { emoji:string,count:int,own:bool }
 export struct ChatAttachment {index:int,name:string,size:string,path:string,kind:string,preview:image}
 export struct ChatMessage {
     reply-label: string,
+    date-label: string,
     receipt: string,
     // Additional server metadata does not change the reference message layout.
     extra-attachments: [ChatAttachment],
@@ -357,34 +358,36 @@ export component ChatPanel inherits Rectangle {
         Image { x: 20px; y: 20px; width: 24px; height: 24px; source: @image-url("icons/plus.svg"); colorize: Theme.muted; }
         clicked => { root.request-add-friend(); }
     }
-    HorizontalLayout {
-        visible: root.contacts-open && !root.keyboard-compact; x: 24px; y: 124px; width: parent.width - 48px; height: 20px; spacing: 14px;
-        Rectangle { height: 1px; background: Theme.line; vertical-stretch: 0; }
-        Text { text: "Today"; color: Theme.muted; font-size: 12px; horizontal-stretch: 0; vertical-alignment: center; }
-        Rectangle { height: 1px; background: Theme.line; vertical-stretch: 0; }
-    }
     history := ThemedScroll {
         changed content-height => {
             if root.preserve-anchor { root.scroll-position = root.scroll-position - (self.content-height - root.previous-height); root.preserve-anchor = false; }
             else if root.follow-tail { root.scroll-position = -self.max-scroll; }
             root.previous-height = self.content-height;
         }
-        x: 8px; y: root.keyboard-compact ? 8px : root.contacts-open ? 148px : 32px; width: parent.width - 16px;
+        x: 8px; y: root.keyboard-compact ? 8px : root.contacts-open ? 124px : 32px; width: parent.width - 16px;
         height: max(0px, parent.height - self.y - (root.reply-label != "" && !root.editing ? 42px : 0px) - 22px - (root.editing || root.pending-attachment != "" ? 150px : 112px));
         content-height: message-list.preferred-height;
         content-y <=> root.scroll-position;
         message-list := VerticalLayout {
             width: parent.width; spacing: 6px; padding-bottom: 12px;
-            for message in root.messages: MessageRow {
-                message: message; avatar: message.outgoing ? root.self-avatar : root.active-avatar; self-name: root.self-name; avatar-initial: root.self-initial;
-                reply(id) => { root.reply-message(id); composer.focus(); }
-                edit(id) => { root.edit-message(id); composer.focus(); }
-                copy(value) => { root.copy-text(value); }
-                delete(id) => { root.delete-message(id); }
-                hide(id) => { root.hide-message(id); }
-                open-media(path) => { root.open-media(path); }
-                preview-attachment(id) => { root.preview-attachment(id); }
-                download-attachment(id) => { root.download-attachment(id); }
+            for message in root.messages: Rectangle {
+                height: row.height + row.y;
+                if message.date-label != "": Text {
+                    width: parent.width; height: 24px; text: message.date-label;
+                    color: Theme.muted; font-size: 12px; horizontal-alignment: center; vertical-alignment: center;
+                }
+                row := MessageRow {
+                    width: parent.width; y: message.date-label == "" ? 0px : 24px;
+                    message: message; avatar: message.outgoing ? root.self-avatar : root.active-avatar; self-name: root.self-name; avatar-initial: root.self-initial;
+                    reply(id) => { root.reply-message(id); composer.focus(); }
+                    edit(id) => { root.edit-message(id); composer.focus(); }
+                    copy(value) => { root.copy-text(value); }
+                    delete(id) => { root.delete-message(id); }
+                    hide(id) => { root.hide-message(id); }
+                    open-media(path) => { root.open-media(path); }
+                    preview-attachment(id) => { root.preview-attachment(id); }
+                    download-attachment(id) => { root.download-attachment(id); }
+                }
             }
         }
     }

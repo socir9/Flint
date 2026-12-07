@@ -1,17 +1,17 @@
-import { Theme, Action, ThemedScroll } from "widgets.slint";
+import { Theme, Action, ThemedScroll, MotionEntrance } from "widgets.slint";
 import { CustomTheme } from "theme-data.slint";
 import { ProfileColorEditor } from "profile.slint";
 
 component MiniPreview inherits Rectangle {
     in property <[color]> colors;
-    background: colors[1]; border-radius: 10px; border-width: 1px; border-color: colors[3].with-alpha(0.2);
-    Rectangle { x: 8px; y: 8px; width: parent.width * 0.26; height: parent.height - 16px; border-radius: 5px; background: root.colors[2];
-        Rectangle { x: 5px; y: 12px; width: parent.width - 10px; height: 8px; border-radius: 4px; background: root.colors[0]; }
+    background: colors[1]; animate background { duration: 100ms; } border-radius: 10px; border-width: 1px; border-color: colors[3].with-alpha(0.2);
+    Rectangle { x: 8px; y: 8px; width: parent.width * 0.26; height: parent.height - 16px; border-radius: 5px; background: root.colors[2]; animate background { duration: 100ms; }
+        Rectangle { x: 5px; y: 12px; width: parent.width - 10px; height: 8px; border-radius: 4px; background: root.colors[0]; animate background { duration: 100ms; } }
         for i in 3: Rectangle { x: 5px; y: 30px + i * 14px; width: parent.width - 10px; height: 6px; border-radius: 3px; background: root.colors[3].with-alpha(0.25); }
     }
-    Rectangle { x: parent.width * 0.34; y: 14px; width: parent.width * 0.60; height: parent.height - 28px; border-radius: 7px; background: root.colors[2];
-        Rectangle { x: 10px; y: 12px; width: 18px; height: 18px; border-radius: 9px; background: root.colors[0]; }
-        Rectangle { x: 36px; y: 13px; width: parent.width - 46px; height: 6px; border-radius: 3px; background: root.colors[3]; }
+    Rectangle { x: parent.width * 0.34; y: 14px; width: parent.width * 0.60; height: parent.height - 28px; border-radius: 7px; background: root.colors[2]; animate background { duration: 100ms; }
+        Rectangle { x: 10px; y: 12px; width: 18px; height: 18px; border-radius: 9px; background: root.colors[0]; animate background { duration: 100ms; } }
+        Rectangle { x: 36px; y: 13px; width: parent.width - 46px; height: 6px; border-radius: 3px; background: root.colors[3]; animate background { duration: 100ms; } }
         Rectangle { x: 36px; y: 26px; width: max(12px, parent.width - 58px); height: 5px; border-radius: 3px; background: root.colors[3].with-alpha(0.4); }
         Rectangle { x: 10px; y: 46px; width: parent.width - 20px; height: max(12px, parent.height - 56px); border-radius: 6px; background: root.colors[4].with-alpha(0.4); }
     }
@@ -49,8 +49,8 @@ export component CustomThemeCard inherits Rectangle {
     }
 }
 
-export component CustomThemeDialog inherits Rectangle {
-    background: #000000.with-alpha(0.55);
+export component CustomThemeDialog inherits MotionEntrance {
+
     TouchArea { clicked => { CustomTheme.dismissed(); } }
     forward-focus: keys;
     init => { keys.focus(); }
@@ -70,7 +70,7 @@ export component CustomThemeDialog inherits Rectangle {
             for name[index] in ["Accent", "Background", "Surface", "Text", "Highlight"]: Action {
                 x: 4px + index * (parent.width - 8px) / 5; y: 38px; width: (parent.width - 8px) / 5 - 5px; height: 62px; label: name;
                 Text { y: 45px; width: parent.width; text: name; color: Theme.text; font-size: root.width < 400px ? 9px : 10px; horizontal-alignment: center; }
-                Rectangle { x: (parent.width - 34px) / 2; y: 2px; width: 34px; height: 34px; border-radius: 9px; background: CustomTheme.draft[index]; border-width: CustomTheme.role == index ? 2px : 1px; border-color: CustomTheme.role == index ? Theme.accent : Theme.text.with-alpha(0.3); }
+                Rectangle { x: (parent.width - 34px) / 2; y: 2px; width: 34px; height: 34px; border-radius: 9px; background: CustomTheme.draft[index]; animate background, border-color, border-width { duration: 105ms; } border-width: CustomTheme.role == index ? 2px : 1px; border-color: CustomTheme.role == index ? Theme.accent : Theme.text.with-alpha(0.3); }
                 clicked => { CustomTheme.pick(index); }
             }
             ProfileColorEditor { x: 4px; y: 112px; width: parent.width - 8px; height: 204px;
@@ -80,7 +80,7 @@ export component CustomThemeDialog inherits Rectangle {
             }
             MiniPreview { x: 4px; y: 330px; width: parent.width - 8px; height: 94px; colors: CustomTheme.draft; }
             for name[index] in ["Midnight", "Paper", "Forest"]: Action {
-                x: 4px + index * (parent.width - 8px) / 3; y: 438px; width: (parent.width - 8px) / 3 - 6px; height: 32px; label: name + " preset"; background: Theme.background;
+                x: 4px + index * (parent.width - 8px) / 3; y: 438px; width: (parent.width - 8px) / 3 - 6px; height: 32px; label: name + " preset"; background: self.hovered ? Theme.selected : Theme.background;
                 Text { width: parent.width; height: parent.height; text: name; color: Theme.text; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
                 clicked => { CustomTheme.preset(index); }
             }

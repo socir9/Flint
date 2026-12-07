@@ -177,7 +177,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
             (file.path, file.name)
         };
         if path.is_empty() {
-            app.invoke_chat_fetch_attachment_at(id, index);
+            app.invoke_chat_save_remote_at(id, index);
             return;
         }
         let path = PathBuf::from(path.as_str());

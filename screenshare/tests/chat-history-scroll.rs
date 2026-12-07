@@ -6,7 +6,7 @@ use slint::{
     },
     ComponentHandle, ModelRc, VecModel,
 };
-use std::{cell::Cell, rc::Rc};
+use std::{cell::{Cell, RefCell}, rc::Rc};
 slint::include_modules!();
 struct Headless(Rc<MinimalSoftwareWindow>);
 impl Platform for Headless {
@@ -134,7 +134,7 @@ fn prepend_preserves_anchor_and_top_scroll_requests_next_page(
     let latest = Rc::new(Cell::new(0));
     let observed = latest.clone();
     app.on_chat_load_latest(move || observed.set(observed.get() + 1));
-    let position = slint::LogicalPosition::new(904.0, 580.0);
+    let position = slint::LogicalPosition::new(904.0, 624.0);
     app.window().dispatch_event(WindowEvent::PointerPressed {
         position,
         button: PointerEventButton::Left,
@@ -149,5 +149,105 @@ fn prepend_preserves_anchor_and_top_scroll_requests_next_page(
         (app.get_chat_scroll_position() + app.get_chat_scroll_range()).abs() < 2.0,
         "Jump to latest must scroll to the bottom immediately"
     );
+    app.set_chat_jump_id(7);
+    app.set_chat_jump_revision(1);
+    draw(&window);
+    assert!(app.get_chat_scroll_position() > -100.0, "jump to an earlier message");
+    app.set_chat_jump_id(33);
+    app.set_chat_jump_revision(2);
+    draw(&window);
+    assert!(app.get_chat_scroll_position() < -100.0, "jump to a later message");
+
+    let compact_range = app.get_chat_scroll_range();
+    app.set_chat_status("Attachment could not open".into());
+    app.set_chat_typing_name("Peer".into());
+    draw(&window);
+    assert_eq!(app.get_chat_scroll_range(), compact_range + 42.0);
+    app.set_chat_status("".into());
+    app.set_chat_typing_name("".into());
+    draw(&window);
+    assert_eq!(app.get_chat_scroll_range(), compact_range);
+    Ok(())
+}
+
+#[test]
+fn attachment_preload_tracks_the_viewport() -> Result<(), Box<dyn std::error::Error>> {
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Headless(window.clone())))?;
+    let app = AppWindow::new()?;
+    app.set_login_visible(false);
+    app.set_page(1);
+    app.set_chat_active_id("fixture".into());
+    window.set_size(slint::LogicalSize::new(1000.0, 740.0));
+    let nearby = Rc::new(RefCell::new(std::collections::HashSet::new()));
+    let reported = nearby.clone();
+    app.on_chat_attachment_nearby(move |conversation, id, near| {
+        assert_eq!(conversation, "fixture");
+        if near {
+            reported.borrow_mut().insert(id);
+        } else {
+            reported.borrow_mut().remove(&id);
+        }
+    });
+    let mut messages: Vec<_> = (1..=35).map(message).collect();
+    for row in [0, 34] {
+        messages[row].attachment = "photo.png".into();
+        messages[row].attachment_kind = "image".into();
+    }
+    app.set_chat_messages(ModelRc::new(VecModel::from(messages)));
+    app.show()?;
+    draw(&window);
+    assert!(nearby.borrow().contains(&35));
+    assert!(!nearby.borrow().contains(&1));
+    app.set_chat_scroll_position(0.0);
+    draw(&window);
+    assert!(nearby.borrow().contains(&1));
+    assert!(!nearby.borrow().contains(&35));
+    Ok(())
+}
+
+#[test]
+fn search_and_shared_items_open_from_the_friend_list_row() -> Result<(), Box<dyn std::error::Error>> {
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Headless(window.clone())))?;
+    let app = AppWindow::new()?;
+    app.set_login_visible(false);
+    app.set_page(1);
+    app.set_chat_contacts(ModelRc::new(VecModel::from(
+        (0..12).map(|id| ChatContact { id: id.to_string().into(), name: format!("Friend {id}").into(), ..Default::default() }).collect::<Vec<_>>(),
+    )));
+    let queries = Rc::new(RefCell::new(Vec::new()));
+    let observed = queries.clone();
+    let weak = app.as_weak();
+    app.on_chat_browse_search(move |query| {
+        if let Some(app) = weak.upgrade() {
+            observed.borrow_mut().push((app.get_chat_browse_mode(), query.to_string()));
+        }
+    });
+    window.set_size(slint::LogicalSize::new(1000.0, 740.0));
+    app.show()?;
+    let click = |x, y| {
+        draw(&window);
+        let position = slint::LogicalPosition::new(x, y);
+        for event in [WindowEvent::PointerPressed { position, button: PointerEventButton::Left }, WindowEvent::PointerReleased { position, button: PointerEventButton::Left }] {
+            app.window().dispatch_event(event);
+        }
+    };
+    click(914.0, 64.0);
+    assert_eq!(app.get_chat_browse_mode(), 1);
+    draw(&window);
+    for key in ["f", "l", "i", "n", "t"] {
+        app.window().dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+        app.window().dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+    }
+    assert_eq!(queries.borrow().last().unwrap(), &(1, "flint".into()));
+    app.set_chat_browse_mode(0);
+    click(958.0, 64.0);
+    assert_eq!(app.get_chat_browse_mode(), 2);
+    assert_eq!(queries.borrow().last().unwrap(), &(2, "".into()));
+    click(720.0, 160.0);
+    assert_eq!(app.get_chat_browse_mode(), 4);
+    click(880.0, 160.0);
+    assert_eq!(app.get_chat_browse_mode(), 3);
     Ok(())
 }

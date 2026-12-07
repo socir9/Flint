@@ -1,4 +1,4 @@
-import { Theme, Action } from "widgets.slint";
+import { Theme, Action, MotionText } from "widgets.slint";
 import { MediaSlider } from "media.slint";
 
 export component SettingsSound inherits Rectangle {
@@ -35,8 +35,8 @@ export component SettingsToggle inherits Rectangle {
     Action { x: parent.width - 80px; y: 29px; width: 58px; height: 32px; label: root.title;
         accelerate-scroll: true; scroll-position <=> root.scroll-position; scroll-range: root.scroll-range;
         accessible-role: checkbox; accessible-checked: root.checked;
-        border-radius: 16px; background: root.checked ? Theme.accent : Theme.muted.with-alpha(0.22);
-        Rectangle { x: root.checked ? 29px : 3px; y: 3px; width: 26px; height: 26px; border-radius: 13px; background: root.checked ? Theme.on-accent : Theme.muted; animate x { duration: 140ms; } }
+        border-radius: 16px; background: root.checked ? Theme.accent : Theme.muted.with-alpha(0.22); animate background { duration: 120ms; }
+        Rectangle { x: root.checked ? 29px : 3px; y: 3px; width: 26px; height: 26px; border-radius: 13px; background: root.checked ? Theme.on-accent : Theme.muted; animate background { duration: 120ms; } animate x { duration: 140ms; } }
         clicked => { root.checked = !root.checked; root.edited(); }
     }
 }
@@ -52,7 +52,7 @@ export component SettingsVolume inherits Rectangle {
     height: 128px; background: Theme.surface; border-radius: 12px; border-width: 1px; border-color: Theme.line;
     Image { x: 24px; y: 26px; width: 28px; height: 28px; source: root.icon; colorize: Theme.muted; }
     Text { x: 76px; y: 19px; width: parent.width - 160px; text: root.title; color: Theme.text; font-size: 17px; font-weight: 600; }
-    Text { x: parent.width - 72px; y: 21px; width: 48px; text: round(root.value) + "%"; color: Theme.accent; font-size: 14px; horizontal-alignment: right; }
+    MotionText { x: parent.width - 72px; y: 21px; width: 48px; text: round(root.value) + "%"; color: Theme.accent; font-size: 14px; horizontal-alignment: right; }
     Text { x: 76px; y: 48px; width: parent.width - 100px; text: root.description; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
     MediaSlider { x: 76px; y: 84px; width: parent.width - 100px; live-update: true; label: root.title; value <=> root.value;
         accelerate-scroll: true; scroll-position <=> root.scroll-position; scroll-range: root.scroll-range;

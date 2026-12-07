@@ -1,4 +1,4 @@
-import { Theme, Action, ThemedScroll } from "widgets.slint";
+import { Theme, Action, ThemedScroll, MotionEntrance } from "widgets.slint";
 import { ChatContact } from "chat.slint";
 import { ProfileInput } from "profile.slint";
 
@@ -13,7 +13,7 @@ component CallFriend inherits Action {
     Rectangle { x: 68px; y: 43px; width: 9px; height: 9px; border-radius: 5px; background: root.contact.presence == "online" ? #05d99b : root.contact.presence == "away" ? #ffc743 : root.contact.presence == "busy" ? #ff475c : Theme.muted; }
     Text { x: 84px; y: 39px; width: parent.width - 92px; text: root.contact.presence == "online" ? "Online" : root.contact.presence == "away" ? "Away" : root.contact.presence == "busy" ? "Do not disturb" : "Offline"; color: Theme.muted; font-size: 10px; overflow: elide; }
 }
-export component StartCallDialog inherits Rectangle {
+export component StartCallDialog inherits MotionEntrance {
     in property <[ChatContact]> contacts;
     in-out property <string> search;
     in property <string> selected-id;
@@ -26,7 +26,7 @@ export component StartCallDialog inherits Rectangle {
     callback call(string);
     callback dismissed();
     private property <length> scroll-y: 0px;
-    background: #00000060;
+
     forward-focus: search-input;
     init => { search-input.focus(); }
     changed search => { root.scroll-y = 0px; }

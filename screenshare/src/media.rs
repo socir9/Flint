@@ -131,6 +131,24 @@ fn still_preview(path: &Path) -> Result<StillFrame, String> {
     let pixels=chat_image_preview(pixels);
     Ok(StillFrame{width:pixels.width(),height:pixels.height(),bytes:pixels.into_raw()})
 }
+pub(crate) fn browse_thumbnail(
+    path: &Path,
+    kind: &str,
+) -> Result<slint::SharedPixelBuffer<slint::Rgba8Pixel>, String> {
+    let still = (kind == "image").then(|| screenshare::media_types::original_image(path).ok()).flatten();
+    let pixels = match still {
+        Some(pixels) => pixels,
+        None => image::RgbaImage::from_raw(WIDTH, HEIGHT, preview(path)?)
+            .ok_or("Invalid video preview")?,
+    };
+    let pixels = image::DynamicImage::ImageRgba8(pixels).thumbnail(200, 124).into_rgba8();
+    Ok(slint::SharedPixelBuffer::clone_from_slice(
+        pixels.as_raw(),
+        pixels.width(),
+        pixels.height(),
+    ))
+}
+
 fn original_decoder(path:&Path, position:f32) -> Command {
     let mut cmd=crate::process::command("ffmpeg");
     cmd.args(["-v","error","-nostdin","-threads","2","-ss",&position.to_string()]).arg("-i").arg(path)
@@ -1016,6 +1034,9 @@ mod tests {
         let video=directory.path().join("original.mkv");
         let status=crate::process::command("ffmpeg").args(["-v","error","-nostdin","-i"]).arg(&photo).args(["-frames:v","1","-c:v","ffv1","-pix_fmt","bgra"]).arg(&video).status().unwrap();
         assert!(status.success());
+        let thumbnail = browse_thumbnail(&video, "video").unwrap();
+        assert_eq!((thumbnail.width(), thumbnail.height()), (200, 113));
+
         let full=original_frame(&video,0.0).unwrap();assert_eq!((full.width,full.height),(3840,2160));assert_eq!(full.bytes,frame.bytes);
         let playback=original_decoder(&video,0.0).args(["-frames:v","1","pipe:1"]).output().unwrap();assert!(playback.status.success());assert_eq!(playback.stdout,frame.bytes);
         let thumb=still_preview(&photo).unwrap();assert_eq!((thumb.width,thumb.height),(640,360));

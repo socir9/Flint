@@ -48,8 +48,14 @@ fn wheel_animation_advances_on_a_144_hz_clock() -> Result<(), Box<dyn std::error
         window.draw_if_needed(|renderer| {
             renderer.render(&mut pixels, 1000);
         });
-        pixels
+        slint::platform::update_timers_and_animations();
+        app.get_settings_visual_scroll_position()
     };
+    draw();
+    elapsed.set(Duration::from_millis(1020));
+    draw();
+    let start = Duration::from_millis(1250);
+    elapsed.set(start);
     let initial = draw();
     app.window().dispatch_event(WindowEvent::PointerScrolled {
         position: slint::LogicalPosition::new(950.0, 400.0),
@@ -59,16 +65,32 @@ fn wheel_animation_advances_on_a_144_hz_clock() -> Result<(), Box<dyn std::error
     assert_eq!(app.get_settings_scroll_position(), -100.0);
     let mut previous = draw();
     let mut changes = 0;
-    for frame in 1..=12 {
-        elapsed.set(Duration::from_secs(1) + Duration::from_secs_f64(frame as f64 / 144.0));
+    for frame in 1..=13 {
+        elapsed.set(start + Duration::from_secs_f64(frame as f64 / 144.0));
         let next = draw();
         changes += usize::from(next != previous);
         previous = next;
     }
     assert!(changes >= 8, "expected intermediate frames, saw {changes}");
     assert_ne!(previous, initial);
-    elapsed.set(Duration::from_millis(1150));
-    assert_eq!(draw(), previous, "scroll should settle within its existing 80 ms");
+    assert!((previous + 100.0).abs() < 0.1, "scroll settled at {previous}");
+    elapsed.set(start + Duration::from_millis(150));
+    assert_eq!(draw(), previous, "scroll position should stay settled");
+
+    let theme = app.global::<Theme>();
+    let dark = theme.get_background();
+    theme.set_light(true);
+    draw();
+    elapsed.set(start + Duration::from_millis(220));
+    draw();
+    let halfway = theme.get_background();
+    assert_ne!(halfway, dark, "the palette must interpolate");
+    assert_ne!(halfway, theme.get_target_background(), "the palette must not jump to its target");
+    theme.set_light(false);
+    draw();
+    elapsed.set(start + Duration::from_millis(420));
+    draw();
+    assert_eq!(theme.get_background(), dark, "reversing a theme change must settle at the latest palette");
     Ok(())
 }
 

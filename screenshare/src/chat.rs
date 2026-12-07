@@ -38,6 +38,9 @@ pub use capture_settings::CaptureSettings;
 mod conversation;
 #[path = "chat/avatar_cache.rs"]
 mod avatar_cache;
+#[cfg(not(target_os = "android"))]
+#[path = "chat/browse.rs"]
+pub mod browse;
 pub use capture_settings::{AudioSettings, CameraSettings};
 
 #[derive(Clone, Debug, Default)]
@@ -268,6 +271,12 @@ pub enum ChatEvent {
         id: i32,
         index: i32,
     },
+    AttachmentFailed {
+        conversation: String,
+        id: i32,
+        index: i32,
+        error: String,
+    },
     EditFailed {
         conversation: String,
         id: i32,
@@ -363,6 +372,36 @@ pub struct Reaction {
     pub own: bool,
 }
 pub trait ChatBackend {
+    #[cfg(not(target_os = "android"))]
+    fn search_chat(&self, query: browse::Query) -> Result<browse::SearchReceiver, String> {
+        Ok(browse::search_loaded(self, query))
+    }
+    #[cfg(not(target_os = "android"))]
+    fn preload_attachment(&self, _conversation: &str, _id: i32, _index: i32) -> bool {
+        false
+    }
+    #[cfg(not(target_os = "android"))]
+    fn browse_preview(
+        &self,
+        conversation: &str,
+        key: &str,
+        index: usize,
+        _kind: &str,
+        cancel: tokio_util::sync::CancellationToken,
+    ) -> Option<browse::PreviewReceiver> {
+        let id = self.resolve_message_key(conversation, key)?;
+        let file = self.attachments(conversation, id).into_iter().nth(index)?;
+        browse::local_preview(file, cancel)
+    }
+    #[cfg(not(target_os = "android"))]
+    fn message_key(&self, _conversation: &str, id: i32) -> Option<String> { Some(id.to_string()) }
+    #[cfg(not(target_os = "android"))]
+    fn resolve_message_key(&self, _conversation: &str, key: &str) -> Option<i32> { key.parse().ok() }
+    #[cfg(not(target_os = "android"))]
+    fn reply_key(&self, conversation: &str, id: i32) -> Option<String> {
+        self.reply_to(conversation, id).and_then(|reply| self.message_key(conversation, reply))
+    }
+
     fn message_read(&self, _conversation: &str, _id: i32) -> bool {
         false
     }
@@ -534,6 +573,7 @@ pub struct DemoBackend {
     contacts: Vec<Contact>,
     messages: Vec<Message>,
     replies: HashMap<(String, i32), i32>,
+    reactions: HashMap<(String, i32), Vec<Reaction>>,
     next_id: i32,
     active_call: Option<String>,
     incoming_call: Option<(String, String)>,
@@ -619,6 +659,7 @@ impl DemoBackend {
             camera_settings: None,
             audio_settings: AudioSettings::default(),
             replies: HashMap::new(),
+            reactions: HashMap::new(),
         }
     }
     fn contact_exists(&self, id: &str) -> bool {
@@ -632,6 +673,22 @@ impl DemoBackend {
     }
 }
 impl ChatBackend for DemoBackend {
+    fn reactions(&self, conversation: &str, id: i32) -> Vec<Reaction> {
+        self.reactions.get(&(conversation.into(), id)).cloned().unwrap_or_default()
+    }
+    fn toggle_reaction(&mut self, conversation: &str, id: i32, emoji: &str) -> Result<(), String> {
+        if !self.messages.iter().any(|m| m.conversation == conversation && m.id == id) {
+            return Err("Message not found.".into());
+        }
+        let reactions = self.reactions.entry((conversation.into(), id)).or_default();
+        if let Some(index) = reactions.iter().position(|r| r.emoji == emoji) {
+            reactions.remove(index);
+        } else {
+            reactions.push(Reaction { emoji: emoji.into(), count: 1, own: true });
+        }
+        Ok(())
+    }
+
     fn reply_to(&self, conversation: &str, id: i32) -> Option<i32> {
         self.replies.get(&(conversation.into(), id)).copied()
     }
@@ -794,6 +851,7 @@ impl ChatBackend for DemoBackend {
             | ChatEvent::EditFailed { .. }
             | ChatEvent::CaptureFailed(_)
             | ChatEvent::AttachmentReady { .. }
+            | ChatEvent::AttachmentFailed { .. }
             | ChatEvent::CallFailed { .. }
             | ChatEvent::CallEnded { .. } => {}
             ChatEvent::MessageUpsert(message) => {
@@ -1216,7 +1274,7 @@ impl ChatController {
             ChatEvent::CallInvitationClosed { .. } | ChatEvent::IncomingCall { .. } => {
                 return self.backend.apply_event(event);
             }
-            ChatEvent::AttachmentReady { .. } | ChatEvent::CallFailed { .. } | ChatEvent::CallEnded { .. } => {
+            ChatEvent::AttachmentReady { .. } | ChatEvent::AttachmentFailed { .. } | ChatEvent::CallFailed { .. } | ChatEvent::CallEnded { .. } => {
                 return Ok(());
             }
             ChatEvent::TransferProgress(label) => {
@@ -1453,10 +1511,25 @@ impl ChatController {
             .find(|m| m.outgoing)
             .map(|m| m.id);
         let mut group_start: Option<Message> = None;
+        let mut previous_day = None;
+        let today = chrono::Local::now().date_naive();
         let messages = visible_messages
             .into_iter()
             .map(|m| {
-                let grouped = grouped_within_five_minutes(&mut group_start, &m);
+                let day = m.sent_at.and_then(|ts| chrono::DateTime::from_timestamp(ts, 0))
+                    .map(|date| date.with_timezone(&chrono::Local).date_naive());
+                let day_changed = previous_day != Some(day);
+                previous_day = Some(day);
+                let grouped = !day_changed && grouped_within_five_minutes(&mut group_start, &m);
+                if day_changed { group_start = Some(m.clone()); }
+                let date_label = if day_changed {
+                    match day {
+                        Some(day) if day == today => "Today".into(),
+                        Some(day) if today.pred_opt() == Some(day) => "Yesterday".into(),
+                        Some(day) => day.format("%b %-d, %Y").to_string(),
+                        None => String::new(),
+                    }
+                } else { String::new() };
                 let old = previous_messages.get(&m.id);
                 let (emoji_only, emoji_font, emoji_images) = match old {
                     Some(old) if old.body.as_str() == m.body
@@ -1475,13 +1548,20 @@ impl ChatController {
                         (emoji_only, emoji_font, images)
                     }
                 };
+                let reply_label = self.backend.reply_to(&self.active, m.id)
+                    .map(|id| self.quote_label(id)).unwrap_or_default();
+                #[cfg(not(target_os = "android"))]
+                let (reply_key, reply_label) = {
+                    let key = self.backend.reply_key(&self.active, m.id).unwrap_or_default();
+                    if !key.is_empty() && reply_label.is_empty() {
+                        (key, "View earlier message".into())
+                    } else { (key, reply_label) }
+                };
                 ChatMessage {
-                    reply_label: self
-                        .backend
-                        .reply_to(&self.active, m.id)
-                        .map(|id| self.quote_label(id))
-                        .unwrap_or_default()
-                        .into(),
+                    date_label: date_label.into(),
+                    #[cfg(not(target_os = "android"))]
+                    reply_key: reply_key.into(),
+                    reply_label: reply_label.into(),
                     receipt: if latest_outgoing == Some(m.id) {
                         if self.backend.message_read(&self.active, m.id)
                             || self.read_messages.contains(&(self.active.clone(), m.id))
@@ -1665,6 +1745,8 @@ fn choose_attachment(media_only: bool) -> Result<Option<Attachment>, String> {
 pub struct ChatRuntime {
     pub events: std::sync::mpsc::Sender<ChatEvent>,
     _incoming_timer: slint::Timer,
+    #[cfg(not(target_os = "android"))]
+    _browse: browse::Runtime,
     _media: media::Runtime,
     _downloads: downloads::Runtime,
     _audio: audio::Runtime,
@@ -1725,6 +1807,8 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
     let state = Rc::new(RefCell::new(ChatController::new(backend)));
     state.borrow().publish(app);
     conversation::setup(app, state.clone());
+    #[cfg(not(target_os = "android"))]
+    let browsing = browse::setup(app, state.clone());
     let weak_response = app.as_weak();
     let response_state = state.clone();
     app.on_chat_respond_friend(move |id, accept| {
@@ -2105,8 +2189,8 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
         let active = state.active.clone();
         if let Err(error) = state.backend.toggle_reaction(&active, id, emoji.as_str()) {
             state.status = error;
-            state.publish(&app);
         }
+        state.publish(&app);
     });
     let weak = app.as_weak();
     let shared = state.clone();
@@ -2416,6 +2500,31 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
             app.invoke_chat_preview_attachment_at(id, 0);
         }
     });
+    #[cfg(not(target_os = "android"))]
+    let nearby = {
+        let nearby = Rc::new(RefCell::new((String::new(), std::collections::HashSet::new(), false)));
+        let visible = nearby.clone();
+        app.on_chat_attachment_nearby(move |conversation, id, near| {
+            let mut visible = visible.borrow_mut();
+            if visible.0 != conversation.as_str() {
+                visible.0 = conversation.to_string();
+                visible.1.clear();
+                visible.2 = true;
+            }
+            visible.2 |= if near { visible.1.insert(id) } else { visible.1.remove(&id) };
+        });
+        let requests = preview_requests.clone();
+        let weak = app.as_weak();
+        app.on_chat_save_remote_at(move |id, index| {
+            if let Some(app) = weak.upgrade() {
+                requests.borrow_mut().remove(&(app.get_chat_active_id().to_string(), id, index));
+                app.invoke_chat_fetch_attachment_at(id, index);
+            }
+        });
+        nearby
+    };
+    #[cfg(not(target_os = "android"))]
+    let mut preload_in_flight: Option<(String, i32, i32)> = None;
     let mut auto_previews = std::collections::HashSet::new();
     let mut preview_conversation = String::new();
     let mut preview_revision = None;
@@ -2423,11 +2532,15 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
     let weak = app.as_weak();
     let mut invitation_deadline = None;
     let incoming_timer = slint::Timer::default();
+    #[cfg(not(target_os = "android"))]
+    let poll_browse = browsing.poll.clone();
     incoming_timer.start(
         slint::TimerMode::Repeated,
         std::time::Duration::from_millis(if cfg!(target_os = "android") { 120 } else { 50 }),
         move || {
             let Some(app) = weak.upgrade() else { return };
+            #[cfg(not(target_os = "android"))]
+            poll_browse();
             if invitation_deadline.is_some_and(|deadline| deadline <= chrono::Utc::now()) {
                 invitation_deadline = None;
                 if !app.get_incoming_call_id().is_empty() {
@@ -2497,28 +2610,38 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                     app.set_peer_profile_background(slint::Image::default());
                     preview_requests.borrow_mut().clear();
                     auto_previews.clear();
+                    #[cfg(not(target_os = "android"))]
+                    {
+                        preload_in_flight = None;
+                        nearby.borrow_mut().1.clear();
+                    }
                 }
-                if let ChatEvent::AttachmentReady {
-                    conversation,
-                    id,
-                    index,
-                } = &event
-                {
-                    state.publish(&app);
-                    let intent =
-                        preview_requests
-                            .borrow_mut()
-                            .remove(&(conversation.clone(), *id, *index));
-                    if let Some(open) = intent {
-                        // Only an explicit click starts playback; preload never saves or plays.
-                        if open && conversation == &state.active {
-                            app.invoke_chat_preview_attachment_at(*id, *index);
+                let transfer = match &event {
+                    ChatEvent::AttachmentReady { conversation, id, index } => Some((conversation, id, index, None)),
+                    ChatEvent::AttachmentFailed { conversation, id, index, error } => Some((conversation, id, index, Some(error))),
+                    _ => None,
+                };
+                if let Some((conversation, id, index, error)) = transfer {
+                    let key = (conversation.clone(), *id, *index);
+                    #[cfg(not(target_os = "android"))]
+                    if preload_in_flight.as_ref() == Some(&key) {
+                        preload_in_flight = None;
+                        preview_revision = None;
+                    }
+                    let intent = preview_requests.borrow_mut().remove(&key);
+                    if intent != Some(false) && conversation == &state.active {
+                        if let Some(error) = error {
+                            state.status = error.clone();
+                        } else {
+                            state.publish(&app);
+                            if intent == Some(true) {
+                                app.invoke_chat_preview_attachment_at(*id, *index);
+                            } else {
+                                app.invoke_chat_download_attachment_at(*id, *index);
+                            }
                         }
-                    } else if conversation == &state.active {
-                        app.invoke_chat_download_attachment_at(*id, *index);
-                    } else {
-                        state.status =
-                            "Attachment is ready. Return to its conversation to save it.".into();
+                    } else if intent.is_none() && error.is_none() {
+                        state.status = "Attachment is ready. Return to its conversation to save it.".into();
                     }
                 }
                 if let ChatEvent::CaptureFailed(error) = &event {
@@ -2602,6 +2725,45 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                 state.publish(&app);
             }
             let current_revision = app.get_chat_content_revision();
+            #[cfg(not(target_os = "android"))]
+            {
+                if app.get_page() != 1 || app.get_chat_browse_mode() != 0 {
+                    preview_revision = None;
+                } else if preload_in_flight.is_none() && !app.get_chat_transferring() {
+                    let mut visible = nearby.borrow_mut();
+                    if visible.0 == state.active && (visible.2 || preview_revision != Some(current_revision)) {
+                        visible.2 = false;
+                        preview_revision = Some(current_revision);
+                        let model = app.get_chat_messages();
+                        'messages: for row in (0..model.row_count()).rev() {
+                            let Some(message) = model.row_data(row) else { continue };
+                            if !visible.1.contains(&message.id) {
+                                continue;
+                            }
+                            for (index, file) in state.backend.attachments(&state.active, message.id).iter().enumerate() {
+                                if !file.path.as_os_str().is_empty() {
+                                    continue;
+                                }
+                                let limit = match file.preview_kind() {
+                                    "image" => 32 * 1024 * 1024,
+                                    "video" | "audio" => 8 * 1024 * 1024,
+                                    _ => continue,
+                                };
+                                let index = index as i32;
+                                if file.bytes <= limit && auto_previews.insert((message.id, index))
+                                    && state.backend.preload_attachment(&state.active, message.id, index)
+                                {
+                                    let key = (state.active.clone(), message.id, index);
+                                    preview_requests.borrow_mut().entry(key.clone()).or_insert(false);
+                                    preload_in_flight = Some(key);
+                                    break 'messages;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            #[cfg(target_os = "android")]
             if app.get_page() != 1 {
                 preview_revision = None;
             } else if preview_revision != Some(current_revision) {
@@ -2619,8 +2781,8 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                         let kind = file.preview_kind();
                         let limit = match kind {
                             "image" => 32 * 1024 * 1024,
-                            "video" if cfg!(target_os = "android") => 32 * 1024 * 1024,
-                            "video" | "audio" => 8 * 1024 * 1024,
+                            "video" => 32 * 1024 * 1024,
+                            "audio" => 8 * 1024 * 1024,
                             _ => continue,
                         };
                         if file.bytes <= limit && auto_previews.insert((message.id, index)) {
@@ -2717,6 +2879,8 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
     ChatRuntime {
         events,
         _incoming_timer: incoming_timer,
+        #[cfg(not(target_os = "android"))]
+        _browse: browsing,
         _media: media::setup(app),
         _downloads: downloads::setup(app),
         _audio: audio::setup(app),

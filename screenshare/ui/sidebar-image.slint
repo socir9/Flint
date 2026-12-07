@@ -1,4 +1,4 @@
-import { Theme, Action } from "widgets.slint";
+import { Theme, Action, MotionEntrance } from "widgets.slint";
 import { SettingsToggle } from "settings.slint";
 import { MediaSlider } from "media.slint";
 export global SidebarImage {
@@ -18,12 +18,13 @@ export global SidebarImage {
 }
 export component SidebarArtwork inherits Rectangle {
     clip: true;
-    if SidebarImage.enabled && SidebarImage.has-picture: Image {
+    if SidebarImage.has-picture: Image {
         width: parent.width * SidebarImage.size / 100;
         height: self.width * (SidebarImage.picture.height / max(1, SidebarImage.picture.width));
         x: (parent.width - self.width) / 2 + SidebarImage.offset-x * 1px;
         y: (SidebarImage.position == 0 ? parent.height - self.height : SidebarImage.position == 1 ? 0px : (parent.height - self.height) / 2) + SidebarImage.offset-y * 1px;
-        source: SidebarImage.picture; image-fit: contain; opacity: SidebarImage.opacity / 100;
+        animate x, y, width, height { duration: 85ms; easing: ease-out; }
+        source: SidebarImage.picture; image-fit: contain; opacity: SidebarImage.enabled ? SidebarImage.opacity / 100 : 0; animate opacity { duration: 110ms; easing: ease-out; }
     }
 }
 component Adjustment inherits Rectangle {
@@ -44,11 +45,14 @@ component Adjustment inherits Rectangle {
         edited(v) => { root.value = round(v + root.minimum); SidebarImage.changed(); }
     }
 }
-export component SidebarImageCard inherits Rectangle {
+export component SidebarImageCard inherits MotionEntrance {
     in-out property <length> scroll-position;
     in property <length> scroll-range;
+    initial-opacity: 1;
+    private property <float> stacked-progress: root.stacked ? 1 : 0;
+    animate stacked-progress { duration: 105ms; easing: ease-out; }
     private property <bool> stacked: root.width < 640px;
-    height: root.stacked ? 680px : 440px;
+    height: 440px + 240px * root.stacked-progress;
     background: Theme.surface; border-radius: 12px; border-width: 1px; border-color: Theme.line;
     SettingsToggle { x: 0px; y: 0px; width: parent.width; height: 90px; background: transparent; border-width: 0px; title: "Left panel image"; description: "Add an image behind the sidebar buttons.";
         icon: @image-url("icons/picture.svg"); checked <=> SidebarImage.enabled;
@@ -56,8 +60,8 @@ export component SidebarImageCard inherits Rectangle {
         edited => { SidebarImage.changed(); }
     }
     preview := Rectangle {
-        x: 20px; y: 102px; width: root.stacked ? parent.width - 40px : (parent.width - 60px) * 0.42;
-        height: root.stacked ? 180px : 250px;
+        x: 20px; y: 102px; width: (parent.width - 60px) * 0.42 * (1 - root.stacked-progress) + (parent.width - 40px) * root.stacked-progress;
+        height: 250px - 70px * root.stacked-progress;
         background: Theme.background; border-radius: 10px; border-width: 1px; border-color: Theme.line; clip: true;
         // Show the selected file itself here. The sidebar's size, position and
         // offsets only affect the live artwork, not this source-image preview.
@@ -76,7 +80,7 @@ export component SidebarImageCard inherits Rectangle {
         clicked => { if index == 0 { SidebarImage.choose(); } else { SidebarImage.remove(); } }
     }
     controls := Rectangle {
-        x: root.stacked ? 20px : preview.x + preview.width + 20px; y: root.stacked ? 344px : 102px; width: root.stacked ? parent.width - 40px : parent.width - self.x - 20px; height: 290px;
+        x: 20px + ((parent.width - 60px) * 0.42 + 20px) * (1 - root.stacked-progress); y: 102px + 242px * root.stacked-progress; width: parent.width - self.x - 20px; height: 290px;
         Text { x: 0px; y: 0px; height: 24px; text: "Image position"; color: Theme.text; font-size: 13px; font-weight: 600; }
         HorizontalLayout { x: 0px; width: parent.width; y: 28px; height: 36px; spacing: 4px;
             for title[index] in ["Bottom", "Center", "Top"]: Action {

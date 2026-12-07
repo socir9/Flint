@@ -147,9 +147,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let download_hub = hub.clone();
     app.on_chat_fetch_attachment(move |id| {
         if let Some(app) = weak.upgrade() {
-            match download_hub.request_download(app.get_chat_active_id().as_str(), id) {
-                Ok(()) => app.set_chat_status("Downloading attachment…".into()),
-                Err(error) => app.set_chat_status(error.into()),
+            if let Err(error) = download_hub.request_download(app.get_chat_active_id().as_str(), id) {
+                app.set_chat_status(error.into());
             }
         }
     });
@@ -157,9 +156,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let extra_hub = hub.clone();
     app.on_chat_fetch_attachment_at(move |id, index| {
         if let Some(app) = weak.upgrade() {
-            match extra_hub.request_download_at(app.get_chat_active_id().as_str(), id, index) {
-                Ok(()) => app.set_chat_status("Downloading attachment…".into()),
-                Err(error) => app.set_chat_status(error.into()),
+            if let Err(error) = extra_hub.request_download_at(app.get_chat_active_id().as_str(), id, index) {
+                app.set_chat_status(error.into());
             }
         }
     });
