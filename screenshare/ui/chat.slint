@@ -136,6 +136,7 @@ component AttachmentCard inherits Rectangle {
 }
 
 export component MessageRow inherits Rectangle {
+    clip: true;
     in property <ChatMessage> message;
     in property <image> avatar;
     in property <bool> avatar-has-picture: true;
@@ -234,6 +235,7 @@ export component MessageRow inherits Rectangle {
         label: "Message options"; icon: @image-url("icons/more.svg");
         focus-on-click: false;
         opacity: root.row-active ? 1 : 0;
+        animate opacity { duration: 100ms; }
         clicked => { options.show(); }
     }
     options := PopupWindow {
@@ -422,7 +424,7 @@ export component ChatPanel inherits Rectangle {
             width: parent.width; spacing: 6px; padding-bottom: 12px;
             for message in root.messages: MessageRow {
                 message: message; avatar: message.outgoing ? root.self-avatar : root.active-avatar; self-name: root.self-name; avatar-initial: root.self-initial;
-                viewport-bottom-y: history.height - history.content-y;
+                viewport-bottom-y: history.height - history.visual-content-y;
                 reply(id) => { root.reply-message(id); composer.focus(); }
                 edit(id) => { root.edit-message(id); composer.focus(); }
                 copy(value) => { root.copy-text(value); }

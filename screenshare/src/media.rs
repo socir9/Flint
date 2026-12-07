@@ -161,12 +161,12 @@ enum Event {
 #[derive(Default)]
 struct VideoFrames {
     generation: u64,
-    latest: Option<Vec<u8>>,
+    latest: Option<slint::SharedPixelBuffer<slint::Rgba8Pixel>>,
 }
 
 fn pump_video(
     mut input: impl Read,
-    frame_bytes: usize,
+    size: (u32, u32),
     fps: f32,
     generation: u64,
     frames: &Mutex<VideoFrames>,
@@ -174,8 +174,8 @@ fn pump_video(
     let mut started = None;
     let mut count = 0u64;
     loop {
-        let mut frame = vec![0; frame_bytes];
-        input.read_exact(&mut frame)?;
+        let mut frame = slint::SharedPixelBuffer::new(size.0, size.1);
+        input.read_exact(frame.make_mut_bytes())?;
         // Decoder startup must not create an overdue burst of initial frames.
         let start = *started.get_or_insert_with(Instant::now);
         let due = start + Duration::from_secs_f64(count as f64 / fps as f64);
@@ -209,15 +209,24 @@ struct Player {
     sender: mpsc::SyncSender<Event>,
 }
 
-// FFplay can queue many seconds of raw PCM. Apply gain just before handing it
-// each 10 ms block, paced in real time, rather than scaling the whole file ahead.
+const PCM_BYTES_PER_SECOND: u64 = 48_000 * 2 * 2;
+const AUDIO_LEAD: Duration = Duration::from_millis(80);
+
+fn audio_write_offset(bytes_written: u64) -> Duration {
+    Duration::from_secs_f64(bytes_written as f64 / PCM_BYTES_PER_SECOND as f64)
+        .saturating_sub(AUDIO_LEAD)
+}
+
+// Give the output a small PCM lead so scheduler wake-up jitter does not starve
+// the audio device. Keep deadlines tied to sample count to avoid accumulating it.
 fn pump_audio(
     mut input: impl std::io::Read,
     mut output: impl std::io::Write,
     gain: &AtomicU32,
 ) -> std::io::Result<()> {
     let mut block = [0u8; 1920]; // 48 kHz, stereo, signed 16-bit.
-    let mut due = Instant::now();
+    let mut start = None;
+    let mut written = 0;
     loop {
         let mut length = 0;
         while length < block.len() {
@@ -226,6 +235,7 @@ fn pump_audio(
             length += read;
         }
         if length == 0 { return Ok(()); }
+        let due = *start.get_or_insert_with(Instant::now) + audio_write_offset(written);
         if let Some(delay) = due.checked_duration_since(Instant::now()) {
             std::thread::sleep(delay);
         }
@@ -235,7 +245,7 @@ fn pump_audio(
             sample.copy_from_slice(&((value as f32 * level).round() as i16).to_le_bytes());
         }
         output.write_all(&block[..length])?;
-        due = due.max(Instant::now()) + Duration::from_secs_f64(length as f64 / 192_000.0);
+        written += length as u64;
     }
 }
 
@@ -269,7 +279,7 @@ impl Player {
         if self.has_audio {
             let mut output=crate::process::command("ffplay").args(["-nodisp","-autoexit","-loglevel","error","-nostats","-probesize","32","-analyzeduration","0","-f","s16le","-ar","48000","-ch_layout","stereo","-i","pipe:0"])
                 .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|_|"Audio playback requires FFplay.")?;
-            let source=crate::process::command("ffmpeg").args(["-v","error","-nostdin","-ss",&self.offset.to_string()]).arg("-i").arg(&self.path)
+            let source=crate::process::command("ffmpeg").args(["-v","error","-nostdin","-threads","1","-ss",&self.offset.to_string()]).arg("-i").arg(&self.path)
                 .args(["-vn","-f","s16le","-ar","48000","-ac","2","pipe:1"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
             let mut source=match source {Ok(source)=>source,Err(_)=>{let _=output.kill();let _=output.wait();return Err("Audio decoding requires FFmpeg.".into());}};
             let input=source.stdout.take().unwrap();let sink=output.stdin.take().unwrap();let gain=self.gain.clone();
@@ -289,9 +299,9 @@ impl Player {
             let output = child.stdout.take().unwrap();
             let frames = self.frames.clone();
             let generation = self.generation;
-            let frame_bytes=self.width as usize*self.height as usize*4;
+            let size = (self.width, self.height);
             std::thread::spawn(move || {
-                let _ = pump_video(output, frame_bytes, fps, generation, &frames);
+                let _ = pump_video(output, size, fps, generation, &frames);
             });
             self.video = Some(child);
         }
@@ -765,16 +775,17 @@ pub fn setup(app: &AppWindow) -> Runtime {
                 }
             }
             let latest = player.frames.lock().unwrap().latest.take();
-            if let Some(frame) = latest.filter(|frame| app.get_media_open()
-                && frame.len() == player.width as usize * player.height as usize * 4) {
-                app.set_media_frame(StillFrame { width: player.width, height: player.height, bytes: frame }.image());
+            if let Some(frame) = latest.filter(|_| app.get_media_open()) {
+                app.set_media_frame(slint::Image::from_rgba8(frame));
             }
-            if player.started.is_some() {
+            if let Some(started) = player.started {
                 let player = &mut *player;
-                let failure = [&mut player.audio, &mut player.video]
-                    .into_iter()
-                    .filter_map(|child| child.as_mut().and_then(|c| c.try_wait().ok().flatten()))
-                    .any(|status| !status.success());
+                let status = |child: &mut Option<Child>| {
+                    child.as_mut().and_then(|child| child.try_wait().ok().flatten())
+                };
+                let audio = status(&mut player.audio);
+                let failure = [audio, status(&mut player.audio_source), status(&mut player.video)]
+                    .into_iter().flatten().any(|status| !status.success());
                 if failure {
                     player.stop();
                     app.set_media_error(
@@ -782,7 +793,10 @@ pub fn setup(app: &AppWindow) -> Runtime {
                             .into(),
                     );
                     app.set_media_playing(false);
-                } else if player.position() >= player.duration {
+                } else if player.position() >= player.duration
+                    && (player.audio.is_none() || audio.is_some()
+                        || player.offset + started.elapsed().as_secs_f32() >= player.duration + 1.0)
+                {
                     player.stop();
                     player.offset = player.duration;
                     app.set_media_playing(false);
@@ -896,15 +910,16 @@ mod tests {
         };
         let slot = Mutex::new(VideoFrames::default());
         let start = Instant::now();
-        let result = pump_video(source, 4, 50.0, 0, &slot);
+        let result = pump_video(source, (1, 1), 50.0, 0, &slot);
         assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::UnexpectedEof);
         assert!(start.elapsed() >= Duration::from_millis(175),
             "decoder startup must not collapse the first frames into a catch-up burst");
-        assert_eq!(slot.lock().unwrap().latest.take(), Some(vec![5; 4]),
+        assert_eq!(slot.lock().unwrap().latest.take().unwrap().as_bytes(), &[5; 4],
             "after a UI stall, present the newest frame rather than the oldest queued frame");
-        *slot.lock().unwrap() = VideoFrames { generation: 1, latest: Some(vec![99; 4]) };
-        pump_video([0u8; 4].as_slice(), 4, 50.0, 0, &slot).unwrap();
-        assert_eq!(slot.lock().unwrap().latest, Some(vec![99; 4]),
+        let frame = slint::SharedPixelBuffer::clone_from_slice(&[99u8; 4], 1, 1);
+        *slot.lock().unwrap() = VideoFrames { generation: 1, latest: Some(frame) };
+        pump_video([0u8; 4].as_slice(), (1, 1), 50.0, 0, &slot).unwrap();
+        assert_eq!(slot.lock().unwrap().latest.as_ref().unwrap().as_bytes(), &[99; 4],
             "a stopped or sought decoder cannot replace the new playback frame");
     }
 
@@ -924,11 +939,10 @@ mod tests {
 
     #[test]
     fn volume_changes_reach_the_next_pcm_block_without_pause() {
-        struct Sink<'a> { gain: &'a AtomicU32, values: Vec<i16>, times: Vec<Instant> }
+        struct Sink<'a> { gain: &'a AtomicU32, values: Vec<i16> }
         impl std::io::Write for Sink<'_> {
             fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
                 self.values.push(i16::from_le_bytes([bytes[0], bytes[1]]));
-                self.times.push(Instant::now());
                 self.gain.store(if self.values.len() == 1 { 25 } else { 0 }, Ordering::Release);
                 Ok(bytes.len())
             }
@@ -936,11 +950,29 @@ mod tests {
         }
         let gain = AtomicU32::new(100);
         let input = [1000i16.to_le_bytes(); 960 * 3].concat();
-        let mut sink = Sink { gain: &gain, values: vec![], times: vec![] };
+        let mut sink = Sink { gain: &gain, values: vec![] };
         pump_audio(input.as_slice(), &mut sink, &gain).unwrap();
         assert_eq!(sink.values, [1000, 250, 0]);
-        assert!(sink.times[2].duration_since(sink.times[0]) >= Duration::from_millis(20),
-            "PCM must not be pre-scaled and queued faster than playback");
+        assert_eq!(audio_write_offset(1_920 * 8), Duration::ZERO);
+        assert_eq!(audio_write_offset(1_920 * 9), Duration::from_millis(10));
+        assert_eq!(audio_write_offset(PCM_BYTES_PER_SECOND * 60), Duration::from_millis(59_920));
+    }
+
+    #[test]
+    fn audio_starts_with_a_short_lead_and_paces_the_rest() {
+        struct Sink(Vec<Instant>);
+        impl std::io::Write for Sink {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.push(Instant::now());
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+        }
+        let input = [0; 1_920 * 14];
+        let mut sink = Sink(Vec::new());
+        pump_audio(input.as_slice(), &mut sink, &AtomicU32::new(100)).unwrap();
+        assert_eq!(sink.0.len(), 14);
+        assert!(sink.0[13].duration_since(sink.0[0]) >= Duration::from_millis(45));
     }
     #[test]
     fn repair_photo_zoom_controls_use_original_pixels() {

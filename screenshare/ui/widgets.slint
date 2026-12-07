@@ -119,8 +119,8 @@ export component ThemedScroll inherits Rectangle {
     in-out property <length> max-scroll: max(0px, content-height - self.height);
     // Keep the wheel target immediate for every nested control; only the viewport
     // eases toward it, so scrolling has one speed and one animation throughout Settings.
-    private property <length> visual-content-y: root.content-y;
-    animate visual-content-y { duration: root.smooth ? 80ms : 0ms; easing: ease-out; }
+    out property <length> visual-content-y: root.content-y;
+    animate visual-content-y { duration: root.smooth && !drag.pressed ? 80ms : 0ms; easing: ease-out; }
     viewport := Rectangle {
         clip: true;
         x: 0px; y: 0px;
@@ -154,7 +154,8 @@ export component ThemedScroll inherits Rectangle {
         thumb := Rectangle {
             x: 0px; y: -root.visual-content-y / max(1px, root.content-height - root.height) * (parent.height - self.height);
             width: parent.width; height: max(24px, root.height / root.content-height * parent.height);
-            border-radius: 2px; background: Theme.muted.with-alpha(drag.has-hover ? 0.65 : 0.35);
+            border-radius: 2px; background: Theme.muted.with-alpha(drag.pressed ? 0.85 : drag.has-hover ? 0.65 : 0.35);
+            animate background { duration: 100ms; }
         }
         drag := TouchArea {
             private property <length> initial-y;

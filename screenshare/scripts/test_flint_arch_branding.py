@@ -30,7 +30,7 @@ class FlintArchBranding(unittest.TestCase):
                 self.assertEqual(command, ['makepkg', '--noconfirm', '--nodeps'])
                 recipe = (cwd / 'PKGBUILD').read_text()
                 self.assertIn("'icons.tar'", recipe)
-                self.assertIn('pkgrel=29', recipe)
+                self.assertIn('pkgrel=30', recipe)
                 with tarfile.open(cwd / 'icons.tar') as archive:
                     self.assertEqual(len(archive.getnames()), 8)
                     self.assertIn('hicolor/48x48/apps/flint.png', archive.getnames())
