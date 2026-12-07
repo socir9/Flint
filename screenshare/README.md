@@ -1,21 +1,37 @@
 # Flint
 
-Flint 0.2.9 connects the supplied Rust/Slint desktop UI to the existing
+Flint 0.2.25 connects the supplied Rust/Slint desktop UI to the existing
 OrbitChat backend. Production startup uses real authentication/chat adapters;
 demo adapters are confined to explicit headless examples.
 
-Implemented: registration/login/remembered sessions using the OS credential
-vault, account isolation, profile display names, friends/DMs, realtime
+Implemented: registration/login/remembered sessions using native session
+storage, account isolation, profile display names, friends/DMs, realtime
 history/presence/read state, send/retry/discard/edit/delete, streamed attachments,
 call signaling and native LiveKit transport, explicit video capture and signed
 updates. Downloads are requested explicitly and length/SHA256 verified before
 the save dialog. Login preferences contain no password or session credential.
 
-On Linux, Remember me requires an unlocked Secret Service provider (GNOME
-Keyring, or a compatible desktop wallet) on the desktop session D-Bus. Temporary
-keyring/network failures retain the nonsecret restart marker; expired/revoked
-sessions are cleared by the authenticated API. Refresh cookies stay exclusively
-in the system vault. No plaintext credential fallback is used.
+On Linux, Remember me uses Flint's built-in encrypted session store; no GNOME
+Keyring, Secret Service, or wallet is needed. Only the server-issued refresh
+session is saved, never the password. Data lives under the existing app profile
+(`$XDG_CONFIG_HOME/screenshare/sessions`, or `~/.config/screenshare/sessions`).
+The session and its random encryption key are owner-only files (0600) in private
+directories (0700), separated per server. This protects against other OS users,
+not software already running as your user. Windows retains its native store.
+
+A first sign-in is needed when upgrading from keyring-based storage. With Remember
+me checked, later starts validate/refresh the saved session with the server.
+Logout, session expiry/revocation, and signing in with Remember me unchecked
+prevent automatic restoration. Network failures keep the saved session so a later
+start can retry. Storage failures show an in-app warning instead of silently
+pretending the session was saved.
+
+Drop one or more local files onto an open chat to attach them. Flint displays a
+drop hint and stages previews in that conversation's draft; press Send to upload.
+Folders and unavailable files are rejected, duplicate paths are ignored, and
+dropping during login, editing, or an active send is disabled. Resetting the
+session cancels pending attachment staging. The desktop call notification switch
+is deliberately absent from Settings.
 
 Default API: `https://ghostdrive.zapto.org/api/v1/`. Configurable audited endpoints
 are defined in `src/network/endpoints.rs`; never distribute server secrets.
@@ -29,10 +45,12 @@ cargo build --workspace --locked --release --manifest-path screenshare/Cargo.tom
 
 Windows needs MSVC/C++ tooling and static CRT (root `.cargo/config.toml`). Linux
 needs Clang 21 or newer for the pinned native WebRTC SDK, pkg-config, D-Bus,
-GLib, Fontconfig, XKB, X11, ALSA and OpenSSL development libraries. FFmpeg is
+GLib, Fontconfig, XKB, X11, ALSA, OpenSSL and Qt6 Widgets development libraries. FFmpeg is
 also required for synthetic media tests and sound-file validation. Media tools
-are bundled on Windows and provided by the Arch FFmpeg dependency. Slint uses
-winit/software, without Qt.
+are bundled on Windows and provided by the Arch FFmpeg dependency. Linux selects the Slint Qt backend for native Wayland/X11 file drops and needs
+the Qt6 Wayland runtime plugin. Windows keeps Winit. Run the native drop regression
+with `QT_QPA_PLATFORM=offscreen cargo test --manifest-path screenshare/Cargo.toml
+--test native_file_drop -- --ignored` (as one shell command).
 
 See [backend acceptance](tests/BACKEND_LIVE.md),
 [release procedure](packaging/RELEASE.md) and
@@ -42,7 +60,9 @@ See [backend acceptance](tests/BACKEND_LIVE.md),
 Windows/X11 source selectors and SDK microphone device IDs are retained.
 Outgoing H.264/HEVC/AV1 selection is checked against sender/receiver capabilities;
 the currently pinned runtime supports H.264 and AV1 and falls back to H.264 for
-HEVC. Native gain, Wayland portal capture and system audio remain unavailable. Physical media acceptance is NOT RUN. Communities, links, blocks,
+HEVC. Wayland named-output capture uses wf-recorder and FFmpeg, including the
+Both setting. A complete capture frame is required before publishing. Physical
+media acceptance is NOT RUN. Communities, links, blocks,
 recovery, avatar upload, account deletion and voice recordings are absent from
 this supplied UI; their backend contracts remain available.
 
@@ -55,10 +75,10 @@ directory are retained.
 
 ### Installing on Arch Linux
 
-Use the native `flint-chat-<version>-1-x86_64.pkg.tar.zst` package:
+Use the native `flint-chat-<version>-<revision>-x86_64.pkg.tar.zst` package:
 
 ```sh
-sudo pacman -U ./flint-chat-0.2.22-1-x86_64.pkg.tar.zst
+sudo pacman -U ./flint-chat-0.2.25-17-x86_64.pkg.tar.zst
 ```
 
 `Flint-<version>-linux-x86_64.tar.gz` is a runtime bundle, **not** a pacman
@@ -77,7 +97,7 @@ shortcodes and cursor-aware insertion, editing focus/selection, independent
 App volume and percentage sliders. All chat timestamps use `HH:MM`. Picker and
 emoji-only messages render the supplied artwork as cached SVG images; mixed
 text and the composer use the outline fallback with ordinary text spacing.
-No Qt/Skia renderer dependency is added. Playback volume commits on release
+Playback volume commits on release
 to avoid restarting video decoders throughout a drag.
 
 Efficient local checks reuse an explicit target directory and disable debug

@@ -37,6 +37,20 @@ use tokio::io::AsyncReadExt;
 use tokio_util::sync::CancellationToken;
 
 // Portrait 4K is the same allocation budget as landscape 4K.
+async fn initial_capture_frame<R: tokio::io::AsyncRead + Unpin>(
+    reader: &mut R, frame: &mut [u8], cancel: &tokio_util::sync::CancellationToken,
+) -> Result<(), String> {
+    tokio::select! {
+        biased;
+        _ = cancel.cancelled() => Err("Capture request was cancelled.".into()),
+        result = tokio::time::timeout(Duration::from_secs(8), reader.read_exact(frame)) => match result {
+            Ok(Ok(_)) => Ok(()),
+            Ok(Err(_)) => Err("Screen/camera capture could not produce a frame. Check the selected monitor and capture support.".into()),
+            Err(_) => Err("Screen/camera capture did not start within 8 seconds. Check the selected device and permissions.".into()),
+        },
+    }
+}
+
 fn supported_video_frame_size(width: u32, height: u32) -> bool {
     width > 0 && height > 0 && width <= 4096 && height <= 4096
         && u64::from(width) * u64::from(height) <= 4096 * 2160
@@ -46,13 +60,13 @@ fn supported_video_frame_size(width: u32, height: u32) -> bool {
 pub struct Frame {
     pub width: u32,
     pub height: u32,
-    pub rgba: Vec<u8>,
+    pub rgba: slint::SharedPixelBuffer<slint::Rgba8Pixel>,
 }
 // libyuv ABGR is the 32-bit word order; supported little-endian targets
 // expose its bytes as R,G,B,A, which Slint requires.
 fn rgba_frame(buffer: &I420Buffer, width: u32, height: u32) -> Frame {
-    let mut rgba = vec![0u8; width as usize * height as usize * 4];
-    buffer.to_argb(VideoFormatType::ABGR, &mut rgba, width * 4, width as i32, height as i32);
+    let mut rgba = slint::SharedPixelBuffer::new(width, height);
+    buffer.to_argb(VideoFormatType::ABGR, rgba.make_mut_bytes(), width * 4, width as i32, height as i32);
     Frame { width, height, rgba }
 }
 
@@ -449,8 +463,15 @@ impl Rtc {
                                     record("media_video_first_frame", &[("connection", Diagnostic::Count(rtc.connection)), ("width", Diagnostic::Count(w.into())), ("height", Diagnostic::Count(h.into()))]);
                                     reported_frame = true;
                                 }
-                                let buffer = frame.buffer.to_i420();
-                                *rtc.remote.lock().unwrap() = Some(rgba_frame(&buffer, w, h));
+                                let frame = match frame.buffer.as_i420() {
+                                    Some(buffer) => rgba_frame(buffer, w, h),
+                                    None => rgba_frame(&frame.buffer.to_i420(), w, h),
+                                };
+                                let mut remote = rtc.remote.lock().unwrap();
+                                if stop.is_cancelled() {
+                                    break;
+                                }
+                                *remote = Some(frame);
                                 rtc.frames_received.fetch_add(1, Ordering::Relaxed);
                             }
                             stop.cancel();
@@ -882,6 +903,13 @@ impl Rtc {
             .spawn()
             .map_err(|_| "Could not start bundled screen/camera capture.")?;
         let mut output = child.stdout.take().ok_or("Capture output unavailable.")?;
+        // Do not advertise a live share until capture has produced a complete frame.
+        let mut first_frame = vec![0; width as usize * height as usize * 3 / 2];
+        if let Err(error) = initial_capture_frame(&mut output, &mut first_frame, &settings.request_cancel).await {
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+            return Err(error);
+        }
         let source = NativeVideoSource::new(VideoResolution { width, height }, !settings.camera);
         let track = LocalVideoTrack::create_video_track(
             if settings.camera { "camera" } else { "screen" },
@@ -1064,11 +1092,16 @@ impl Rtc {
         tokio::spawn(async move {
             #[cfg(target_os = "linux")]
             let _recorders = recorder_guard;
-            let frame_bytes = (width as usize) * (height as usize) * 3 / 2;
-            let mut bytes = vec![0; frame_bytes];
+            let mut bytes = first_frame;
+            let mut first = true;
             let mut preview_due = std::time::Instant::now();
             loop {
-                let read = tokio::select! {biased;_=stop.cancelled()=>break,result=output.read_exact(&mut bytes)=>result};
+                let read = if first {
+                    first = false;
+                    Ok(bytes.len())
+                } else {
+                    tokio::select! {biased;_=stop.cancelled()=>break,result=output.read_exact(&mut bytes)=>result}
+                };
                 if read.is_err() {
                     if let Some(rtc) = weak.upgrade() {
                         if rtc.capture_generation.load(Ordering::Acquire) == request_id {
@@ -1313,10 +1346,28 @@ mod color_frame_tests {
         for (y,u,v,expected) in [(81,90,240,[254u8,0,0]),(145,54,34,[0,255,2]),(41,240,110,[0,0,253]),(126,128,128,[128,128,128])] {
             let mut b=super::I420Buffer::new(2,2);let(yy,uu,vv)=b.data_mut();yy.fill(y);uu.fill(u);vv.fill(v);
             let frame=super::rgba_frame(&b,2,2);
-            for pixel in frame.rgba.chunks_exact(4) {
+            for pixel in frame.rgba.as_bytes().chunks_exact(4) {
                 assert_eq!(pixel[3],255,"Alpha must never be mistaken for the red channel");
                 for i in 0..3 {assert!((pixel[i] as i16-expected[i] as i16).abs()<=2,"{pixel:?} != {expected:?}");}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod capture_start_tests {
+    use super::*;
+    #[tokio::test]
+    async fn capture_requires_a_complete_frame_and_honors_cancellation() {
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let mut frame = [0; 6];
+        let mut data: &[u8] = &[1,2,3,4,5,6,7];
+        initial_capture_frame(&mut data, &mut frame, &cancel).await.unwrap();
+        assert_eq!(frame, [1,2,3,4,5,6]);
+        assert_eq!(data, &[7]);
+        assert!(initial_capture_frame(&mut data, &mut frame, &cancel).await.is_err());
+        cancel.cancel();
+        let mut data: &[u8] = &[1,2,3,4,5,6];
+        assert!(initial_capture_frame(&mut data, &mut frame, &cancel).await.unwrap_err().contains("cancelled"));
     }
 }

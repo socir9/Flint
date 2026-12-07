@@ -20,7 +20,7 @@ export component ProfileAvatar inherits Rectangle {
     Rectangle {
         width: parent.width; height: parent.height; border-radius: self.width / 2; clip: true;
         background: Theme.selected;
-        Image { width: parent.width; height: parent.height; source: ProfileRendering.ready ? ProfileRendering.circle(root.picture) : root.picture; image-fit: cover; visible: root.has-picture; }
+        Image { width: parent.width; height: parent.height; source: ProfileRendering.ready ? ProfileRendering.circle(root.picture) : root.picture; image-fit: cover; image-rendering: smooth; visible: root.has-picture; }
         Text { width: parent.width; height: parent.height; text: root.initial; color: Theme.text; font-size: parent.width / 2.5; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; visible: !root.has-picture; }
     }
     Rectangle {
@@ -93,6 +93,7 @@ export component ProfilePage inherits Rectangle {
     in property <string> preview-name: "alex";
     in property <string> initial: "A";
     in property <image> picture;
+    in property <image> small-picture;
     in property <bool> has-picture: true;
     in property <image> background-picture;
     in property <int> style: 1;
@@ -131,14 +132,14 @@ export component ProfilePage inherits Rectangle {
                 x: 0px; y: 116px; width: parent.width; height: 130px; title: "Profile preview";
                 ProfilePill { x: (parent.width - self.width) / 2; y: 43px; width: min(218px, parent.width - 40px); height: 72px;
                     label: "Profile preview for " + root.preview-name;
-                    picture: root.picture; has-picture: root.has-picture; initial: root.initial; name: root.preview-name;
+                    picture: root.small-picture; has-picture: root.has-picture; initial: root.initial; name: root.preview-name;
                     status: root.status; style: root.style; primary: root.primary; secondary: root.secondary; background-picture: root.background-picture;
                 }
             }
             picture-card := ProfileCard {
                 x: 0px; y: 264px; width: panels.left-width; height: 170px;
                 title: "Profile picture"; description: "This will be shown in your profile pill and to others.";
-                ProfileAvatar { x: 18px; y: 78px; width: 72px; height: 72px; picture: root.picture; has-picture: root.has-picture; initial: root.initial; status: root.status; }
+                ProfileAvatar { x: 18px; y: 78px; width: 72px; height: 72px; picture: root.small-picture; has-picture: root.has-picture; initial: root.initial; status: root.status; }
                 ProfileButton { x: 106px; y: 97px; width: min(154px, (parent.width - 136px) * 0.6); height: 42px; label: "Change picture"; icon: @image-url("icons/picture.svg"); enabled: !root.picker-busy;
                     accelerate-scroll: true; scroll-position <=> root.scroll-y; scroll-range: scroller.max-scroll; clicked => { root.choose-picture(); } }
                 ProfileButton { x: 116px + min(154px, (parent.width - 136px) * 0.6); y: 97px; width: min(110px, (parent.width - 136px) * 0.4); height: 42px; label: "Remove"; icon: @image-url("icons/delete.svg"); enabled: root.has-picture && !root.picker-busy;

@@ -60,14 +60,14 @@ pub fn original_image(path: &Path) -> Result<image::RgbaImage, String> {
     Ok(image.into_rgba8())
 }
 
-/// Keep chat previews sharp on displays with high pixel density without
-/// enlarging smaller images. Opening media still uses the authorized original.
+/// Twice the largest 320px chat card dimension, without enlarging small images.
+/// Opening media still uses the authorized original, not this cached thumbnail.
 pub fn chat_image_preview(pixels: image::RgbaImage) -> image::RgbaImage {
-    if pixels.width() <= 2048 && pixels.height() <= 2048 {
+    if pixels.width() <= 640 && pixels.height() <= 640 {
         return pixels;
     }
     image::DynamicImage::ImageRgba8(pixels)
-        .resize(2048, 2048, image::imageops::FilterType::Lanczos3)
+        .resize(640, 640, image::imageops::FilterType::Lanczos3)
         .into_rgba8()
 }
 
@@ -82,6 +82,7 @@ mod preview_tests {
         assert_eq!(chat_image_preview(small.clone()), small);
         let large = image::RgbaImage::from_pixel(3840, 2160, image::Rgba([30, 80, 160, 255]));
         let preview = chat_image_preview(large);
-        assert_eq!(preview.dimensions(), (2048, 1152));
+        assert_eq!(preview.dimensions(), (640, 360));
+        assert_eq!(preview.as_raw().len(), 640 * 360 * 4);
     }
 }

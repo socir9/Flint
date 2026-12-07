@@ -18,7 +18,7 @@ fn native_image(path: &str, preview: bool) -> Result<slint::Image, String> {
     let height = info["height"].as_u64().filter(|value| (1..=16384).contains(value))
         .ok_or("Original image height unavailable.")?;
     if width * height > 64 * 1024 * 1024 { return Err("Image exceeds the supported decoding budget.".into()); }
-    let scale = if preview { (2048.0 / width.max(height) as f64).min(1.0) } else { 1.0 };
+    let scale = if preview { (720.0 / width.max(height) as f64).min(1.0) } else { 1.0 };
     native::frame(path, 0, (width as f64 * scale).round().max(1.0) as u32,
         (height as f64 * scale).round().max(1.0) as u32)
 }
@@ -81,15 +81,17 @@ pub fn setup(app: &AppWindow) -> Runtime {
                 Ok(Command::Thumbnail(path)) => {
                     if kind(Path::new(&path)) == "image" {
                         if let Ok(original) = screenshare::media_types::original_image(Path::new(&path)) {
-                            let preview = screenshare::media_types::chat_image_preview(original);
+                            let preview = image::DynamicImage::ImageRgba8(original)
+                                .resize(720, 720, image::imageops::FilterType::Triangle)
+                                .into_rgba8();
                             let _ = events.send(Event::Thumbnail(path, preview.width(), preview.height(), preview.into_raw()));
                         } else if let Ok(frame) = native_image(&path, true) {
                             // Native AVIF/HEIF decoding retains orientation and aspect ratio.
                             let size = frame.size();
                             let _ = events.send(Event::Thumbnail(path, size.width, size.height, pixels(frame)));
                         }
-                    } else if let Ok(frame) = native::frame(&path, 0, 960, 540) {
-                        let _ = events.send(Event::Thumbnail(path, 960, 540, pixels(frame)));
+                    } else if let Ok(frame) = native::frame(&path, 0, 480, 270) {
+                        let _ = events.send(Event::Thumbnail(path, 480, 270, pixels(frame)));
                     }
                 }
                 Ok(Command::Stop) => {
@@ -272,24 +274,37 @@ pub fn setup(app: &AppWindow) -> Runtime {
     let sender = commands.clone();
     let mut requested = HashSet::new();
     let mut previews = HashMap::new();
+    let mut visible = HashSet::new();
+    let mut last_revision = None;
+    let mut last_model = None;
     let timer = slint::Timer::default();
     timer.start(
         slint::TimerMode::Repeated,
-        Duration::from_millis(50),
+        Duration::from_millis(160),
         move || {
             let Some(app) = weak.upgrade() else { return };
-            let visible: HashSet<String> = app
-                .get_chat_messages()
-                .iter()
-                .flat_map(|m| {
-                    let mut paths = vec![m.attachment_path.to_string()];
-                    paths.extend(m.extra_attachments.iter().map(|a| a.path.to_string()));
-                    paths
-                })
-                .filter(|p| !p.is_empty())
-                .collect();
-            requested.retain(|p| visible.contains(p));
-            previews.retain(|p, _| visible.contains(p));
+            let model = app.get_chat_messages();
+            let revision = app.get_chat_content_revision();
+            let content_changed = last_revision != Some(revision)
+                || last_model.as_ref() != Some(&model);
+            if content_changed {
+                last_revision = Some(revision);
+                last_model = Some(model.clone());
+                visible.clear();
+                for message in model.iter() {
+                    if !message.attachment_path.is_empty() {
+                        visible.insert(message.attachment_path);
+                    }
+                    for attachment in message.extra_attachments.iter() {
+                        if !attachment.path.is_empty() {
+                            visible.insert(attachment.path);
+                        }
+                    }
+                }
+                requested.retain(|p: &String| visible.contains(p.as_str()));
+                previews.retain(|p: &String, _| visible.contains(p.as_str()));
+            }
+            let mut previews_changed = false;
             for event in results.try_iter() {
                 match event {
                     Event::State(id, state) if id == generation.get() && app.get_media_open() => {
@@ -322,75 +337,72 @@ pub fn setup(app: &AppWindow) -> Runtime {
                         app.set_media_frame(slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(&bytes,width,height)))
                     }
                     Event::Thumbnail(path, width, height, bytes)
-                        if visible.contains(&path) && width > 0 && height > 0
+                        if visible.contains(path.as_str()) && width > 0 && height > 0
                             && bytes.len() == width as usize * height as usize * 4 =>
                     {
                         previews.insert(path, image(&bytes, width, height));
+                        previews_changed = true;
                     }
                     _ => {}
                 }
             }
-            let model = app.get_chat_messages();
-            let mut replacements = Vec::new();
-            for (index, mut message) in model.iter().enumerate() {
-                let mut changed = false;
-                if !message.attachment_path.is_empty()
-                    && matches!(message.attachment_kind.as_str(), "image" | "video")
-                {
-                    if let Some(preview) = previews.get(message.attachment_path.as_str()) {
-                        if message.attachment_preview != *preview {
-                            message.attachment_preview = preview.clone();
-                            changed = true;
+            if content_changed || previews_changed {
+                let mut replacements = Vec::new();
+                for (index, mut message) in model.iter().enumerate() {
+                    let mut changed = false;
+                    if !message.attachment_path.is_empty()
+                        && matches!(message.attachment_kind.as_str(), "image" | "video")
+                    {
+                        if let Some(preview) = previews.get(message.attachment_path.as_str()) {
+                            if message.attachment_preview != *preview {
+                                message.attachment_preview = preview.clone();
+                                changed = true;
+                            }
+                        } else if requested.insert(message.attachment_path.to_string()) {
+                            let _ = sender.send(Command::Thumbnail(message.attachment_path.to_string()));
                         }
-                    } else if requested.insert(message.attachment_path.to_string()) {
-                        let _ = sender.send(Command::Thumbnail(message.attachment_path.to_string()));
                     }
-                }
-                let mut extras: Vec<_> = message.extra_attachments.iter().collect();
-                let mut extras_changed = false;
-                for attachment in &mut extras {
-                    if attachment.path.is_empty() || !matches!(attachment.kind.as_str(), "image" | "video") {
-                        continue;
-                    }
-                    if let Some(preview) = previews.get(attachment.path.as_str()) {
-                        if attachment.preview != *preview {
-                            attachment.preview = preview.clone();
-                            extras_changed = true;
+                    let mut extras: Vec<_> = message.extra_attachments.iter().collect();
+                    let mut extras_changed = false;
+                    for attachment in &mut extras {
+                        if attachment.path.is_empty() || !matches!(attachment.kind.as_str(), "image" | "video") {
+                            continue;
                         }
-                    } else if requested.insert(attachment.path.to_string()) {
-                        let _ = sender.send(Command::Thumbnail(attachment.path.to_string()));
+                        if let Some(preview) = previews.get(attachment.path.as_str()) {
+                            if attachment.preview != *preview {
+                                attachment.preview = preview.clone();
+                                extras_changed = true;
+                            }
+                        } else if requested.insert(attachment.path.to_string()) {
+                            let _ = sender.send(Command::Thumbnail(attachment.path.to_string()));
+                        }
                     }
+                    if extras_changed {
+                        message.extra_attachments = ModelRc::new(VecModel::from(extras));
+                        changed = true;
+                    }
+                    if changed { replacements.push((index, message)); }
                 }
-                if extras_changed {
-                    message.extra_attachments = ModelRc::new(VecModel::from(extras));
-                    changed = true;
-                }
-                if changed { replacements.push((index, message)); }
-            }
-            if !replacements.is_empty() {
-                if let Some(rows) = model
-                    .as_any()
-                    .downcast_ref::<VecModel<crate::ChatMessage>>()
-                {
-                    for (index, message) in replacements {
-                        rows.set_row_data(index, message);
+                if !replacements.is_empty() {
+                    if let Some(rows) = model
+                        .as_any()
+                        .downcast_ref::<VecModel<crate::ChatMessage>>()
+                    {
+                        for (index, message) in replacements {
+                            rows.set_row_data(index, message);
+                        }
+                    } else {
+                        let mut messages: Vec<_> = model.iter().collect();
+                        for (index, message) in replacements {
+                            messages[index] = message;
+                        }
+                        app.set_chat_messages(ModelRc::new(VecModel::from(messages)));
                     }
-                } else {
-                    let mut messages: Vec<_> = model.iter().collect();
-                    for (index, message) in replacements {
-                        messages[index] = message;
-                    }
-                    app.set_chat_messages(ModelRc::new(VecModel::from(messages)));
                 }
             }
             if app.get_media_open()
                 && (app.get_page() != 1
-                    || !app.get_chat_messages().iter().any(|m| {
-                        m.attachment_path == app.global::<ChatAudio>().get_path()
-                            || m.extra_attachments
-                                .iter()
-                                .any(|a| a.path == app.global::<ChatAudio>().get_path())
-                    }))
+                    || !visible.contains(app.global::<ChatAudio>().get_path().as_str()))
             {
                 app.invoke_media_dismissed();
             }

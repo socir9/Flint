@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"cargo\", \"build\", \"--locked\", \"--offline\", \"--release\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"-p\", \"orbitchat-update\"]",
+  "started": "2026-10-15T21:43:10.025308+00:00",
+  "finished": "2026-10-15T21:47:39.687425+00:00",
+  "duration_seconds": 269.661702,
+  "exitCode": 0,
+  "result": "PASS"
+}

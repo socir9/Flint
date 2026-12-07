@@ -16,6 +16,8 @@ Emoji face retain their attribution and MIT, Apache 2.0 and CC BY 4.0 texts in
 The color SVGs are extracted from the supplied font with those same licenses.
 The Noto Emoji outline fallback retains its SIL OFL 1.1 text and pinned upstream
 provenance in `licenses/ui/NotoEmoji-OFL.txt` and `NotoEmoji-provenance.json`.
+The bundled Flint UI static faces are derived from Inter under SIL OFL 1.1;
+its license is included at `licenses/ui/Inter-OFL.txt`.
 
 When Windows FFmpeg tools are bundled, licenses/ffmpeg contains the actual
 distribution's upstream LICENSE, README, distribution license and verification

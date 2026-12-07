@@ -87,6 +87,7 @@ def notices(stage, manifest):
     shutil.copy2(ROOT / "ui/emoji-LICENSE.txt", ui_notices / "emoji-catalog-LICENSE.txt")
     shutil.copy2(ROOT / "ui/fonts/LICENSE.txt", ui_notices / "emoji-fonts-LICENSE.txt")
     shutil.copy2(ROOT / "ui/fonts/NotoEmoji-OFL.txt", ui_notices / "NotoEmoji-OFL.txt")
+    shutil.copy2(ROOT / "ui/fonts/Inter-LICENSE.txt", ui_notices / "Inter-OFL.txt")
     shutil.copy2(ROOT / "ui/fonts/NotoEmoji-provenance.json", ui_notices / "NotoEmoji-provenance.json")
     shutil.copy2(ROOT.parent / "LICENSE", stage / "LICENSE")
     shutil.copy2(ROOT / "packaging/THIRD-PARTY-NOTICES.md", stage / "THIRD-PARTY-NOTICES.md")

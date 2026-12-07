@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"cargo\", \"test\", \"--locked\", \"--offline\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--lib\", \"saved_secure_cookie_is_reloaded_without_login_preferences\"]",
+  "started": "2026-10-15T21:41:45.578498+00:00",
+  "finished": "2026-10-15T21:41:53.956019+00:00",
+  "duration_seconds": 8.377114,
+  "exitCode": 0,
+  "result": "PASS"
+}

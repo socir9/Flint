@@ -92,6 +92,19 @@ fn recognized(value: &str) -> bool {
         .iter()
         .any(|e| e.glyph == value || (e.tone && (1..=5).any(|t| glyph(e, t) == value)))
 }
+/// Keep the emoji fallback font for messages that actually need its glyphs.
+/// Ordinary text uses the app font, matching the rest of the interface.
+pub fn contains_emoji(value: &str) -> bool {
+    static STARTERS: OnceLock<HashSet<char>> = OnceLock::new();
+    let starters = STARTERS.get_or_init(|| {
+        catalog()
+            .iter()
+            .filter_map(|entry| entry.glyph.chars().next())
+            .filter(|character| !character.is_ascii())
+            .collect()
+    });
+    value.chars().any(|character| starters.contains(&character) || character == '\u{20e3}')
+}
 // Slint images belong to the UI thread. Cache each parsed SVG there rather than
 // decoding it for every search, conversation refresh or skin-tone change.
 thread_local! {
@@ -136,12 +149,10 @@ fn entry(value: &str, name: &str) -> EmojiEntry {
 /// Return complete image sequences for borderless emoji messages. Keep tones
 /// and ZWJ combinations intact; stripping FE0F only normalizes presentation.
 pub fn message_images(value: &str) -> ModelRc<EmojiEntry> {
-    if !is_emoji_only(value) {
-        return ModelRc::default();
-    }
+    static MAXIMUM: OnceLock<usize> = OnceLock::new();
     let normalized = image_key(value);
     let mut remaining = normalized.trim();
-    let maximum = artwork().keys().map(String::len).max().unwrap_or(0);
+    let maximum = *MAXIMUM.get_or_init(|| artwork().keys().map(String::len).max().unwrap_or(0));
     let mut images = Vec::new();
     while !remaining.is_empty() {
         let end = (1..=remaining.len().min(maximum)).rev().find(|&end| {

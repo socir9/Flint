@@ -91,16 +91,15 @@ pub fn frame(
     width: u32,
     height: u32,
 ) -> Result<slint::Image, String> {
-    let pixels = frame_pixels(path, position_ms, width, height)?;
-    Ok(slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(&pixels, width, height)))
+    frame_buffer(path, position_ms, width, height).map(slint::Image::from_rgba8)
 }
 
-pub fn frame_pixels(
+pub fn frame_buffer(
     path: &str,
     position_ms: i64,
     width: u32,
     height: u32,
-) -> Result<Vec<u8>, String> {
+) -> Result<slint::SharedPixelBuffer<slint::Rgba8Pixel>, String> {
     let activity = ACTIVITY.get().ok_or("Android activity is not ready.")?;
     let object = activity
         .object
@@ -123,7 +122,7 @@ pub fn frame_pixels(
     if pixels.len() != width as usize * height as usize * 4 {
         return Err("Invalid preview frame.".into());
     }
-    Ok(pixels)
+    Ok(slint::SharedPixelBuffer::clone_from_slice(&pixels, width, height))
 }
 
 #[no_mangle]
@@ -149,7 +148,8 @@ pub extern "system" fn Java_dev_flint_FlintActivity_nativeVideoReadbackCheck(
     let mut read = 0; let mut colors = Vec::new();
     for _ in 0..samples.clamp(1, 1500) {
         let _ = request("clock", "");
-        if let Ok(bytes) = frame_pixels("rtc", 0, 960, 540) {
+        if let Ok(frame) = frame_buffer("rtc", 0, 960, 540) {
+            let bytes = frame.as_bytes();
             read += 1;
             if colors.is_empty() {
                 for x in [120usize,360,600,840] {

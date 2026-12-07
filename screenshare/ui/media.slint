@@ -48,7 +48,7 @@ export component MediaSlider inherits Rectangle {
         }
     }
     TouchArea { mouse-cursor: pointer; enabled: root.enabled;
-        scroll-event(event) => { if root.accelerate-scroll && event.delta-y != 0 { root.scroll-position = max(-root.scroll-range, min(0px, root.scroll-position + event.delta-y * 2.5)); return accept; } EventResult.reject }
+        scroll-event(event) => { if root.accelerate-scroll && event.delta-y != 0 { root.scroll-position = max(-root.scroll-range, min(0px, root.scroll-position + (event.delta-y > 60px || event.delta-y < -60px ? event.delta-y : event.delta-y * 10))); return accept; } EventResult.reject }
         pointer-event(event) => {
             if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
                 keys.focus(); root.dragging = true;

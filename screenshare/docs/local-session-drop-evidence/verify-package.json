@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"bash\", \"-c\", \"set -euo pipefail; tar --zstd -xOf screenshare/dist/local-session-drop/package/flint-chat-0.2.25-16-x86_64.pkg.tar.zst usr/bin/flint | cmp - ../OrbitChat-integration/screenshare/target/release/screenshare; tar --zstd -xOf screenshare/dist/local-session-drop/package/flint-chat-0.2.25-16-x86_64.pkg.tar.zst usr/bin/flint-update | cmp - ../OrbitChat-integration/screenshare/target/release/orbitchat-update\"]",
+  "started": "2026-10-15T20:44:20.658764+00:00",
+  "finished": "2026-10-15T20:44:21.224123+00:00",
+  "duration_seconds": 0.564904,
+  "exitCode": 0,
+  "result": "PASS"
+}

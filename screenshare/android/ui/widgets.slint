@@ -23,6 +23,7 @@ export component Action inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;
     in property <bool> accelerate-scroll: false;
+    in property <bool> focus-on-click: true;
     in-out property <length> scroll-position: 0px;
     in property <length> scroll-range: 0px;
     callback clicked();
@@ -71,7 +72,13 @@ export component Action inherits Rectangle {
             }
             EventResult.reject
         }
-        clicked => { root.pointer-focus = true; keys.focus(); root.clicked(); }
+        clicked => {
+            if root.focus-on-click {
+                root.pointer-focus = true;
+                keys.focus();
+            }
+            root.clicked();
+        }
     }
 }
 
@@ -118,7 +125,7 @@ export component ThemedScroll inherits Rectangle {
     in-out property <length> content-y <=> viewport.content-y;
     in-out property <length> max-scroll: max(0px, content-height - self.height);
     viewport := Flickable {
-        // Wheel movement is handled below, without Flickable's smooth fallback.
+        // Let Flickable handle touch dragging and kinetic scrolling natively.
         interactive: true;
         mouse-drag-pan-enabled: true;
         x: 0px; y: 0px;
@@ -126,20 +133,6 @@ export component ThemedScroll inherits Rectangle {
         height: root.height;
         content-width: self.width;
         content-height: root.content-height;
-        wheel-area := TouchArea {
-            // This area moves with the content and must cover its full height.
-            x: 0px; y: 0px; width: parent.width; height: max(root.height, root.content-height);
-            pointer-event(event) => { EventResult.reject }
-            scroll-event(event) => {
-                if (event.delta-y != 0) {
-                    // Apply one shared wheel multiplier to every Settings section.
-                    root.content-y = max(-root.max-scroll,
-                        min(0px, root.content-y + event.delta-y * 4));
-                    return accept;
-                }
-                EventResult.reject
-            }
-        }
         @children
     }
     Rectangle {

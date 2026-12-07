@@ -33,18 +33,18 @@ pub fn command(sources: &[&Source], width: u32, height: u32, fps: u64) -> Result
 fn command_with_recorder(sources: &[&Source], width: u32, height: u32, fps: u64, recorder_program: &str) -> Result<(Command, Recorders), String> {
     if sources.is_empty() { return Err("Choose a monitor before sharing.".into()); }
     if sources.len() > 16 { return Err("Too many monitors to combine in one stream.".into()); }
-    let mut recorders = Vec::with_capacity(sources.len());
+    let mut recorders = Recorders(Vec::with_capacity(sources.len()));
     for source in sources {
         let name = source.id.strip_prefix("monitor:").ok_or("Invalid monitor selection.")?;
         let recorder = (if recorder_program == "wf-recorder" { crate::process::command(recorder_program) } else { Command::new(recorder_program) })
-            .args(["--output", name, "--codec", "rawvideo", "--muxer", "rawvideo", "--pixel-format", "yuv420p", "--no-damage", "--framerate"])
+            .args(["--output", name, "--codec", "rawvideo", "--muxer", "nut", "--pixel-format", "yuv420p", "--no-damage", "--framerate"])
             .arg(fps.to_string())
-            .args(["--file", "/dev/stdout"])
+            .args(["--file", "pipe:1"])
             .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null())
             .spawn().map_err(|_| "Could not start Wayland recorder. Install wf-recorder and check compositor capture support.")?;
-        recorders.push(recorder);
+        recorders.0.push(recorder);
     }
-    let pass_fds: Vec<OwnedFd> = recorders.iter().map(|r| {
+    let pass_fds: Vec<OwnedFd> = recorders.0.iter().map(|r| {
         let source = r.stdout.as_ref().unwrap().as_raw_fd();
         let fd = unsafe { libc::fcntl(source, libc::F_DUPFD_CLOEXEC, 256) };
         if fd < 0 { Err("Could not prepare Wayland capture pipes.".to_string()) }
@@ -52,11 +52,11 @@ fn command_with_recorder(sources: &[&Source], width: u32, height: u32, fps: u64,
     }).collect::<Result<_, _>>()?;
     let mut command = crate::process::command("ffmpeg");
     command.args(["-nostdin", "-hide_banner", "-loglevel", "error"]);
-    for (index, source) in sources.iter().enumerate() {
-        command.args(["-f", "rawvideo", "-pixel_format", "yuv420p", "-framerate"])
-            .arg(fps.to_string()).args(["-video_size"])
-            .arg(format!("{}x{}", source.rect.width, source.rect.height))
-            .args(["-i"]).arg(format!("pipe:{}", 3 + index));
+    // Read frame dimensions from the recorder, including output rotation and
+    // scaling. Assuming compositor mode dimensions corrupts raw frame boundaries.
+    for index in 0..sources.len() {
+        command.args(["-probesize", "32768", "-analyzeduration", "1", "-f", "nut", "-i"])
+            .arg(format!("pipe:{}", 3 + index));
     }
     let scale = format!("scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2");
     if sources.len() == 1 {
@@ -81,7 +81,7 @@ fn command_with_recorder(sources: &[&Source], width: u32, height: u32, fps: u64,
             Ok(())
         });
     }
-    Ok((command, Recorders(recorders)))
+    Ok((command, recorders))
 }
 
 #[cfg(test)]
@@ -104,11 +104,11 @@ mod tests {
         use std::{io::Read, os::unix::fs::PermissionsExt};
         let folder = tempfile::tempdir().unwrap();
         let recorder = folder.path().join("synthetic-recorder");
-        std::fs::write(&recorder, b"#!/bin/sh\nexec ffmpeg -nostdin -v error -f lavfi -i testsrc2=size=160x90:rate=2 -frames:v 2 -pix_fmt yuv420p -f rawvideo pipe:1\n").unwrap();
+        std::fs::write(&recorder, b"#!/bin/sh\nexec ffmpeg -nostdin -v error -f lavfi -i testsrc2=size=160x90:rate=2 -frames:v 2 -c:v rawvideo -pix_fmt yuv420p -f nut pipe:1\n").unwrap();
         std::fs::set_permissions(&recorder, std::fs::Permissions::from_mode(0o700)).unwrap();
         let sources = [
-            Source { id:"monitor:DP-1".into(), name:"left".into(), rect:Rect{x:0,y:0,width:160,height:90} },
-            Source { id:"monitor:DP-2".into(), name:"right".into(), rect:Rect{x:160,y:0,width:160,height:90} },
+            Source { id:"monitor:DP-1".into(), name:"left".into(), rect:Rect{x:0,y:0,width:90,height:160} },
+            Source { id:"monitor:DP-2".into(), name:"right".into(), rect:Rect{x:90,y:0,width:90,height:160} },
         ];
         let refs: Vec<_> = sources.iter().collect();
         let (mut command, _recorders) = command_with_recorder(&refs, 320, 90, 2, recorder.to_str().unwrap()).unwrap();

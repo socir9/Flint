@@ -1171,6 +1171,7 @@ impl Hub {
                 "System".into()
             },
             body: message.content.unwrap_or_default(),
+            sent_at: Some(message.created_at.timestamp()),
             time: {
                 #[cfg(target_os = "android")]
                 {
@@ -1178,14 +1179,14 @@ impl Hub {
                         "formatTime",
                         &message.created_at.timestamp_millis().to_string(),
                     )
-                    .unwrap_or_else(|_| message.created_at.format("%I:%M %p").to_string())
+                    .unwrap_or_else(|_| message.created_at.format("%H:%M").to_string())
                 }
                 #[cfg(not(target_os = "android"))]
                 {
                     message
                         .created_at
                         .with_timezone(&chrono::Local)
-                        .format("%I:%M %p")
+                        .format("%H:%M")
                         .to_string()
                 }
             },
@@ -2141,35 +2142,36 @@ impl LoginBackend for AuthAdapter {
         self.0.authenticated(user);
         Ok(())
     }
-    fn remembered_session(&self, _: &str) -> Option<String> {
-        self.0
-            .remember
-            .load(Ordering::Acquire)
-            .then(|| "system-vault-v1".into())
-    }
-    fn restore_session(&self, _: &str, session: &str) -> Result<(), String> {
-        if session != "system-vault-v1" {
-            return Err("Sign in again to connect to your account.".into());
+    fn remembered_session(&self, _: &str) -> Result<Option<String>, String> {
+        if !self.0.remember.load(Ordering::Acquire) { return Ok(None); }
+        if let Some(error) = self.0.runtime.block_on(async { self.0.api.persistence_error.lock().await.clone() }) {
+            return Err(error);
         }
+        Ok(Some("flint-session-v1".into()))
+    }
+    fn restore_without_marker(&self) -> bool { true }
+    fn restore_on_startup(&self, _: &str, _: Option<&str>) -> Result<bool, String> {
         self.0.clear_local();
-        let user = self
-            .0
-            .runtime
-            .block_on(self.0.api.restore())
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| {
-                self.0.runtime.block_on(async {
-                    self.0
-                        .api
-                        .persistence_error
-                        .lock()
-                        .await
-                        .clone()
-                        .unwrap_or_else(|| "Saved sign-in is unavailable. Sign in again.".into())
-                })
-            })?;
-        self.0.authenticated(user);
-        Ok(())
+        let restored = self.0.runtime.block_on(self.0.api.restore_with_retry());
+        match restored {
+            Ok(Some(user)) => {
+                self.0.authenticated(user);
+                screenshare::diagnostics::record("session_restore", &[("result", screenshare::diagnostics::Value::Code("restored"))]);
+                Ok(true)
+            }
+            Ok(None) => {
+                let error = self.0.runtime.block_on(async { self.0.api.persistence_error.lock().await.clone() });
+                if let Some(error) = error { return Err(error); }
+                Ok(false)
+            }
+            Err(error) => {
+                screenshare::diagnostics::record("session_restore", &[
+                    ("result", screenshare::diagnostics::Value::Code("failed")),
+                    ("http_status", screenshare::diagnostics::Value::Count(error.status as u64)),
+                ]);
+                Err(format!("Could not restore your saved sign-in: {error}"))
+            }
+        }
     }
     fn register(&self, username: &str, password: &str) -> Result<(), String> {
         self.0
@@ -3137,13 +3139,7 @@ impl ChatBackend for ChatAdapter {
 }
 
 pub fn frame_image(frame: screenshare::rtc::Frame) -> slint::Image {
-    slint::Image::from_rgba8(
-        slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
-            &frame.rgba,
-            frame.width,
-            frame.height,
-        ),
-    )
+    slint::Image::from_rgba8(frame.rgba)
 }
 
 #[cfg(test)]

@@ -22,6 +22,7 @@ export global Theme {
 export component Action inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;
+    in property <bool> focus-on-click: true;
     in property <bool> accelerate-scroll: false;
     in-out property <length> scroll-position: 0px;
     in property <length> scroll-range: 0px;
@@ -64,12 +65,12 @@ export component Action inherits Rectangle {
         scroll-event(event) => {
             if (root.accelerate-scroll && event.delta-y != 0) {
                 root.scroll-position = max(-root.scroll-range,
-                    min(0px, root.scroll-position + event.delta-y * 2.5));
+                    min(0px, root.scroll-position + (event.delta-y > 60px || event.delta-y < -60px ? event.delta-y : event.delta-y * 10)));
                 return accept;
             }
             EventResult.reject
         }
-        clicked => { keys.focus(); root.clicked(); }
+        clicked => { if root.focus-on-click { keys.focus(); } root.clicked(); }
     }
 }
 
@@ -137,7 +138,7 @@ export component ThemedScroll inherits Rectangle {
                 scroll-event(event) => {
                     if (event.delta-y != 0) {
                         root.content-y = max(-root.max-scroll,
-                            min(0px, root.content-y + event.delta-y * 2.5));
+                            min(0px, root.content-y + (event.delta-y > 60px || event.delta-y < -60px ? event.delta-y : event.delta-y * 10)));
                         return accept;
                     }
                     EventResult.reject

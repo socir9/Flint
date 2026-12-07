@@ -9,9 +9,7 @@ use std::sync::{
 use tokio_util::sync::CancellationToken;
 #[derive(Clone)]
 pub struct Frame {
-    pub width: u32,
-    pub height: u32,
-    pub rgba: Vec<u8>,
+    pub rgba: slint::SharedPixelBuffer<slint::Rgba8Pixel>,
 }
 #[derive(Clone)]
 pub struct VideoSettings {
@@ -165,7 +163,7 @@ impl Rtc {
         if self.capture_requested() {
             if let Ok(image) = native::frame("rtcLocal", 0, 480, 270) {
                 if let Some(pixels) = image.to_rgba8() {
-                    *self.local.lock().unwrap() = Some(Frame { width: 480, height: 270, rgba: pixels.as_bytes().to_vec() });
+                    *self.local.lock().unwrap() = Some(Frame { rgba: pixels });
                 }
             }
         }
@@ -199,8 +197,8 @@ impl Rtc {
     }
     pub fn poll_video(&self) {
         if self.remote_sharing.load(Ordering::Acquire) {
-            if let Ok(rgba) = native::frame_pixels("rtc", 0, 960, 540) {
-                *self.remote.lock().unwrap() = Some(Frame { width: 960, height: 540, rgba });
+            if let Ok(rgba) = native::frame_buffer("rtc", 0, 960, 540) {
+                *self.remote.lock().unwrap() = Some(Frame { rgba });
             }
         } else { self.remote.lock().unwrap().take(); }
     }

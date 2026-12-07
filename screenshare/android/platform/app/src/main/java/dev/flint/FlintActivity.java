@@ -168,7 +168,11 @@ public class FlintActivity extends NativeActivity {
         if(pendingTicket!=null)return "ERROR:A file picker is already open.";
         String ticket=UUID.randomUUID().toString(); pendingTicket=ticket; pendingSavePath=source; results.put(ticket,"PENDING");
         ui(()->{
-            try { Intent intent=new Intent(source==null?Intent.ACTION_OPEN_DOCUMENT:Intent.ACTION_CREATE_DOCUMENT); intent.setType(mime); intent.addCategory(Intent.CATEGORY_OPENABLE);
+            try { Intent intent;
+                if(source==null && "image/video".equals(mime)) {
+                    if(Build.VERSION.SDK_INT>=33) intent=new Intent(android.provider.MediaStore.ACTION_PICK_IMAGES);
+                    else { intent=new Intent(Intent.ACTION_GET_CONTENT); intent.setType("*/*"); intent.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/*","video/*"}); intent.addCategory(Intent.CATEGORY_OPENABLE); }
+                } else { intent=new Intent(source==null?Intent.ACTION_OPEN_DOCUMENT:Intent.ACTION_CREATE_DOCUMENT); intent.setType(mime); intent.addCategory(Intent.CATEGORY_OPENABLE); }
                 if(name!=null)intent.putExtra(Intent.EXTRA_TITLE,name); startActivityForResult(intent,source==null?70:71);
             } catch(Exception error){finishPicker(ticket,"ERROR:"+error);}
         });

@@ -147,9 +147,85 @@ pub struct Message {
     pub author: String,
     pub body: String,
     pub time: String,
+    pub sent_at: Option<i64>,
     pub outgoing: bool,
     pub edited: bool,
     pub attachment: Option<Attachment>,
+}
+
+fn same_message_group(first: &Message, current: &Message) -> bool {
+    if first.conversation != current.conversation
+        || first.outgoing != current.outgoing
+        || first.author != current.author
+    {
+        return false;
+    }
+    match (first.sent_at, current.sent_at) {
+        (Some(before), Some(after)) => after
+            .checked_sub(before)
+            .is_some_and(|seconds| (0..=300).contains(&seconds)),
+        (None, None) => {
+            let minutes = |label: &str| {
+                let (hour, minute) = label.split_once(':')?;
+                let hour = hour.parse::<i64>().ok()?;
+                let minute = minute.parse::<i64>().ok()?;
+                (hour < 24 && minute < 60).then_some(hour * 60 + minute)
+            };
+            minutes(&first.time)
+                .zip(minutes(&current.time))
+                .is_some_and(|(before, after)| (0..=5).contains(&(after - before)))
+        }
+        _ => false,
+    }
+}
+
+fn grouped_within_five_minutes(group_start: &mut Option<Message>, current: &Message) -> bool {
+    let grouped = group_start
+        .as_ref()
+        .is_some_and(|first| same_message_group(first, current));
+    if !grouped {
+        *group_start = Some(current.clone());
+    }
+    grouped
+}
+
+#[cfg(test)]
+mod message_group_tests {
+    use super::{grouped_within_five_minutes, same_message_group, Message};
+
+    fn message(author: &str, time: &str, sent_at: Option<i64>) -> Message {
+        Message {
+            id: 1,
+            conversation: "chat".into(),
+            author: author.into(),
+            body: "hello".into(),
+            time: time.into(),
+            sent_at,
+            outgoing: false,
+            edited: false,
+            attachment: None,
+        }
+    }
+
+    #[test]
+    fn consecutive_messages_group_for_five_minutes_only() {
+        let first = message("alex", "23:58", Some(86_280));
+        assert!(same_message_group(&first, &message("alex", "00:03", Some(86_580))));
+        assert!(!same_message_group(&first, &message("alex", "00:03", Some(86_581))));
+        assert!(!same_message_group(&first, &message("alex", "23:57", Some(86_279))));
+        assert!(!same_message_group(&first, &message("mika", "00:00", Some(86_400))));
+        assert!(!same_message_group(&first, &message("alex", "23:59", Some(172_740))));
+
+        let demo = message("alex", "10:54", None);
+        assert!(same_message_group(&demo, &message("alex", "10:59", None)));
+        assert!(!same_message_group(&demo, &message("alex", "11:00", None)));
+
+        let mut group_start = None;
+        assert!(!grouped_within_five_minutes(&mut group_start, &message("alex", "10:00", Some(0))));
+        assert!(grouped_within_five_minutes(&mut group_start, &message("alex", "10:04", Some(240))));
+        assert!(!grouped_within_five_minutes(&mut group_start, &message("alex", "10:06", Some(360))));
+        assert!(grouped_within_five_minutes(&mut group_start, &message("alex", "10:07", Some(420))));
+    }
 }
 
 /// Events accepted from a future network worker. The UI thread applies them.
@@ -526,6 +602,7 @@ impl DemoBackend {
                 author: if outgoing { "You" } else { contact }.into(),
                 body: body.into(),
                 time: time.into(),
+                sent_at: None,
                 outgoing,
                 edited: false,
                 attachment: None,
@@ -848,6 +925,7 @@ impl ChatBackend for DemoBackend {
             author: "You".into(),
             body: body.into(),
             time: now_label(),
+            sent_at: Some(chrono::Utc::now().timestamp()),
             outgoing: true,
             edited: false,
             attachment,
@@ -875,16 +953,16 @@ fn now_label() -> String {
     if let Ok(value) = crate::native::request("clock", "") {
         return value;
     }
-    chrono::Local::now().format("%I:%M %p").to_string()
+    chrono::Local::now().format("%H:%M").to_string()
 }
 
 #[cfg(test)]
 mod clock_format_regression {
     #[test]
-    fn chat_clock_uses_the_reference_twelve_hour_label() {
+    fn chat_clock_uses_twenty_four_hour_label() {
         let label = super::now_label();
-        assert!(chrono::NaiveTime::parse_from_str(&label, "%I:%M %p").is_ok());
-        assert!(label.ends_with("AM") || label.ends_with("PM"));
+        assert!(chrono::NaiveTime::parse_from_str(&label, "%H:%M").is_ok());
+        assert_eq!(label.len(), 5);
     }
 }
 
@@ -974,6 +1052,24 @@ impl ChatController {
         self.revision += 1;
         Ok(())
     }
+    /// Stage dropped files in their original conversation. Upload only on Send.
+    #[cfg(not(target_os = "android"))]
+    fn stage_dropped(&mut self, conversation: &str, files: Vec<Attachment>) -> Result<(), String> {
+        if !self.backend.contacts().iter().any(|c| c.id == conversation) {
+            return Err("Open a chat before attaching files.".into());
+        }
+        if self.backend.is_sending(conversation) {
+            return Err("Wait for the pending message before attaching files.".into());
+        }
+        let draft = self.drafts.entry(conversation.into()).or_default();
+        if draft.editing.is_some() { return Err("Finish editing before attaching files.".into()); }
+        for file in files {
+            if draft.attachment.iter().chain(draft.extra.iter()).any(|a| a.path == file.path) { continue; }
+            if draft.attachment.is_none() { draft.attachment = Some(file); }
+            else { draft.extra.push(file); }
+        }
+        Ok(())
+    }
     fn begin_edit(&mut self, id: i32) -> Result<(), String> {
         self.stop_typing();
         if self.backend.is_sending(&self.active) {
@@ -1045,15 +1141,13 @@ impl ChatController {
         Ok(())
     }
     fn visible_messages(&self) -> Vec<Message> {
-        self.backend
-            .messages(&self.active)
-            .into_iter()
-            .filter(|m| {
-                !self
-                    .hidden_messages
-                    .contains(&(m.conversation.clone(), m.id))
-            })
-            .collect()
+        let mut messages = self.backend.messages(&self.active);
+        if !self.hidden_messages.is_empty() {
+            messages.retain(|m| {
+                !self.hidden_messages.contains(&(m.conversation.clone(), m.id))
+            });
+        }
+        messages
     }
     fn hide_message(&mut self, id: i32) -> Result<(), String> {
         let message = self
@@ -1150,6 +1244,8 @@ impl ChatController {
                 return Ok(());
             }
             ChatEvent::Reset => {
+                self.picker_timer.stop();
+                self.picker_busy = false;
                 self.active.clear();
                 self.drafts.clear();
                 self.hidden_messages.clear();
@@ -1238,17 +1334,20 @@ impl ChatController {
             HashMap::new()
         };
         let mut previews = HashMap::new();
-        for message in app.get_chat_messages().iter() {
-            previews.insert(
-                message.attachment_path.to_string(),
-                message.attachment_preview,
-            );
+        for message in current_messages.iter() {
+            if message.attachment_preview.size().width > 0 {
+                previews.insert(message.attachment_path, message.attachment_preview);
+            }
             for file in message.extra_attachments.iter() {
-                previews.insert(file.path.to_string(), file.preview);
+                if file.preview.size().width > 0 {
+                    previews.insert(file.path, file.preview);
+                }
             }
         }
         for file in app.get_chat_draft_attachments().iter() {
-            previews.insert(file.path.to_string(), file.preview);
+            if file.preview.size().width > 0 {
+                previews.insert(file.path, file.preview);
+            }
         }
         let attachment_model = |index: usize, a: &Attachment| crate::ChatAttachment {
             index: index as i32,
@@ -1295,6 +1394,8 @@ impl ChatController {
             ]
         });
         let contacts = self.backend.contacts();
+        let mut avatar_cache = self.avatar_cache.borrow_mut();
+        avatar_cache.retain_contacts(&contacts);
         app.set_chat_unread_count(
             contacts
                 .iter()
@@ -1302,57 +1403,78 @@ impl ChatController {
                 .min(i32::MAX as usize) as i32,
         );
         let active = contacts.iter().find(|c| c.id == self.active);
-        app.set_chat_contacts(ModelRc::new(VecModel::from(
-            contacts
-                .iter()
-                .map(|c| ChatContact {
-                    id: c.id.clone().into(),
-                    name: c.name.clone().into(),
-                    presence: c.presence.label().into(),
-                    avatar: c
-                        .avatar_path
-                        .as_ref()
-                        .and_then(|p| self.avatar_cache.borrow_mut().get(p))
-                        .unwrap_or_else(|| avatars[c.avatar.min(3)].clone()),
-                    unread: c.unread as i32,
-                })
-                .collect::<Vec<_>>(),
-        )));
+        let current_contacts = app.get_chat_contacts();
+        let next_contacts = contacts
+            .iter()
+            .map(|c| ChatContact {
+                id: c.id.clone().into(),
+                name: c.name.clone().into(),
+                presence: c.presence.label().into(),
+                avatar: c
+                    .avatar_path
+                    .as_deref()
+                    .and_then(|path| avatar_cache.get(path))
+                    .unwrap_or_else(|| avatars[c.avatar.min(3)].clone()),
+                unread: c.unread as i32,
+            })
+            .collect::<Vec<_>>();
+        if !current_contacts.iter().eq(next_contacts.iter().cloned()) {
+            let same_order = current_contacts.row_count() == next_contacts.len()
+                && current_contacts.iter().zip(&next_contacts).all(|(a, b)| a.id == b.id);
+            app.set_chat_contacts(if same_order {
+                stable_rows(&current_contacts, next_contacts)
+            } else {
+                ModelRc::new(VecModel::from(next_contacts))
+            });
+            refresh_call_contacts(app);
+        }
         if app.get_call_active() {
             let id = app.get_call_peer().id;
             if let Some(peer) = app.get_chat_contacts().iter().find(|c| c.id == id) {
                 app.set_call_peer(peer);
             }
         }
-        refresh_call_contacts(app);
         app.set_chat_active_id(self.active.clone().into());
         app.set_chat_active_name(active.map(|c| c.name.clone()).unwrap_or_default().into());
         app.set_chat_active_avatar(
             active
                 .map(|c| {
                     c.avatar_path
-                        .as_ref()
-                        .and_then(|p| self.avatar_cache.borrow_mut().get(p))
+                        .as_deref()
+                        .and_then(|path| avatar_cache.get(path))
                         .unwrap_or_else(|| avatars[c.avatar.min(3)].clone())
                 })
                 .unwrap_or_default(),
         );
-        let latest_outgoing = self
-            .visible_messages()
+        let visible_messages = self.visible_messages();
+        let latest_outgoing = visible_messages
             .iter()
             .rev()
             .find(|m| m.outgoing)
             .map(|m| m.id);
-        let mut previous: Option<(bool, String)> = None;
-        let messages = self
-            .visible_messages()
+        let mut group_start: Option<Message> = None;
+        let messages = visible_messages
             .into_iter()
             .map(|m| {
-                let grouped = previous
-                    .as_ref()
-                    .is_some_and(|(outgoing, time)| *outgoing == m.outgoing && *time == m.time);
-                previous = Some((m.outgoing, m.time.clone()));
-                let old = previous_messages.get(&m.id).cloned().unwrap_or_default();
+                let grouped = grouped_within_five_minutes(&mut group_start, &m);
+                let old = previous_messages.get(&m.id);
+                let (emoji_only, emoji_font, emoji_images) = match old {
+                    Some(old) if old.body.as_str() == m.body
+                        && old.attachment.is_empty() == m.attachment.is_none() =>
+                    {
+                        (old.emoji_only, old.emoji_font, old.emoji_images.clone())
+                    }
+                    _ => {
+                        let emoji_font = emoji::contains_emoji(&m.body);
+                        let emoji_only = m.attachment.is_none() && emoji::is_emoji_only(&m.body);
+                        let images = if emoji_only {
+                            emoji::message_images(&m.body)
+                        } else {
+                            ModelRc::default()
+                        };
+                        (emoji_only, emoji_font, images)
+                    }
+                };
                 ChatMessage {
                     reply_label: self
                         .backend
@@ -1373,7 +1495,7 @@ impl ChatController {
                     }
                     .into(),
                     extra_attachments: stable_rows(
-                        &old.extra_attachments,
+                        &old.map(|row| row.extra_attachments.clone()).unwrap_or_default(),
                         self.backend
                             .attachments(&m.conversation, m.id)
                             .into_iter()
@@ -1383,7 +1505,7 @@ impl ChatController {
                             .collect::<Vec<_>>(),
                     ),
                     reactions: stable_rows(
-                        &old.reactions,
+                        &old.map(|row| row.reactions.clone()).unwrap_or_default(),
                         self.backend
                             .reactions(&m.conversation, m.id)
                             .into_iter()
@@ -1396,12 +1518,9 @@ impl ChatController {
                     ),
                     id: m.id,
                     author: m.author.into(),
-                    emoji_only: m.attachment.is_none() && emoji::is_emoji_only(&m.body),
-                    emoji_images: if m.attachment.is_none() {
-                        emoji::message_images(&m.body)
-                    } else {
-                        ModelRc::default()
-                    },
+                    emoji_only,
+                    emoji_font,
+                    emoji_images,
                     body: m.body.into(),
                     time: m.time.into(),
                     outgoing: m.outgoing,
@@ -1494,13 +1613,17 @@ impl ChatController {
         app.set_chat_scroll_revision(self.revision);
         app.set_chat_prepend_revision(self.prepend_revision);
         app.set_chat_has_older(self.backend.has_older(&self.active));
+        app.set_chat_content_revision(app.get_chat_content_revision().wrapping_add(1));
     }
 }
 
 /// All native file selection runs off the UI thread. No file is read/uploaded.
-fn choose_attachment() -> Result<Option<Attachment>, String> {
+fn choose_attachment(media_only: bool) -> Result<Option<Attachment>, String> {
     #[cfg(target_os = "android")]
-    return crate::native::pick("*/*").and_then(|p| p.map(Attachment::from_path).transpose());
+    return crate::native::pick(if media_only { "image/video" } else { "*/*" })
+        .and_then(|p| p.map(Attachment::from_path).transpose());
+    #[cfg(not(target_os = "android"))]
+    let _ = media_only;
     #[cfg(windows)]
     {
         return rfd::FileDialog::new()
@@ -2115,16 +2238,66 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
             s.publish(&app);
         }
     });
+    #[cfg(not(target_os = "android"))]
+    {
+        app.on_chat_accepts_drop(|data| data.has_file_paths());
+        let weak = app.as_weak();
+        let shared = state.clone();
+        app.on_chat_drop_files(move |data| {
+            let Some(app) = weak.upgrade() else { return false };
+            let mut s = shared.borrow_mut();
+            if app.get_login_visible() || app.get_page() != 1 || app.get_call_open() || app.get_peer_profile_open()
+                || app.get_chat_friend_open() || app.get_chat_requests_open() || !app.get_incoming_call_id().is_empty()
+                || (app.get_media_open() && (app.get_media_kind() == "image" || app.get_media_fullscreen() || app.get_media_standalone())) || s.active.is_empty()
+                || s.picker_busy || s.backend.is_sending(&s.active) || s.draft().editing.is_some() {
+                return false;
+            }
+            let Ok(paths) = data.file_paths() else { return false };
+            let paths: Vec<PathBuf> = paths.map(Path::to_path_buf).collect();
+            if paths.is_empty() { return false; }
+            let conversation = s.active.clone();
+            s.picker_busy = true;
+            s.status = "Preparing attachments…".into();
+            s.publish(&app);
+            drop(s);
+            let (sender, receiver) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                // Metadata can block on slow disks: never do this on the UI thread.
+                let files: Result<Vec<_>, _> = paths.into_iter().map(Attachment::from_path).collect();
+                let _ = sender.send(files);
+            });
+            let weak = app.as_weak();
+            let state_weak = Rc::downgrade(&shared);
+            shared.borrow().picker_timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(50), move || {
+                let Ok(files) = receiver.try_recv() else { return };
+                let Some(shared) = state_weak.upgrade() else { return };
+                let mut s = shared.borrow_mut();
+                s.picker_timer.stop();
+                s.picker_busy = false;
+                let Some(app) = weak.upgrade() else { return };
+                if app.get_login_visible() { return; }
+                s.status = match files.and_then(|files| s.stage_dropped(&conversation, files)) {
+                    Ok(()) => "Files attached. Press Send when ready.".into(),
+                    Err(error) => error,
+                };
+                s.publish(&app);
+                app.set_chat_focus_revision(app.get_chat_focus_revision().wrapping_add(1));
+            });
+            true
+        });
+    }
+    let media_modes: &[bool] = if cfg!(target_os = "android") { &[false, true] } else { &[false] };
+    for &media_only in media_modes {
     let weak = app.as_weak();
     let shared = state.clone();
-    app.on_chat_pick_attachment(move || {
+    let handler = move || {
         let Some(app) = weak.upgrade() else { return };
         let mut s = shared.borrow_mut();
         if s.picker_busy || s.draft().editing.is_some() {
             return;
         }
         s.picker_busy = true;
-        s.status = "Choose a file…".into();
+        s.status = if media_only { "Choose a photo or video…" } else { "Choose a file…" }.into();
         let conversation = s.active.clone();
         s.publish(&app);
         drop(s);
@@ -2133,7 +2306,7 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
         // Keep Rc on the UI thread; only the picker result and conversation ID cross threads.
         let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let _ = sender.send((conversation, choose_attachment()));
+            let _ = sender.send((conversation, choose_attachment(media_only)));
         });
         let state_weak = Rc::downgrade(&shared);
         shared.borrow().picker_timer.start(
@@ -2169,7 +2342,14 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                 }
             },
         );
-    });
+    };
+    if media_only {
+        #[cfg(target_os = "android")]
+        app.on_chat_pick_media(handler);
+    } else {
+        app.on_chat_pick_attachment(handler);
+    }
+    }
     let cancel_state = state.clone();
     let cancel_app = app.as_weak();
     app.on_chat_cancel_send(move || {
@@ -2238,13 +2418,14 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
     });
     let mut auto_previews = std::collections::HashSet::new();
     let mut preview_conversation = String::new();
+    let mut preview_revision = None;
     let (events, receiver) = std::sync::mpsc::channel();
     let weak = app.as_weak();
     let mut invitation_deadline = None;
     let incoming_timer = slint::Timer::default();
     incoming_timer.start(
         slint::TimerMode::Repeated,
-        std::time::Duration::from_millis(50),
+        std::time::Duration::from_millis(if cfg!(target_os = "android") { 120 } else { 50 }),
         move || {
             let Some(app) = weak.upgrade() else { return };
             if invitation_deadline.is_some_and(|deadline| deadline <= chrono::Utc::now()) {
@@ -2420,7 +2601,11 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
             {
                 state.publish(&app);
             }
-            if app.get_page() == 1 {
+            let current_revision = app.get_chat_content_revision();
+            if app.get_page() != 1 {
+                preview_revision = None;
+            } else if preview_revision != Some(current_revision) {
+                preview_revision = Some(current_revision);
                 for message in state.visible_messages() {
                     for (index, file) in state
                         .backend
@@ -2428,11 +2613,17 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                         .iter()
                         .enumerate()
                     {
-                        if file.path.as_os_str().is_empty()
-                            && file.preview_kind() != "file"
-                            && file.bytes <= if file.preview_kind() == "image" { 32 * 1024 * 1024 } else { 8 * 1024 * 1024 }
-                            && auto_previews.insert((state.active.clone(), message.id, index))
-                        {
+                        if !file.path.as_os_str().is_empty() {
+                            continue;
+                        }
+                        let kind = file.preview_kind();
+                        let limit = match kind {
+                            "image" => 32 * 1024 * 1024,
+                            "video" if cfg!(target_os = "android") => 32 * 1024 * 1024,
+                            "video" | "audio" => 8 * 1024 * 1024,
+                            _ => continue,
+                        };
+                        if file.bytes <= limit && auto_previews.insert((message.id, index)) {
                             preview_requests
                                 .borrow_mut()
                                 .entry((state.active.clone(), message.id, index as i32))
@@ -2539,6 +2730,71 @@ mod tests {
         let mut controller = ChatController::new(Box::new(DemoBackend::new()));
         controller.viewing = true;
         controller
+    }
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn file_drop_callback_stages_multiple_files_and_rejects_logged_out_or_settings_drops() {
+        use slint::platform::{software_renderer::{MinimalSoftwareWindow, RepaintBufferType}, Platform, WindowAdapter};
+        struct Headless(Rc<MinimalSoftwareWindow>);
+        impl Platform for Headless {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> { Ok(self.0.clone()) }
+        }
+        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        slint::platform::set_platform(Box::new(Headless(window))).unwrap();
+        let app = AppWindow::new().unwrap();
+        let _runtime = setup(&app);
+        let root = tempfile::tempdir().unwrap();
+        let a = root.path().join("first.txt");
+        let b = root.path().join("second.txt");
+        std::fs::write(&a, "one").unwrap();
+        std::fs::write(&b, "two").unwrap();
+        let mut data = slint::DataTransfer::default();
+        data.set_file_paths([&a, &b]);
+        assert!(app.invoke_chat_accepts_drop(data.clone()));
+        assert!(!app.invoke_chat_accepts_drop(slint::DataTransfer::default()));
+        assert!(!app.invoke_chat_drop_files(data.clone()));
+        app.set_login_visible(false);
+        app.set_page(2);
+        assert!(!app.invoke_chat_drop_files(data.clone()));
+        app.set_page(1);
+        assert!(app.invoke_chat_drop_files(data));
+        let deadline = Instant::now() + std::time::Duration::from_secs(3);
+        while app.get_chat_picking_attachment() {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            slint::platform::update_timers_and_animations();
+        }
+        assert_eq!(app.get_chat_draft_attachments().row_count(), 2);
+        assert!(app.get_chat_status().contains("Press Send"));
+        app.invoke_chat_remove_attachment();
+        assert_eq!(app.get_chat_draft_attachments().row_count(), 0);
+    }
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn dropped_files_stay_in_original_draft_and_are_not_sent_automatically() {
+        let root = tempfile::tempdir().unwrap();
+        let a = root.path().join("first file.txt");
+        let b = root.path().join("second.txt");
+        std::fs::write(&a, "one").unwrap();
+        std::fs::write(&b, "two").unwrap();
+        let mut state = ChatController::new(Box::new(DemoBackend::new()));
+        let count = state.backend.messages("alex").len();
+        state.draft().text = "keep my caption".into();
+        state.stage_dropped("alex", vec![Attachment::from_path(a.clone()).unwrap(), Attachment::from_path(b.clone()).unwrap(), Attachment::from_path(a.clone()).unwrap()]).unwrap();
+        assert_eq!(state.backend.messages("alex").len(), count);
+        assert_eq!(state.draft().text, "keep my caption");
+        assert_eq!(state.draft().attachment.as_ref().unwrap().path, a);
+        assert_eq!(state.draft().extra.len(), 1);
+        state.select("mika").unwrap();
+        assert!(state.draft().attachment.is_none());
+        assert!(state.stage_dropped("missing-conversation", vec![]).is_err());
+        state.select("alex").unwrap();
+        state.begin_edit(2).unwrap();
+        assert!(state.stage_dropped("alex", vec![Attachment::from_path(b).unwrap()]).is_err());
+        state.cancel_edit();
+        assert_eq!(state.draft().extra.len(), 1);
+        assert!(Attachment::from_path(root.path().into()).is_err());
+        assert!(Attachment::from_path(root.path().join("missing")).is_err());
     }
     #[test]
     fn uncached_private_attachments_keep_their_preview_category() {
@@ -2843,6 +3099,7 @@ mod tests {
             author: "mika".into(),
             body: "new message".into(),
             time: "12:20".into(),
+            sent_at: None,
             outgoing: false,
             edited: false,
             attachment: None,
@@ -2918,6 +3175,7 @@ mod tests {
             author: "alex".into(),
             body: "hello".into(),
             time: "12:30".into(),
+            sent_at: None,
             outgoing: false,
             edited: false,
             attachment: None,

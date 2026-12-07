@@ -20,12 +20,13 @@ fn main() {
             {
                 let slot=rtc.remote.lock().unwrap();
                 if let Some(frame)=slot.as_ref() {
+                    let rgba=frame.rgba.as_bytes();
                     let mut stamp=0u32;
                     for bit in 0..32 {
                         let x=((bit as f64+0.5)*frame.width as f64/32.) as usize;
                         let y=(frame.height as f64*0.29) as usize;
                         let i=(y*frame.width as usize+x)*4;
-                        if frame.rgba[i] as u16+frame.rgba[i+1] as u16+frame.rgba[i+2] as u16>384 {stamp|=1<<bit;}
+                        if rgba[i] as u16+rgba[i+1] as u16+rgba[i+2] as u16>384 {stamp|=1<<bit;}
                     }
                     if stamp!=last_stamp {
                         let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64+clock_offset;
@@ -46,18 +47,19 @@ fn main() {
         assert!(p95<1000,"Several-second latency is unacceptable");
         assert!(max_gap<800,"Slow statistics must not stall video frames");
         let frame=rtc.remote.lock().unwrap().clone().expect("Android screen frame must reach the Windows production receiver");
+        let rgba=frame.rgba.as_bytes();
         let expected=[[240i16,20,20],[20,240,20],[20,20,240],[160,160,160]];
         let mut measured=Vec::new();
         for (bar,expected) in expected.iter().enumerate() {
             let x=((bar as f64+0.5)*frame.width as f64/4.) as usize;let y=(frame.height as f64*0.48) as usize;
-            let at=(y*frame.width as usize+x)*4;let rgb=&frame.rgba[at..at+3];
+            let at=(y*frame.width as usize+x)*4;let rgb=&rgba[at..at+3];
             for c in 0..3 {assert!((rgb[c] as i16-expected[c]).abs()<40,"Outgoing source patch {bar}: {rgb:?} != {expected:?}");}
-            measured.push(rgb.to_vec());assert_eq!(frame.rgba[at+3],255);
+            measured.push(rgb.to_vec());assert_eq!(rgba[at+3],255);
         }
         println!("{}",serde_json::json!({"outbound_rgb":measured}));
         assert!(frame.height>frame.width,"Real phone must send portrait frames");
         let mut colors=std::collections::HashSet::new();
-        for pixel in frame.rgba.chunks_exact(4).step_by(17) { colors.insert([pixel[0]/16,pixel[1]/16,pixel[2]/16]); }
+        for pixel in rgba.chunks_exact(4).step_by(17) { colors.insert([pixel[0]/16,pixel[1]/16,pixel[2]/16]); }
         assert!(colors.len()>12,"A flat gray frame is not acceptance");
         assert!(rtc.frames_received.load(Ordering::Relaxed)>=8);
         println!("{}",serde_json::json!({"result":"PASS","width":frame.width,"height":frame.height,"frames":rtc.frames_received.load(Ordering::Relaxed),"color_buckets":colors.len()}));

@@ -2,7 +2,7 @@
 use slint::{
     platform::{
         software_renderer::{MinimalSoftwareWindow, RepaintBufferType, Rgb565Pixel},
-        Platform, WindowAdapter,
+        Platform, PointerEventButton, WindowAdapter, WindowEvent,
     },
     ComponentHandle, ModelRc, VecModel,
 };
@@ -60,6 +60,22 @@ fn prepend_preserves_anchor_and_top_scroll_requests_next_page(
     );
     app.set_chat_scroll_position(-200.0);
     draw(&window);
+    app.window()
+        .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+            position: slint::LogicalPosition::new(800.0, 400.0),
+            delta_x: 0.0,
+            delta_y: -10.0,
+        });
+    assert_eq!(app.get_chat_scroll_position(), -300.0, "chat wheel speed");
+    app.set_chat_scroll_position(-200.0);
+    app.window()
+        .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+            position: slint::LogicalPosition::new(800.0, 400.0),
+            delta_x: 0.0,
+            delta_y: -120.0,
+        });
+    assert_eq!(app.get_chat_scroll_position(), -320.0, "wheel notch must stay bounded");
+    app.set_chat_scroll_position(-200.0);
     app.set_chat_messages(ModelRc::new(VecModel::from(
         (10..42).map(message).collect::<Vec<_>>(),
     )));
@@ -114,6 +130,24 @@ fn prepend_preserves_anchor_and_top_scroll_requests_next_page(
     assert!(
         calls.get() > 0,
         "scrolling to the top must request the next cursor page"
+    );
+    let latest = Rc::new(Cell::new(0));
+    let observed = latest.clone();
+    app.on_chat_load_latest(move || observed.set(observed.get() + 1));
+    let position = slint::LogicalPosition::new(904.0, 580.0);
+    app.window().dispatch_event(WindowEvent::PointerPressed {
+        position,
+        button: PointerEventButton::Left,
+    });
+    app.window().dispatch_event(WindowEvent::PointerReleased {
+        position,
+        button: PointerEventButton::Left,
+    });
+    draw(&window);
+    assert_eq!(latest.get(), 1);
+    assert!(
+        (app.get_chat_scroll_position() + app.get_chat_scroll_range()).abs() < 2.0,
+        "Jump to latest must scroll to the bottom immediately"
     );
     Ok(())
 }
