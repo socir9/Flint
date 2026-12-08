@@ -33,6 +33,15 @@ pub(super) fn preview_suffix(filename: &str) -> String {
     }
 }
 
+fn valid_sha256(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn sha256_etag(value: &header::HeaderValue) -> Option<&str> {
+    let value = value.to_str().ok()?.strip_prefix("\"sha256:")?.strip_suffix('"')?;
+    valid_sha256(value).then_some(value)
+}
+
 impl ApiClient {
     /// Retain an outgoing media preview only when it matches the completed
     /// upload's server-confirmed size and checksum. The selected file may have
@@ -117,26 +126,23 @@ impl ApiClient {
         cancel: CancellationToken,
         progress: DownloadCallback,
     ) -> Result<DownloadedFile, ApiError> {
-        let epoch = self.operation_epoch()?;
-        let api = self.scoped(epoch);
-        let session = api.cancel_token().await;
-        tokio::select! {
-            biased;
-            _=cancel.cancelled()=>Err(ApiError::cancelled()),
-            _=session.cancelled()=>Err(ApiError::cancelled()),
-            result=api.verified_file(id,directory,epoch,cancel.clone(),progress)=>result,
-        }
+        self.download_verified_file_inner(id, directory, cancel, progress, None).await
     }
 
-    async fn verified_file(
+    /// Cache an attachment using its authenticated message size and the file response's
+    /// SHA-256 validator. Older servers can supply the checksum through upload metadata.
+    pub async fn cache_chat_attachment(
         &self,
-        id: Uuid,
+        attachment: &Attachment,
         directory: Option<&Path>,
-        epoch: u64,
         cancel: CancellationToken,
-        progress: DownloadCallback,
     ) -> Result<DownloadedFile, ApiError> {
-        use sha2::{Digest, Sha256};
+        self.download_verified_file_inner(
+            attachment.upload_id, directory, cancel, Arc::new(|_, _| {}), Some(attachment),
+        ).await
+    }
+
+    async fn verified_upload(&self, id: Uuid, epoch: u64) -> Result<(u64, String, String), ApiError> {
         let upload: Upload = self.get(&format!("uploads/{id}")).await?;
         if upload.id != id || upload.state != "ready" || self.epoch() != epoch {
             return Err(ApiError::local(
@@ -147,19 +153,50 @@ impl ApiClient {
         let expected = upload.actual_size.ok_or_else(|| {
             ApiError::local("media_size", "The server returned an invalid file size")
         })?;
-        let checksum = upload
-            .checksum_sha256
-            .filter(|value| value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()))
-            .ok_or_else(|| {
-                ApiError::local(
-                    "media_checksum",
-                    "The server returned an invalid file checksum",
-                )
-            })?
+        let checksum = upload.checksum_sha256.as_deref().filter(|value| valid_sha256(value))
+            .ok_or_else(|| ApiError::local("media_checksum", "The server returned an invalid file checksum"))?
             .to_ascii_lowercase();
-        if let Some(directory) = directory {
-            if expected > 64 * 1024 * 1024 {
-                return self.resumable_download(id, directory, expected, &checksum, epoch, cancel, progress).await;
+        Ok((expected, checksum, preview_suffix(&upload.filename)))
+    }
+
+    async fn download_verified_file_inner(
+        &self,
+        id: Uuid,
+        directory: Option<&Path>,
+        cancel: CancellationToken,
+        progress: DownloadCallback,
+        attachment: Option<&Attachment>,
+    ) -> Result<DownloadedFile, ApiError> {
+        let epoch = self.operation_epoch()?;
+        let api = self.scoped(epoch);
+        let session = api.cancel_token().await;
+        tokio::select! {
+            biased;
+            _=cancel.cancelled()=>Err(ApiError::cancelled()),
+            _=session.cancelled()=>Err(ApiError::cancelled()),
+            result=api.verified_file(id,directory,epoch,cancel.clone(),progress,attachment)=>result,
+        }
+    }
+
+    async fn verified_file(
+        &self,
+        id: Uuid,
+        directory: Option<&Path>,
+        epoch: u64,
+        cancel: CancellationToken,
+        progress: DownloadCallback,
+        attachment: Option<&Attachment>,
+    ) -> Result<DownloadedFile, ApiError> {
+        use sha2::{Digest, Sha256};
+        let fast_attachment = attachment.filter(|file| file.size <= 64 * 1024 * 1024);
+        let metadata = if fast_attachment.is_none() {
+            Some(self.verified_upload(id, epoch).await?)
+        } else {
+            None
+        };
+        if let (Some(directory), Some((expected, checksum, _))) = (directory, &metadata) {
+            if *expected > 64 * 1024 * 1024 {
+                return self.resumable_download(id, directory, *expected, checksum, epoch, cancel, progress).await;
             }
         }
         let path = format!("uploads/{id}/content");
@@ -190,6 +227,22 @@ impl ApiClient {
                 }
                 return Err(error);
             }
+            let (expected, checksum, suffix) = if let Some(metadata) = &metadata {
+                metadata.clone()
+            } else {
+                let attachment = fast_attachment.expect("fast attachment or upload metadata");
+                let checksum = match response.headers().get(header::ETAG).and_then(sha256_etag) {
+                    Some(checksum) => checksum.to_ascii_lowercase(),
+                    None => {
+                        let (size, checksum, _) = self.verified_upload(id, epoch).await?;
+                        if size != attachment.size {
+                            return Err(ApiError::local("media_size", "The attachment size changed"));
+                        }
+                        checksum
+                    }
+                };
+                (attachment.size, checksum, preview_suffix(&attachment.filename))
+            };
             if status != StatusCode::OK
                 || response.headers().contains_key(header::CONTENT_RANGE)
                 || response
@@ -201,7 +254,6 @@ impl ApiClient {
                     "The downloaded file does not match its verified size",
                 ));
             }
-            let suffix = preview_suffix(&upload.filename);
             let mut builder = tempfile::Builder::new();
             builder.prefix(".screenshare-").suffix(&suffix);
             let file = match directory {
@@ -267,10 +319,13 @@ impl ApiClient {
                 .flush()
                 .await
                 .map_err(|_| ApiError::local("file", "Could not finish the download"))?;
-            writer
-                .sync_all()
-                .await
-                .map_err(|_| ApiError::local("file", "Could not save the verified download"))?;
+            // Chat cache files are disposable. The Save action syncs its own staged copy.
+            if attachment.is_none() {
+                writer
+                    .sync_all()
+                    .await
+                    .map_err(|_| ApiError::local("file", "Could not save the verified download"))?;
+            }
             drop(writer);
             if self.epoch() != epoch || cancel.is_cancelled() || session.is_cancelled() {
                 return Err(ApiError::cancelled());

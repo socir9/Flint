@@ -184,6 +184,52 @@ fn sidebar_input_settings_and_message_shapes_use_the_actual_ui() {
                 .set_borderless_messages(alignment == 2);
             draw(&window, width, height, &format!("chat-{width}-{alignment}"));
         }
+        app.set_chat_browse_mode(1);
+        draw(&window, width, height, &format!("chat-search-empty-{width}"));
+        app.set_chat_browse_items(ModelRc::new(VecModel::from(vec![
+            ChatBrowseItem {
+                conversation: "fixture".into(), key: "1".into(),
+                title: "Here’s the updated design".into(), detail: "Peer · Dec 7 · 15:59".into(),
+                ..Default::default()
+            },
+            ChatBrowseItem {
+                conversation: "fixture".into(), key: "2".into(),
+                title: "design-notes.pdf".into(), detail: "Local · Dec 7 · 14:36".into(),
+                ..Default::default()
+            },
+        ])));
+        app.set_chat_browse_more(true);
+        draw(&window, width, height, &format!("chat-search-results-{width}"));
+        app.set_chat_browse_mode(2);
+        draw(&window, width, height, &format!("chat-shared-{width}-dark"));
+        app.global::<Theme>().set_light(true);
+        draw(&window, width, height, &format!("chat-shared-{width}-light"));
+        app.set_chat_browse_mode(4);
+        let pixels = slint::SharedPixelBuffer::clone_from_slice(&[50u8, 100, 160, 255].repeat(100 * 62), 100, 62);
+        let preview = slint::Image::from_rgba8(pixels);
+        app.set_chat_browse_items(ModelRc::new(VecModel::from(vec![
+            ChatBrowseItem {
+                title: "screenshot.png".into(), detail: "Peer · Dec 7 · 15:59".into(),
+                media_kind: "image".into(), preview: preview.clone(),
+                ..Default::default()
+            },
+            ChatBrowseItem {
+                title: "recording.mp4".into(), detail: "Local · Dec 7 · 14:36".into(),
+                media_kind: "video".into(), preview,
+                ..Default::default()
+            },
+            ChatBrowseItem {
+                title: "voice.ogg".into(), detail: "Peer · Dec 7 · 14:10".into(),
+                media_kind: "audio".into(),
+                ..Default::default()
+            },
+        ])));
+        draw(&window, width, height, &format!("chat-media-{width}-light"));
+        app.global::<Theme>().set_light(false);
+        draw(&window, width, height, &format!("chat-media-{width}-dark"));
+        app.set_chat_browse_mode(0);
+        app.set_chat_browse_items(ModelRc::default());
+        app.set_chat_browse_more(false);
         app.set_incoming_preview(true);
         app.set_incoming_size_percent(150.);
         draw(&window, width, height, &format!("incoming-{width}"));

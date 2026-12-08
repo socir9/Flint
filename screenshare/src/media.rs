@@ -19,14 +19,12 @@ use std::{
 
 const WIDTH: u32 = 1280;
 const HEIGHT: u32 = 720;
-#[cfg(test)]
 const FRAME_BYTES: usize = WIDTH as usize * HEIGHT as usize * 4;
 
 pub fn kind(path: &Path) -> &'static str {
     screenshare::media_types::path(path)
 }
 
-#[cfg(test)]
 fn decoder(path: &Path, position: f32) -> Command {
     let mut cmd = crate::process::local_media_command("ffmpeg");
     cmd.args([
@@ -53,14 +51,12 @@ fn decoder(path: &Path, position: f32) -> Command {
     cmd
 }
 
-#[cfg(test)]
 fn preview(path: &Path) -> Result<Vec<u8>, String> {
     if !path.is_file() && !crate::process::is_ram_playback(&path.to_string_lossy()) {
         return Err("This file is no longer available.".into());
     }
     preview_cancel(path, &AtomicBool::new(false))
 }
-#[cfg(test)]
 fn preview_cancel(path: &Path, cancel: &AtomicBool) -> Result<Vec<u8>, String> {
     let mut cmd = decoder(path, 0.0);
     cmd.args(["-frames:v", "1", "pipe:1"]);
@@ -192,6 +188,47 @@ fn original_decoder(path: &Path, position: f32) -> Command {
     .args(["-an", "-pix_fmt", "rgba", "-threads", "2", "-f", "rawvideo"]);
     cmd.stdin(Stdio::null()).stderr(Stdio::null());
     cmd
+}
+fn playback_decoder(path: &Path, position: f32, fps: f32) -> Command {
+    let mut command = original_decoder(path, position);
+    // Raw pixels carry no timestamps. Normalize VFR input to the same cadence
+    // used by the presentation clock, rather than assuming uniform input PTS.
+    command.args(["-vf", &format!("fps={fps}")]);
+    command
+}
+pub(crate) fn browse_thumbnail(
+    path: &Path,
+    kind: &str,
+) -> Result<slint::SharedPixelBuffer<slint::Rgba8Pixel>, String> {
+    let still = (kind == "image")
+        .then(|| screenshare::media_types::original_image(path).ok())
+        .flatten();
+    let pixels = match still {
+        Some(pixels) => pixels,
+        None => {
+            let mut cmd = decoder(path, 0.0);
+            cmd.args(["-frames:v", "1", "pipe:1"]);
+            let bytes = media_prepare(
+                &mut cmd,
+                path,
+                Duration::from_secs(8),
+                &AtomicBool::new(false),
+                FRAME_BYTES,
+            )?;
+            if bytes.len() != FRAME_BYTES {
+                return Err("Invalid preview frame".into());
+            }
+            image::RgbaImage::from_raw(WIDTH, HEIGHT, bytes).ok_or("Invalid video preview")?
+        }
+    };
+    let pixels = image::DynamicImage::ImageRgba8(pixels)
+        .thumbnail(200, 124)
+        .into_rgba8();
+    Ok(slint::SharedPixelBuffer::clone_from_slice(
+        pixels.as_raw(),
+        pixels.width(),
+        pixels.height(),
+    ))
 }
 #[cfg(test)]
 fn original_frame(path: &Path, position: f32) -> Result<StillFrame, String> {

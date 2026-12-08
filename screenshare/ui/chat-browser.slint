@@ -1,0 +1,170 @@
+import { Theme, Action, ThemedScroll, MotionEntrance } from "widgets.slint";
+
+export struct ChatBrowseItem {
+    conversation: string,
+    key: string,
+    title: string,
+    detail: string,
+    media-kind: string,
+    attachment-index: int,
+    preview: image,
+}
+
+component BrowseTab inherits Action {
+    in property <bool> selected;
+    height: 32px;
+    background: root.selected ? Theme.selected : root.hovered ? Theme.text.with-alpha(0.06) : transparent;
+    animate background { duration: 100ms; }
+    Text {
+        width: parent.width; height: parent.height;
+        text: root.label; color: root.selected ? Theme.text : Theme.muted;
+        font-family: "Flint UI"; font-size: 13px;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+}
+
+export component ChatBrowser inherits MotionEntrance {
+    in-out property <int> mode;
+    in property <[ChatBrowseItem]> items;
+    in property <string> feedback;
+    in property <bool> more;
+    callback search(string);
+    callback next-page();
+    callback jump-to(string, string);
+    callback viewport(int, int);
+    private property <bool> searching: root.mode == 1;
+    private property <length> results-top: root.searching ? 60px : 99px;
+    private property <bool> media: root.mode == 4;
+    private property <length> result-height: root.media ? 74px : 51px;
+    private property <int> first-row: max(0, floor(-results.content-y / root.result-height) - 1);
+    private property <int> end-row: max(root.first-row, ceil((results.height - results.content-y) / root.result-height) + 1);
+    changed first-row => { root.viewport(root.first-row, root.end-row); }
+    changed end-row => { root.viewport(root.first-row, root.end-row); }
+    private property <length> results-size: root.items.length * root.result-height + (root.more ? 42px : 0px);
+    private property <length> feedback-height: root.feedback == "" ? 0px : 30px;
+    preferred-height: root.results-top + min(348px, root.results-size) + root.feedback-height + 10px;
+    border-radius: 14px; border-width: 1px; border-color: Theme.line;
+    background: Theme.surface;
+    forward-focus: query;
+    init => {
+        if root.searching { query.focus(); }
+        root.viewport(root.first-row, root.end-row);
+    }
+
+    function submit(text: string) {
+        results.content-y = 0px;
+        root.search(text);
+    }
+    function select-tab(mode: int) {
+        if root.mode != mode {
+            root.mode = mode;
+            root.submit("");
+        }
+    }
+
+    TouchArea { }
+    close := Action {
+        x: root.width - 47px; y: 13px; width: 34px; height: 34px;
+        label: root.searching ? "Close search" : "Close shared items";
+        background: self.hovered || self.focused ? Theme.selected : transparent;
+        Image { x: 8px; y: 8px; width: 18px; height: 18px; source: @image-url("icons/close.svg"); colorize: Theme.muted; }
+        clicked => { root.mode = 0; }
+    }
+
+    Rectangle {
+        visible: root.searching;
+        x: 12px; y: 12px; width: close.x - self.x - 6px; height: 38px;
+        border-radius: 9px; border-width: 1px; border-color: query.has-focus ? Theme.accent.with-alpha(0.55) : Theme.line;
+        background: Theme.background;
+        Image { x: 11px; y: 10px; width: 17px; height: 17px; source: @image-url("icons/search.svg"); colorize: Theme.muted; }
+        Text {
+            x: 37px; width: parent.width - 49px; height: parent.height;
+            visible: query.text == ""; text: "Search this chat"; color: Theme.muted;
+            font-family: "Flint UI"; font-size: 14px; vertical-alignment: center;
+        }
+        query := TextInput {
+            x: 37px; width: parent.width - 49px; height: parent.height;
+            color: Theme.text; font-family: "Flint UI"; font-size: 14px; vertical-alignment: center;
+            single-line: true; accessible-label: "Search this chat";
+            selection-background-color: Theme.accent; selection-foreground-color: Theme.on-accent;
+            edited => { root.submit(self.text); }
+            accepted => { root.submit(self.text); }
+            key-pressed(event) => { if event.text == Key.Escape { root.mode = 0; return accept; } reject }
+        }
+    }
+
+    if !root.searching: Text {
+        x: 16px; y: 13px; width: close.x - 24px; height: 34px;
+        text: "Shared items"; color: Theme.text; font-family: "Flint UI";
+        font-size: 17px; font-weight: 600; vertical-alignment: center;
+    }
+    if !root.searching: Rectangle {
+        x: 12px; y: 52px; width: parent.width - 24px; height: 37px;
+        border-radius: 10px; background: Theme.background;
+        HorizontalLayout {
+            padding: 3px; spacing: 3px;
+            BrowseTab { label: "Files"; selected: root.mode == 2; clicked => { root.select-tab(2); } }
+            BrowseTab { label: "Media"; selected: root.mode == 4; clicked => { root.select-tab(4); } }
+            BrowseTab { label: "Links"; selected: root.mode == 3; clicked => { root.select-tab(3); } }
+        }
+    }
+
+    results := ThemedScroll {
+        x: 12px; y: root.results-top; width: root.width - 24px;
+        height: max(0px, root.height - self.y - root.feedback-height - 10px);
+        content-height: root.results-size;
+        for item[index] in root.items: Action {
+            x: 0px; y: index * root.result-height; width: parent.width; height: root.result-height - 2px;
+            label: item.title; border-radius: 8px;
+            background: self.hovered || self.focused ? Theme.selected : transparent;
+            animate background { duration: 100ms; }
+            Image {
+                visible: !root.searching && !root.media;
+                x: 11px; y: 15px; width: 18px; height: 18px; colorize: Theme.muted;
+                source: root.mode == 3 ? @image-url("icons/link.svg") : @image-url("icons/file.svg");
+            }
+            if root.media: Rectangle {
+                x: 6px; y: 5px; width: 100px; height: 62px;
+                border-radius: 7px; clip: true;
+                background: Theme.background;
+                property <bool> has-preview: item.preview.width > 0;
+                if self.has-preview: Image {
+                    width: parent.width; height: parent.height;
+                    source: item.preview; image-fit: cover;
+                }
+                if !self.has-preview: Image {
+                    width: 21px; height: 21px;
+                    x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+                    colorize: Theme.muted;
+                    source: item.media-kind == "video" ? @image-url("icons/video.svg") :
+                            item.media-kind == "audio" ? @image-url("icons/audio.svg") : @image-url("icons/picture.svg");
+                }
+                if self.has-preview && item.media-kind == "video": Rectangle {
+                    width: 22px; height: 22px;
+                    x: parent.width - self.width - 4px; y: parent.height - self.height - 4px;
+                    border-radius: 5px; background: #000a;
+                    Image { x: 4px; y: 4px; width: 14px; height: 14px; source: @image-url("icons/play.svg"); colorize: white; }
+                }
+            }
+            Text {
+                x: root.media ? 118px : root.searching ? 10px : 39px; y: root.media ? 17px : 6px; width: parent.width - self.x - 20px; height: 20px;
+                text: item.title; color: Theme.text; font-family: "Flint UI"; font-size: 14px; overflow: elide;
+            }
+            Text {
+                x: root.media ? 118px : root.searching ? 10px : 39px; y: root.media ? 38px : 27px; width: parent.width - self.x - 20px; height: 16px;
+                text: item.detail; color: Theme.muted; font-family: "Flint UI"; font-size: 11px; overflow: elide;
+            }
+            clicked => { root.jump-to(item.conversation, item.key); }
+        }
+        if root.more: BrowseTab {
+            x: 0px; y: root.items.length * root.result-height + 5px; width: parent.width;
+            label: "Load more"; clicked => { root.next-page(); }
+        }
+    }
+    Text {
+        visible: root.feedback != ""; x: 17px; y: results.y + results.height;
+        width: root.width - 34px; height: root.feedback-height;
+        text: root.feedback; color: Theme.muted; font-family: "Flint UI"; font-size: 13px;
+        vertical-alignment: center; overflow: elide;
+    }
+}

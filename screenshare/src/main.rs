@@ -4,6 +4,7 @@ use std::{collections::HashMap, path::PathBuf};
 slint::include_modules!();
 
 mod backend;
+mod call_video;
 #[cfg(test)]
 #[path = "../android/src/mobile_downloads.rs"]
 mod android_downloads;
@@ -156,9 +157,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let download_hub = hub.clone();
     app.on_chat_fetch_attachment(move |id| {
         if let Some(app) = weak.upgrade() {
-            match download_hub.request_download(app.get_chat_active_id().as_str(), id) {
-                Ok(()) => app.set_chat_status("Downloading attachment…".into()),
-                Err(error) => app.set_chat_status(error.into()),
+            if let Err(error) = download_hub.request_download(app.get_chat_active_id().as_str(), id) {
+                app.set_chat_status(error.into());
             }
         }
     });
@@ -166,9 +166,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let extra_hub = hub.clone();
     app.on_chat_fetch_attachment_at(move |id, index| {
         if let Some(app) = weak.upgrade() {
-            match extra_hub.request_download_at(app.get_chat_active_id().as_str(), id, index) {
-                Ok(()) => app.set_chat_status("Downloading attachment…".into()),
-                Err(error) => app.set_chat_status(error.into()),
+            if let Err(error) = extra_hub.request_download_at(app.get_chat_active_id().as_str(), id, index) {
+                app.set_chat_status(error.into());
             }
         }
     });
@@ -288,19 +287,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         },
     );
-    let video_timer = slint::Timer::default();
-    let weak = app.as_weak();
-    let video_hub = hub.clone();
-    let mut last_video: Option<std::sync::Weak<screenshare::rtc::Rtc>> = None;
-    video_timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(16), move || {
-        let Some(app) = weak.upgrade() else { return };
-        if let Some(rtc) = video_hub.rtc() {
-            let same = last_video.as_ref().and_then(|v| v.upgrade()).is_some_and(|old| std::sync::Arc::ptr_eq(&old, &rtc));
-            if !same { app.set_call_remote_frame(slint::Image::default()); last_video = Some(std::sync::Arc::downgrade(&rtc)); }
-            let frame = rtc.remote.lock().unwrap().take();
-            if let Some(frame) = frame { app.set_call_remote_frame(backend::frame_image(frame)); }
-        } else if last_video.take().is_some() { app.set_call_remote_frame(slint::Image::default()); }
-    });
+    call_video::setup(&app, hub.clone());
     if let Ok(colors) = read_palette(&palette_path()) {
         apply_palette(&app, colors);
         app.global::<Theme>().set_matugen(true);

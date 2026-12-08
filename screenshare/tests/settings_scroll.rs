@@ -5,7 +5,7 @@ use slint::{
     },
     ComponentHandle,
 };
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc, time::Duration};
 slint::include_modules!();
 struct Headless(Rc<MinimalSoftwareWindow>);
 impl Platform for Headless {
@@ -13,6 +13,87 @@ impl Platform for Headless {
         Ok(self.0.clone())
     }
 }
+
+#[test]
+fn wheel_animation_advances_on_a_144_hz_clock() -> Result<(), Box<dyn std::error::Error>> {
+    struct FrameClock {
+        window: Rc<MinimalSoftwareWindow>,
+        elapsed: Rc<Cell<Duration>>,
+    }
+    impl Platform for FrameClock {
+        fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+            Ok(self.window.clone())
+        }
+
+        fn duration_since_start(&self) -> Duration {
+            self.elapsed.get()
+        }
+    }
+
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    let elapsed = Rc::new(Cell::new(Duration::from_secs(1)));
+    slint::platform::set_platform(Box::new(FrameClock {
+        window: window.clone(),
+        elapsed: elapsed.clone(),
+    }))?;
+    let app = AppWindow::new()?;
+    app.set_login_visible(false);
+    app.set_page(2);
+    window.set_size(slint::LogicalSize::new(1000.0, 740.0));
+    app.show()?;
+    let draw = || {
+        slint::platform::update_timers_and_animations();
+        let mut pixels = vec![slint::Rgb8Pixel::default(); 1000 * 740];
+        window.window().request_redraw();
+        window.draw_if_needed(|renderer| {
+            renderer.render(&mut pixels, 1000);
+        });
+        slint::platform::update_timers_and_animations();
+        app.get_settings_visual_scroll_position()
+    };
+    draw();
+    elapsed.set(Duration::from_millis(1020));
+    draw();
+    let start = Duration::from_millis(1250);
+    elapsed.set(start);
+    let initial = draw();
+    app.window().dispatch_event(WindowEvent::PointerScrolled {
+        position: slint::LogicalPosition::new(950.0, 400.0),
+        delta_x: 0.0,
+        delta_y: -10.0,
+    });
+    assert_eq!(app.get_settings_scroll_position(), -100.0);
+    let mut previous = draw();
+    let mut changes = 0;
+    for frame in 1..=13 {
+        elapsed.set(start + Duration::from_secs_f64(frame as f64 / 144.0));
+        let next = draw();
+        changes += usize::from(next != previous);
+        previous = next;
+    }
+    assert!(changes >= 8, "expected intermediate frames, saw {changes}");
+    assert_ne!(previous, initial);
+    assert!((previous + 100.0).abs() < 0.1, "scroll settled at {previous}");
+    elapsed.set(start + Duration::from_millis(150));
+    assert_eq!(draw(), previous, "scroll position should stay settled");
+
+    let theme = app.global::<Theme>();
+    let dark = theme.get_background();
+    theme.set_light(true);
+    draw();
+    elapsed.set(start + Duration::from_millis(220));
+    draw();
+    let halfway = theme.get_background();
+    assert_ne!(halfway, dark, "the palette must interpolate");
+    assert_ne!(halfway, theme.get_target_background(), "the palette must not jump to its target");
+    theme.set_light(false);
+    draw();
+    elapsed.set(start + Duration::from_millis(420));
+    draw();
+    assert_eq!(theme.get_background(), dark, "reversing a theme change must settle at the latest palette");
+    Ok(())
+}
+
 #[test]
 fn settings_wheel_speed_is_consistent_through_capture() -> Result<(), Box<dyn std::error::Error>> {
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
@@ -60,7 +141,7 @@ fn settings_wheel_speed_is_consistent_through_capture() -> Result<(), Box<dyn st
         let expected_step = *wheel_step.get_or_insert(step);
         assert_eq!(
             step, -100.0,
-            "Settings wheel movement must match the current shared speed"
+            "{name}: Settings wheel movement must match the current shared speed"
         );
         assert!(
             step < 0.0,

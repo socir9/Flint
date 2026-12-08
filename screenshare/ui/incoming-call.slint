@@ -1,7 +1,7 @@
 import { MediaSlider } from "media.slint";
-import { Theme, Action } from "widgets.slint";
+import { Theme, Action, MotionEntrance } from "widgets.slint";
 import { ChatContact } from "chat.slint";
-export component IncomingCall inherits Rectangle {
+export component IncomingCall inherits MotionEntrance {
     in property <ChatContact> contact;
     in property <float> size-percent: 100;
     in property <bool> preview;
@@ -12,8 +12,8 @@ export component IncomingCall inherits Rectangle {
     TouchArea { }
     card := Rectangle {
         private property <float> scale: min(max(75, min(150, root.size-percent)) / 100, min((root.width - 24px) / 280px, (root.height - 24px) / 300px));
-        private property <float> text-scale: min(1.1, self.scale);
-        private property <float> control-scale: min(1.15, self.scale);
+        private property <float> text-scale: self.scale;
+        private property <float> control-scale: self.scale;
         drop-shadow-blur: 28px; drop-shadow-offset-y: 10px; drop-shadow-color: #00000080;
         width: 280px * self.scale; height: 300px * self.scale;
         x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;

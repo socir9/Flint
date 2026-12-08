@@ -14,6 +14,7 @@ export struct ChatReaction { emoji:string,count:int,own:bool }
 export struct ChatAttachment {index:int,name:string,size:string,path:string,kind:string,preview:image}
 export struct ChatMessage {
     reply-label: string,
+    date-label: string,
     receipt: string,
     extra-attachments: [ChatAttachment],
     reactions: [ChatReaction],
@@ -361,6 +362,7 @@ export component ChatPanel inherits Rectangle {
     changed prepend-revision => { root.preserve-anchor = true; }
     in property <bool> has-older;
     callback load-older();
+    callback load-latest();
     callback scroll-range-changed(length);
     out property <length> scroll-range: history.max-scroll;
     changed scroll-range => {
@@ -470,31 +472,56 @@ export component ChatPanel inherits Rectangle {
         content-y <=> root.scroll-position;
         message-list := VerticalLayout {
             width: parent.width; spacing: 6px; padding-bottom: 12px;
-            for message in root.messages: MessageRow {
-                // Geometry is in content coordinates; include half a screen of
-                // prefetch on either side, never the complete loaded history.
-                media-conversation: root.active-id;
-                changed media-conversation => { root.media-interest(root.active-id, self.message.id, self.media-priority); }
-                property <int> media-priority: self.y + self.height >= -history.content-y && self.y <= -history.content-y + history.height ? 0 : self.y + self.height >= -history.content-y - history.height / 2 && self.y <= -history.content-y + history.height * 1.5 ? 1 : 2;
-                init => { root.media-interest(root.active-id, self.message.id, self.media-priority); }
-                changed media-priority => { root.media-interest(root.active-id, self.message.id, self.media-priority); }
-                changed message => { root.media-interest(root.active-id, self.message.id, self.media-priority); }
-                media-viewport-top: history.absolute-position.y;
-                media-viewport-bottom: history.absolute-position.y + history.height;
-                media-prefetch: history.height / 2;
-                attachment-interest(id,index,priority) => { root.media-attachment-interest(root.active-id,id,index,priority); }
-                message: message; avatar: message.outgoing ? root.self-avatar : root.active-avatar; self-name: root.self-name; avatar-initial: root.self-initial;
-                reply(id) => { root.reply-message(id); composer.focus(); }
-                edit(id) => { root.edit-message(id); composer.focus(); }
-                copy(value) => { root.copy-text(value); }
-                delete(id) => { root.delete-message(id); }
-                hide(id) => { root.hide-message(id); }
-                open-media(path) => { root.open-media(path); }
-                preview-attachment(id) => { root.preview-attachment(id); }
-                download-attachment(id) => { root.download-attachment(id); }
-                preview-attachment-at(id, index) => { root.preview-attachment-at(id, index); }
-                download-attachment-at(id, index) => { root.download-attachment-at(id, index); }
+            for message in root.messages: Rectangle {
+                height: row.height + row.y;
+                if message.date-label != "": Text {
+                    width: parent.width; height: 24px; text: message.date-label;
+                    color: Theme.muted; font-size: 12px; horizontal-alignment: center; vertical-alignment: center;
+                }
+                row := MessageRow {
+                    width: parent.width; y: message.date-label == "" ? 0px : 24px;
+                    media-conversation: root.active-id;
+                    changed media-conversation => { root.media-interest(root.active-id, self.message.id, self.media-priority); }
+                    property <int> media-priority: self.y + self.height >= -history.content-y && self.y <= -history.content-y + history.height ? 0 : self.y + self.height >= -history.content-y - history.height / 2 && self.y <= -history.content-y + history.height * 1.5 ? 1 : 2;
+                    init => { root.media-interest(root.active-id, self.message.id, self.media-priority); }
+                    changed media-priority => { root.media-interest(root.active-id, self.message.id, self.media-priority); }
+                    changed message => { root.media-interest(root.active-id, self.message.id, self.media-priority); }
+                    media-viewport-top: history.absolute-position.y;
+                    media-viewport-bottom: history.absolute-position.y + history.height;
+                    media-prefetch: history.height / 2;
+                    attachment-interest(id,index,priority) => { root.media-attachment-interest(root.active-id,id,index,priority); }
+                    message: message; avatar: message.outgoing ? root.self-avatar : root.active-avatar; self-name: root.self-name; avatar-initial: root.self-initial;
+                    reply(id) => { root.reply-message(id); composer.focus(); }
+                    edit(id) => { root.edit-message(id); composer.focus(); }
+                    copy(value) => { root.copy-text(value); }
+                    delete(id) => { root.delete-message(id); }
+                    hide(id) => { root.hide-message(id); }
+                    open-media(path) => { root.open-media(path); }
+                    preview-attachment(id) => { root.preview-attachment(id); }
+                    download-attachment(id) => { root.download-attachment(id); }
+                }
             }
+        }
+    }
+    if root.scroll-position > -history.max-scroll + 80px && history.height >= 56px: Action {
+        x: history.x + history.width - self.width - 18px;
+        y: history.y + history.height - self.height - 8px;
+        width: 116px; height: 44px; border-radius: 22px;
+        label: "Jump to latest";
+        focus-on-click: false;
+        background: self.down ? Theme.accent.darker(12%) : Theme.accent;
+        animate background { duration: 100ms; }
+        Text {
+            text: parent.label;
+            color: Theme.on-accent; font-size: 13px;
+            width: parent.width; height: parent.height;
+            horizontal-alignment: center; vertical-alignment: center;
+        }
+        clicked => {
+            root.follow-tail = true;
+            root.preserve-anchor = false;
+            root.scroll-position = -history.max-scroll;
+            root.load-latest();
         }
     }
     if root.messages.length == 0 && history.height >= 160px: Rectangle {
@@ -555,6 +582,7 @@ export component ChatPanel inherits Rectangle {
             label: root.editing ? "Save message" : "Send message";
             enabled: root.editing || root.draft != "" || root.pending-attachment != "";
             background: !self.enabled ? Theme.accent.with-alpha(0.45) : self.down ? Theme.accent.darker(12%) : self.hovered ? Theme.accent.brighter(12%) : Theme.accent;
+            animate background { duration: 100ms; }
             Image { x: 12px; y: 12px; width: 24px; height: 24px; source: @image-url("icons/send.svg"); colorize: Theme.on-accent; }
             clicked => { root.send(); }
         }

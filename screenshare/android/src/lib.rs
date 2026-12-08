@@ -4,6 +4,8 @@ use std::path::PathBuf;
 slint::include_modules!();
 #[path = "../../src/backend.rs"]
 pub mod backend;
+#[path = "../../src/call_video.rs"]
+mod call_video;
 #[path = "mobile_sounds.rs"]
 pub mod call_sounds;
 mod capture;

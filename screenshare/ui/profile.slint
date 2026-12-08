@@ -1,4 +1,4 @@
-import { Theme, Action, ThemedScroll } from "widgets.slint";
+import { Theme, Action, ThemedScroll, MotionEntrance } from "widgets.slint";
 
 export global ProfileRendering {
     in-out property <bool> ready;
@@ -20,7 +20,7 @@ export component ProfileAvatar inherits Rectangle {
     Rectangle {
         width: parent.width; height: parent.height; border-radius: self.width / 2; clip: true;
         background: Theme.selected;
-        Image { width: parent.width; height: parent.height; source: ProfileRendering.ready ? ProfileRendering.circle(root.picture) : root.picture; image-fit: cover; visible: root.has-picture; }
+        Image { width: parent.width; height: parent.height; source: ProfileRendering.ready ? ProfileRendering.circle(root.picture) : root.picture; image-fit: cover; image-rendering: smooth; visible: root.has-picture; }
         Text { width: parent.width; height: parent.height; text: root.initial; color: Theme.text; font-size: parent.width / 2.5; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; visible: !root.has-picture; }
     }
     Rectangle {
@@ -28,7 +28,7 @@ export component ProfileAvatar inherits Rectangle {
         x: parent.width - self.width; y: parent.height - self.height;
         width: parent.width * 0.29; height: self.width; border-radius: self.width / 2;
         border-width: 3px; border-color: Theme.surface;
-        background: root.status == 0 ? #05d99b : root.status == 1 ? #ffc743 : root.status == 2 ? #ff475c : Theme.surface;
+        background: root.status == 0 ? #05d99b : root.status == 1 ? #ffc743 : root.status == 2 ? #ff475c : Theme.surface; animate background { duration: 120ms; }
         if root.status == 3: Rectangle { x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 8px; border-radius: self.width / 2; border-width: 1px; border-color: Theme.muted; }
     }
 }
@@ -48,7 +48,7 @@ export component ProfilePill inherits Action {
     private property <image> empty-background;
     border-radius: self.height / 2; border-width: 1px; border-color: custom-background ? primary.brighter(25%) : self.hovered ? Theme.accent : Theme.line; clip: true;
     background: !custom-background ? (self.hovered ? Theme.selected : Theme.surface) : ProfileRendering.ready ? transparent : style == 0 ? primary : @linear-gradient(110deg, primary, secondary);
-    if root.custom-background && ProfileRendering.ready: Image {
+    if ProfileRendering.ready: Image { opacity: root.custom-background ? 1 : 0; animate opacity { duration: 110ms; easing: ease-out; }
         width: parent.width; height: parent.height;
         source: ProfileRendering.pill(root.style == 2 ? root.background-picture : root.empty-background, root.primary, root.style == 0 ? root.primary : root.secondary, self.width / 1px, self.height / 1px);
         image-fit: fill;
@@ -88,11 +88,12 @@ export component ProfileSwatch inherits Action {
     if ProfileRendering.ready: Image { width: parent.width; height: parent.height; source: ProfileRendering.swatch(root.primary, root.gradient ? root.primary.brighter(45%) : root.primary); image-fit: fill; }
 }
 
-export component ProfilePage inherits Rectangle {
+export component ProfilePage inherits MotionEntrance {
     in-out property <string> username: "alex";
     in property <string> preview-name: "alex";
     in property <string> initial: "A";
     in property <image> picture;
+    in property <image> small-picture;
     in property <bool> has-picture: true;
     in property <image> background-picture;
     in property <int> style: 1;
@@ -116,29 +117,33 @@ export component ProfilePage inherits Rectangle {
     callback select-status(int);
     callback account-action(string);
     private property <length> scroll-y: 0px;
+    private property <float> stacked-progress: root.stacked ? 1 : 0;
+    animate stacked-progress { duration: 105ms; easing: ease-out; }
     changed stacked => { root.scroll-y = 0px; }
     scroller := ThemedScroll {
         x: 0px; y: 0px; width: parent.width; height: parent.height;
         content-height: panels.height + 24px; content-y <=> root.scroll-y;
         panels := Rectangle {
             x: 24px; y: 0px; width: parent.width - 48px;
-            height: root.stacked ? account.y + account.height : max(status-card.y + status-card.height, account.y + account.height);
-            private property <length> left-width: root.stacked ? self.width : (self.width - 16px) * 0.53;
-            private property <length> right-width: root.stacked ? self.width : self.width - self.left-width - 16px;
+            height: max(status-card.y + status-card.height, account.y + account.height);
+            private property <length> left-column: (self.width - 16px) * 0.53;
+            private property <length> right-x: (self.left-column + 16px) * (1 - root.stacked-progress);
+            private property <length> left-width: self.left-column * (1 - root.stacked-progress) + self.width * root.stacked-progress;
+            private property <length> right-width: self.width - self.right-x;
             Text { y: 30px; width: parent.width; text: "Profile"; color: Theme.text; font-size: 32px; font-weight: 600; horizontal-alignment: center; }
             Text { y: 76px; width: parent.width; text: "Customize how your profile appears in Flint."; color: Theme.muted; font-size: 14px; horizontal-alignment: center; wrap: word-wrap; }
             ProfileCard {
                 x: 0px; y: 116px; width: parent.width; height: 130px; title: "Profile preview";
                 ProfilePill { x: (parent.width - self.width) / 2; y: 43px; width: min(218px, parent.width - 40px); height: 72px;
                     label: "Profile preview for " + root.preview-name;
-                    picture: root.picture; has-picture: root.has-picture; initial: root.initial; name: root.preview-name;
+                    picture: root.small-picture; has-picture: root.has-picture; initial: root.initial; name: root.preview-name;
                     status: root.status; style: root.style; primary: root.primary; secondary: root.secondary; background-picture: root.background-picture;
                 }
             }
             picture-card := ProfileCard {
                 x: 0px; y: 264px; width: panels.left-width; height: 170px;
                 title: "Profile picture"; description: "This will be shown in your profile pill and to others.";
-                ProfileAvatar { x: 18px; y: 78px; width: 72px; height: 72px; picture: root.picture; has-picture: root.has-picture; initial: root.initial; status: root.status; }
+                ProfileAvatar { x: 18px; y: 78px; width: 72px; height: 72px; picture: root.small-picture; has-picture: root.has-picture; initial: root.initial; status: root.status; }
                 ProfileButton { x: 106px; y: 97px; width: min(154px, (parent.width - 136px) * 0.6); height: 42px; label: "Change picture"; icon: @image-url("icons/picture.svg"); enabled: !root.picker-busy;
                     accelerate-scroll: true; scroll-position <=> root.scroll-y; scroll-range: scroller.max-scroll; clicked => { root.choose-picture(); } }
                 ProfileButton { x: 116px + min(154px, (parent.width - 136px) * 0.6); y: 97px; width: min(110px, (parent.width - 136px) * 0.4); height: 42px; label: "Remove"; icon: @image-url("icons/delete.svg"); enabled: root.has-picture && !root.picker-busy;
@@ -186,7 +191,7 @@ export component ProfilePage inherits Rectangle {
                 }
             }
             username-card := ProfileCard {
-                x: root.stacked ? 0px : panels.left-width + 16px; y: root.stacked ? status-card.y + status-card.height + 18px : picture-card.y;
+                x: panels.right-x; y: picture-card.y * (1 - root.stacked-progress) + (status-card.y + status-card.height + 18px) * root.stacked-progress;
                 width: panels.right-width; height: 150px; title: "Username"; description: "This is how you appear to others on Flint.";
                 Rectangle { x: 18px; y: 78px; width: parent.width - 36px; height: 44px; border-radius: 9px; border-width: 1px; border-color: root.username-valid ? Theme.line : #ff475c; background: Theme.surface;
                     Image { x: 14px; y: 11px; width: 22px; height: 22px; source: @image-url("icons/user.svg"); colorize: Theme.muted; }
@@ -199,7 +204,7 @@ export component ProfilePage inherits Rectangle {
                 }
             }
             account := ProfileCard {
-                x: root.stacked ? 0px : panels.left-width + 16px; y: username-card.y + username-card.height + 18px;
+                x: panels.right-x; y: username-card.y + username-card.height + 18px;
                 width: panels.right-width; height: 314px; title: "Account"; description: "Manage your account information.";
                 Rectangle { x: 18px; y: 76px; width: parent.width - 36px; height: 138px; border-radius: 9px; border-width: 1px; border-color: Theme.line;
                     for label[index] in ["Email", "Change password", "Sign out"]: Action {
@@ -227,14 +232,14 @@ export component ProfilePage inherits Rectangle {
     Text { x: 24px; y: parent.height - 22px; width: parent.width - 48px; height: 18px; text: root.feedback; color: Theme.muted; font-size: 11px; overflow: elide; }
 }
 
-export component ProfileAccountDialog inherits Rectangle {
+export component ProfileAccountDialog inherits MotionEntrance {
     in property <string> action;
     in-out property <string> email;
     in property <string> error;
     callback dismissed();
     callback save-email(string);
     callback sign-out();
-    background: #00000080;
+
     forward-focus: input;
     init => { input.focus(); }
     TouchArea { clicked => { root.dismissed(); } }
@@ -272,7 +277,7 @@ component ColorChannel inherits Rectangle {
     Text { x: 0px; y: 0px; width: 20px; height: parent.height; text: root.label; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
     track := Rectangle {
         x: 26px; y: 12px; width: parent.width - 68px; height: 10px; border-radius: 5px;
-        background: @linear-gradient(90deg, root.start-color, root.end-color);
+        background: @linear-gradient(90deg, root.start-color, root.end-color); animate background { duration: 85ms; }
         Rectangle { x: root.value / 255 * (parent.width - 14px); y: -2px; width: 14px; height: 14px; border-radius: 7px; background: Theme.text; border-width: 2px; border-color: keys.has-focus ? Theme.accent : Theme.surface; }
     }
     Text { x: parent.width - 36px; width: 36px; height: parent.height; text: round(root.value); color: Theme.muted; font-size: 12px; vertical-alignment: center; horizontal-alignment: right; }
@@ -312,7 +317,7 @@ export component ProfileColorEditor inherits Rectangle {
         edited(value) => { root.channel-edited(index, value); }
     }
 }
-export component ProfileColorDialog inherits Rectangle {
+export component ProfileColorDialog inherits MotionEntrance {
     in property <bool> gradient: true;
     in property <color> primary;
     in property <color> secondary;
@@ -323,7 +328,7 @@ export component ProfileColorDialog inherits Rectangle {
     callback channel-edited(int, int, float);
     callback applied();
     callback dismissed();
-    background: #00000080;
+
     forward-focus: scope;
     init => { scope.focus(); }
     TouchArea { clicked => { root.dismissed(); } }

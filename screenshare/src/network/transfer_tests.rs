@@ -159,6 +159,71 @@ async fn multipart_restart_skips_confirmed_parts_renews_expired_urls_and_checks_
 }
 
 #[tokio::test]
+async fn chat_cache_uses_one_request_and_verifies_modern_and_legacy_downloads() {
+    use sha2::{Digest, Sha256};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let content = "fixture bytes";
+    let size = content.len() as u64;
+    let checksum = format!("{:x}", Sha256::digest(content));
+    let tag = format!("\"sha256:{checksum}\"");
+    let modern = Uuid::new_v4();
+    let legacy = Uuid::new_v4();
+    let corrupt = Uuid::new_v4();
+    let metadata_calls = Arc::new(AtomicUsize::new(0));
+    let calls = metadata_calls.clone();
+    let app = Router::new()
+        .route("/api/v1/uploads/{id}", get(move |Path(id): Path<Uuid>| {
+            let checksum = checksum.clone();
+            let calls = calls.clone();
+            async move {
+                assert_eq!(id, legacy);
+                calls.fetch_add(1, Ordering::SeqCst);
+                axum::Json(json!({
+                    "id": id, "state": "ready", "filename": "fixture.jpg",
+                    "actual_size": size, "checksum_sha256": checksum
+                }))
+            }
+        }))
+        .route("/api/v1/uploads/{id}/content", get(move |Path(id): Path<Uuid>, headers: HeaderMap| {
+            let tag = tag.clone();
+            async move {
+                assert_eq!(headers.get(header::AUTHORIZATION).unwrap(), "Bearer synthetic-transfer-token");
+                let mut response_headers = HeaderMap::new();
+                if id != legacy {
+                    response_headers.insert(header::ETAG, tag.parse().unwrap());
+                }
+                (response_headers, if id == corrupt { "changed bytes" } else { content })
+            }
+        }));
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let api = fixture_api(&address).await;
+    let attachment = |upload_id, size| Attachment {
+        id: Uuid::new_v4(),
+        upload_id,
+        filename: "fixture.jpg".into(),
+        content_type: "image/jpeg".into(),
+        size,
+        scan_status: String::new(),
+        voice: None,
+    };
+    for (id, expected_metadata_calls) in [(modern, 0), (legacy, 1)] {
+        let file = api.cache_chat_attachment(&attachment(id, size), None, CancellationToken::new()).await.unwrap();
+        assert_eq!(std::fs::read(file.file.path()).unwrap(), content.as_bytes());
+        assert_eq!(metadata_calls.load(Ordering::SeqCst), expected_metadata_calls);
+    }
+    for (id, length, error) in [(modern, size + 1, "media_size"), (corrupt, size, "media_integrity")] {
+        assert_eq!(
+            api.cache_chat_attachment(&attachment(id, length), None, CancellationToken::new())
+                .await.err().unwrap().code,
+            error,
+        );
+    }
+    server.abort();
+}
+
+#[tokio::test]
 async fn private_download_restart_uses_range_and_rejects_corruption() {
     use sha2::{Digest, Sha256};
     let bytes = vec![31u8; 9 * 1024 * 1024 + 7];

@@ -6,6 +6,9 @@ use std::process::Stdio;
 use std::sync::mpsc;
 
 const SOUND: &[u8] = include_bytes!("../notification-sound.mp3");
+// The short notification pop has a much sharper peak than the longer call sounds.
+// Keep the user's App volume as the master control, with a gentler notification level.
+const NOTIFICATION_GAIN: f32 = 0.45;
 
 /// Keep audio decoding and playback off the UI thread. The bounded queue and
 /// drain coalesce message bursts rather than stacking sounds over one another.
@@ -37,7 +40,7 @@ pub fn setup(app: &crate::AppWindow, preferences: settings::Preferences) {
     let weak = app.as_weak();
     app.on_chat_notification(move || {
         if let Some(app) = weak.upgrade() {
-            let volume = app.get_app_volume().clamp(0.0, 100.0);
+            let volume = app.get_app_volume().clamp(0.0, 100.0) * NOTIFICATION_GAIN;
             if volume > 0.0 {
                 let _ = sender.try_send((settings::selected(&preferences, 0), volume));
             }

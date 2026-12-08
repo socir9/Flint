@@ -40,6 +40,9 @@ pub use capture_settings::CaptureSettings;
 mod conversation;
 #[path = "chat/avatar_cache.rs"]
 mod avatar_cache;
+#[cfg(not(target_os = "android"))]
+#[path = "chat/browse.rs"]
+pub mod browse;
 pub use capture_settings::{AudioSettings, CameraSettings};
 
 #[derive(Clone, Debug, Default)]
@@ -162,9 +165,85 @@ pub struct Message {
     pub author: String,
     pub body: String,
     pub time: String,
+    pub sent_at: Option<i64>,
     pub outgoing: bool,
     pub edited: bool,
     pub attachment: Option<Attachment>,
+}
+
+fn same_message_group(first: &Message, current: &Message) -> bool {
+    if first.conversation != current.conversation
+        || first.outgoing != current.outgoing
+        || first.author != current.author
+    {
+        return false;
+    }
+    match (first.sent_at, current.sent_at) {
+        (Some(before), Some(after)) => after
+            .checked_sub(before)
+            .is_some_and(|seconds| (0..=300).contains(&seconds)),
+        (None, None) => {
+            let minutes = |label: &str| {
+                let (hour, minute) = label.split_once(':')?;
+                let hour = hour.parse::<i64>().ok()?;
+                let minute = minute.parse::<i64>().ok()?;
+                (hour < 24 && minute < 60).then_some(hour * 60 + minute)
+            };
+            minutes(&first.time)
+                .zip(minutes(&current.time))
+                .is_some_and(|(before, after)| (0..=5).contains(&(after - before)))
+        }
+        _ => false,
+    }
+}
+
+fn grouped_within_five_minutes(group_start: &mut Option<Message>, current: &Message) -> bool {
+    let grouped = group_start
+        .as_ref()
+        .is_some_and(|first| same_message_group(first, current));
+    if !grouped {
+        *group_start = Some(current.clone());
+    }
+    grouped
+}
+
+#[cfg(test)]
+mod message_group_tests {
+    use super::{grouped_within_five_minutes, same_message_group, Message};
+
+    fn message(author: &str, time: &str, sent_at: Option<i64>) -> Message {
+        Message {
+            id: 1,
+            conversation: "chat".into(),
+            author: author.into(),
+            body: "hello".into(),
+            time: time.into(),
+            sent_at,
+            outgoing: false,
+            edited: false,
+            attachment: None,
+        }
+    }
+
+    #[test]
+    fn consecutive_messages_group_for_five_minutes_only() {
+        let first = message("alex", "23:58", Some(86_280));
+        assert!(same_message_group(&first, &message("alex", "00:03", Some(86_580))));
+        assert!(!same_message_group(&first, &message("alex", "00:03", Some(86_581))));
+        assert!(!same_message_group(&first, &message("alex", "23:57", Some(86_279))));
+        assert!(!same_message_group(&first, &message("mika", "00:00", Some(86_400))));
+        assert!(!same_message_group(&first, &message("alex", "23:59", Some(172_740))));
+
+        let demo = message("alex", "10:54", None);
+        assert!(same_message_group(&demo, &message("alex", "10:59", None)));
+        assert!(!same_message_group(&demo, &message("alex", "11:00", None)));
+
+        let mut group_start = None;
+        assert!(!grouped_within_five_minutes(&mut group_start, &message("alex", "10:00", Some(0))));
+        assert!(grouped_within_five_minutes(&mut group_start, &message("alex", "10:04", Some(240))));
+        assert!(!grouped_within_five_minutes(&mut group_start, &message("alex", "10:06", Some(360))));
+        assert!(grouped_within_five_minutes(&mut group_start, &message("alex", "10:07", Some(420))));
+    }
 }
 
 /// Events accepted from a future network worker. The UI thread applies them.
@@ -206,6 +285,12 @@ pub enum ChatEvent {
         conversation: String,
         id: i32,
         index: i32,
+    },
+    AttachmentFailed {
+        conversation: String,
+        id: i32,
+        index: i32,
+        error: String,
     },
     EditFailed {
         conversation: String,
@@ -317,6 +402,35 @@ pub struct Reaction {
 pub trait ChatBackend {
     fn resumed_call(&self) -> Option<(String, bool, bool)> {
         None
+    }
+    #[cfg(not(target_os = "android"))]
+    fn search_chat(&self, query: browse::Query) -> Result<browse::SearchReceiver, String> {
+        Ok(browse::search_loaded(self, query))
+    }
+    #[cfg(not(target_os = "android"))]
+    fn preload_attachment(&self, _conversation: &str, _id: i32, _index: i32) -> bool {
+        false
+    }
+    #[cfg(not(target_os = "android"))]
+    fn browse_preview(
+        &self,
+        conversation: &str,
+        key: &str,
+        index: usize,
+        _kind: &str,
+        cancel: tokio_util::sync::CancellationToken,
+    ) -> Option<browse::PreviewReceiver> {
+        let id = self.resolve_message_key(conversation, key)?;
+        let file = self.attachments(conversation, id).into_iter().nth(index)?;
+        browse::local_preview(file, cancel)
+    }
+    #[cfg(not(target_os = "android"))]
+    fn message_key(&self, _conversation: &str, id: i32) -> Option<String> { Some(id.to_string()) }
+    #[cfg(not(target_os = "android"))]
+    fn resolve_message_key(&self, _conversation: &str, key: &str) -> Option<i32> { key.parse().ok() }
+    #[cfg(not(target_os = "android"))]
+    fn reply_key(&self, conversation: &str, id: i32) -> Option<String> {
+        self.reply_to(conversation, id).and_then(|reply| self.message_key(conversation, reply))
     }
     fn message_read(&self, _conversation: &str, _id: i32) -> bool {
         false
@@ -501,6 +615,7 @@ pub struct DemoBackend {
     contacts: Vec<Contact>,
     messages: Vec<Message>,
     replies: HashMap<(String, i32), i32>,
+    reactions: HashMap<(String, i32), Vec<Reaction>>,
     next_id: i32,
     active_call: Option<String>,
     incoming_call: Option<(String, String)>,
@@ -569,6 +684,7 @@ impl DemoBackend {
                 author: if outgoing { "You" } else { contact }.into(),
                 body: body.into(),
                 time: time.into(),
+                sent_at: None,
                 outgoing,
                 edited: false,
                 attachment: None,
@@ -585,6 +701,7 @@ impl DemoBackend {
             camera_settings: None,
             audio_settings: AudioSettings::default(),
             replies: HashMap::new(),
+            reactions: HashMap::new(),
         }
     }
     fn contact_exists(&self, id: &str) -> bool {
@@ -598,6 +715,22 @@ impl DemoBackend {
     }
 }
 impl ChatBackend for DemoBackend {
+    fn reactions(&self, conversation: &str, id: i32) -> Vec<Reaction> {
+        self.reactions.get(&(conversation.into(), id)).cloned().unwrap_or_default()
+    }
+    fn toggle_reaction(&mut self, conversation: &str, id: i32, emoji: &str) -> Result<(), String> {
+        if !self.messages.iter().any(|m| m.conversation == conversation && m.id == id) {
+            return Err("Message not found.".into());
+        }
+        let reactions = self.reactions.entry((conversation.into(), id)).or_default();
+        if let Some(index) = reactions.iter().position(|r| r.emoji == emoji) {
+            reactions.remove(index);
+        } else {
+            reactions.push(Reaction { emoji: emoji.into(), count: 1, own: true });
+        }
+        Ok(())
+    }
+
     fn reply_to(&self, conversation: &str, id: i32) -> Option<i32> {
         self.replies.get(&(conversation.into(), id)).copied()
     }
@@ -760,6 +893,7 @@ impl ChatBackend for DemoBackend {
             | ChatEvent::EditFailed { .. }
             | ChatEvent::CaptureFailed(_)
             | ChatEvent::AttachmentReady { .. }
+            | ChatEvent::AttachmentFailed { .. }
             | ChatEvent::CallFailed { .. }
             | ChatEvent::CallEnded { .. } => {}
             ChatEvent::MessageUpsert(message) => {
@@ -891,6 +1025,7 @@ impl ChatBackend for DemoBackend {
             author: "You".into(),
             body: body.into(),
             time: now_label(),
+            sent_at: Some(chrono::Utc::now().timestamp()),
             outgoing: true,
             edited: false,
             attachment,
@@ -1108,15 +1243,13 @@ impl ChatController {
         Ok(())
     }
     fn visible_messages(&self) -> Vec<Message> {
-        self.backend
-            .messages(&self.active)
-            .into_iter()
-            .filter(|m| {
-                !self
-                    .hidden_messages
-                    .contains(&(m.conversation.clone(), m.id))
-            })
-            .collect()
+        let mut messages = self.backend.messages(&self.active);
+        if !self.hidden_messages.is_empty() {
+            messages.retain(|m| {
+                !self.hidden_messages.contains(&(m.conversation.clone(), m.id))
+            });
+        }
+        messages
     }
     fn hide_message(&mut self, id: i32) -> Result<(), String> {
         let message = self
@@ -1185,7 +1318,7 @@ impl ChatController {
             ChatEvent::CallInvitationClosed { .. } | ChatEvent::IncomingCall { .. } => {
                 return self.backend.apply_event(event);
             }
-            ChatEvent::AttachmentReady { .. } | ChatEvent::CallFailed { .. } | ChatEvent::CallEnded { .. } => {
+            ChatEvent::AttachmentReady { .. } | ChatEvent::AttachmentFailed { .. } | ChatEvent::CallFailed { .. } | ChatEvent::CallEnded { .. } => {
                 return Ok(());
             }
             ChatEvent::TransferProgress(label) => {
@@ -1307,17 +1440,20 @@ impl ChatController {
             HashMap::new()
         };
         let mut previews = HashMap::new();
-        for message in app.get_chat_messages().iter() {
-            previews.insert(
-                message.attachment_path.to_string(),
-                message.attachment_preview,
-            );
+        for message in current_messages.iter() {
+            if message.attachment_preview.size().width > 0 {
+                previews.insert(message.attachment_path, message.attachment_preview);
+            }
             for file in message.extra_attachments.iter() {
-                previews.insert(file.path.to_string(), file.preview);
+                if file.preview.size().width > 0 {
+                    previews.insert(file.path, file.preview);
+                }
             }
         }
         for file in app.get_chat_draft_attachments().iter() {
-            previews.insert(file.path.to_string(), file.preview);
+            if file.preview.size().width > 0 {
+                previews.insert(file.path, file.preview);
+            }
         }
         let attachment_model = |index: usize, a: &Attachment| crate::ChatAttachment {
             index: index as i32,
@@ -1364,6 +1500,8 @@ impl ChatController {
             ]
         });
         let contacts = self.backend.contacts();
+        let mut avatar_cache = self.avatar_cache.borrow_mut();
+        avatar_cache.retain_contacts(&contacts);
         app.set_chat_unread_count(
             contacts
                 .iter()
@@ -1411,42 +1549,76 @@ impl ChatController {
                 app.set_call_peer(peer);
             }
         }
-        refresh_call_contacts(app);
         app.set_chat_active_id(self.active.clone().into());
         app.set_chat_active_name(active.map(|c| c.name.clone()).unwrap_or_default().into());
         app.set_chat_active_avatar(
             active
                 .map(|c| {
                     c.avatar_path
-                        .as_ref()
-                        .and_then(|p| self.avatar_cache.borrow_mut().get(p))
+                        .as_deref()
+                        .and_then(|path| avatar_cache.get(path))
                         .unwrap_or_else(|| avatars[c.avatar.min(3)].clone())
                 })
                 .unwrap_or_default(),
         );
-        let latest_outgoing = self
-            .visible_messages()
+        let visible_messages = self.visible_messages();
+        let latest_outgoing = visible_messages
             .iter()
             .rev()
             .find(|m| m.outgoing)
             .map(|m| m.id);
-        let mut previous: Option<(bool, String)> = None;
-        let messages = self
-            .visible_messages()
+        let mut group_start: Option<Message> = None;
+        let mut previous_day = None;
+        let today = chrono::Local::now().date_naive();
+        let messages = visible_messages
             .into_iter()
             .map(|m| {
-                let grouped = previous
-                    .as_ref()
-                    .is_some_and(|(outgoing, time)| *outgoing == m.outgoing && *time == m.time);
-                previous = Some((m.outgoing, m.time.clone()));
-                let old = previous_messages.get(&m.id).cloned().unwrap_or_default();
+                let day = m.sent_at.and_then(|ts| chrono::DateTime::from_timestamp(ts, 0))
+                    .map(|date| date.with_timezone(&chrono::Local).date_naive());
+                let day_changed = previous_day != Some(day);
+                previous_day = Some(day);
+                let grouped = !day_changed && grouped_within_five_minutes(&mut group_start, &m);
+                if day_changed { group_start = Some(m.clone()); }
+                let date_label = if day_changed {
+                    match day {
+                        Some(day) if day == today => "Today".into(),
+                        Some(day) if today.pred_opt() == Some(day) => "Yesterday".into(),
+                        Some(day) => day.format("%b %-d, %Y").to_string(),
+                        None => String::new(),
+                    }
+                } else { String::new() };
+                let old = previous_messages.get(&m.id);
+                let (emoji_only, emoji_font, emoji_images) = match old {
+                    Some(old) if old.body.as_str() == m.body
+                        && old.attachment.is_empty() == m.attachment.is_none() =>
+                    {
+                        (old.emoji_only, old.emoji_font, old.emoji_images.clone())
+                    }
+                    _ => {
+                        let emoji_font = emoji::contains_emoji(&m.body);
+                        let emoji_only = m.attachment.is_none() && emoji::is_emoji_only(&m.body);
+                        let images = if emoji_only {
+                            emoji::message_images(&m.body)
+                        } else {
+                            ModelRc::default()
+                        };
+                        (emoji_only, emoji_font, images)
+                    }
+                };
+                let reply_label = self.backend.reply_to(&self.active, m.id)
+                    .map(|id| self.quote_label(id)).unwrap_or_default();
+                #[cfg(not(target_os = "android"))]
+                let (reply_key, reply_label) = {
+                    let key = self.backend.reply_key(&self.active, m.id).unwrap_or_default();
+                    if !key.is_empty() && reply_label.is_empty() {
+                        (key, "View earlier message".into())
+                    } else { (key, reply_label) }
+                };
                 ChatMessage {
-                    reply_label: self
-                        .backend
-                        .reply_to(&self.active, m.id)
-                        .map(|id| self.quote_label(id))
-                        .unwrap_or_default()
-                        .into(),
+                    date_label: date_label.into(),
+                    #[cfg(not(target_os = "android"))]
+                    reply_key: reply_key.into(),
+                    reply_label: reply_label.into(),
                     receipt: if latest_outgoing == Some(m.id) {
                         if self.backend.message_read(&self.active, m.id)
                             || self.read_messages.contains(&(self.active.clone(), m.id))
@@ -1460,7 +1632,7 @@ impl ChatController {
                     }
                     .into(),
                     extra_attachments: stable_rows(
-                        &old.extra_attachments,
+                        &old.map(|row| row.extra_attachments.clone()).unwrap_or_default(),
                         self.backend
                             .attachments(&m.conversation, m.id)
                             .into_iter()
@@ -1470,7 +1642,7 @@ impl ChatController {
                             .collect::<Vec<_>>(),
                     ),
                     reactions: stable_rows(
-                        &old.reactions,
+                        &old.map(|row| row.reactions.clone()).unwrap_or_default(),
                         self.backend
                             .reactions(&m.conversation, m.id)
                             .into_iter()
@@ -1483,12 +1655,9 @@ impl ChatController {
                     ),
                     id: m.id,
                     author: m.author.into(),
-                    emoji_only: m.attachment.is_none() && emoji::is_emoji_only(&m.body),
-                    emoji_images: if m.attachment.is_none() {
-                        emoji::message_images(&m.body)
-                    } else {
-                        ModelRc::default()
-                    },
+                    emoji_only,
+                    emoji_font,
+                    emoji_images,
                     body: m.body.into(),
                     time: m.time.into(),
                     outgoing: m.outgoing,
@@ -1581,6 +1750,7 @@ impl ChatController {
         app.set_chat_scroll_revision(self.revision);
         app.set_chat_prepend_revision(self.prepend_revision);
         app.set_chat_has_older(self.backend.has_older(&self.active));
+        app.set_chat_content_revision(app.get_chat_content_revision().wrapping_add(1));
     }
 }
 
@@ -1663,6 +1833,8 @@ fn dispatch_attachment_preloads(
 pub struct ChatRuntime {
     pub events: std::sync::mpsc::Sender<ChatEvent>,
     _incoming_timer: slint::Timer,
+    #[cfg(not(target_os = "android"))]
+    _browse: browse::Runtime,
     _media: media::Runtime,
     _downloads: downloads::Runtime,
     _audio: audio::Runtime,
@@ -1724,6 +1896,8 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
     let state = Rc::new(RefCell::new(ChatController::new(backend)));
     state.borrow().publish(app);
     conversation::setup(app, state.clone());
+    #[cfg(not(target_os = "android"))]
+    let browsing = browse::setup(app, state.clone());
     let weak_response = app.as_weak();
     let response_state = state.clone();
     app.on_chat_respond_friend(move |id, accept| {
@@ -2116,8 +2290,8 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
         let active = state.active.clone();
         if let Err(error) = state.backend.toggle_reaction(&active, id, emoji.as_str()) {
             state.status = error;
-            state.publish(&app);
         }
+        state.publish(&app);
     });
     let weak = app.as_weak();
     let shared = state.clone();
@@ -2474,6 +2648,29 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
             app.invoke_chat_preview_attachment_at(id, 0);
         }
     });
+    #[cfg(not(target_os = "android"))]
+    let nearby = {
+        let nearby = Rc::new(RefCell::new((String::new(), std::collections::HashSet::new(), false)));
+        let visible = nearby.clone();
+        app.on_chat_attachment_nearby(move |conversation, id, near| {
+            let mut visible = visible.borrow_mut();
+            if visible.0 != conversation.as_str() {
+                visible.0 = conversation.to_string();
+                visible.1.clear();
+                visible.2 = true;
+            }
+            visible.2 |= if near { visible.1.insert(id) } else { visible.1.remove(&id) };
+        });
+        let requests = preview_requests.clone();
+        let weak = app.as_weak();
+        app.on_chat_save_remote_at(move |id, index| {
+            if let Some(app) = weak.upgrade() {
+                requests.borrow_mut().remove(&(app.get_chat_active_id().to_string(), id, index));
+                app.invoke_chat_fetch_attachment_at(id, index);
+            }
+        });
+        nearby
+    };
     let mut auto_previews = std::collections::HashSet::new();
     let mut preview_conversation = String::new();
     let mut preload_revision = (-1, -1, -1, -1);
@@ -2481,11 +2678,15 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
     let weak = app.as_weak();
     let mut invitation_deadline = None;
     let incoming_timer = slint::Timer::default();
+    #[cfg(not(target_os = "android"))]
+    let poll_browse = browsing.poll.clone();
     incoming_timer.start(
         slint::TimerMode::Repeated,
         std::time::Duration::from_millis(if cfg!(target_os = "android") { 120 } else { 50 }),
         move || {
             let Some(app) = weak.upgrade() else { return };
+            #[cfg(not(target_os = "android"))]
+            poll_browse();
             if invitation_deadline.is_some_and(|deadline| deadline <= chrono::Utc::now()) {
                 invitation_deadline = None;
                 if !app.get_incoming_call_id().is_empty() {
@@ -2560,6 +2761,10 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                     app.set_peer_profile_background(slint::Image::default());
                     preview_requests.borrow_mut().clear();
                     auto_previews.clear();
+                    #[cfg(not(target_os = "android"))]
+                    {
+                        nearby.borrow_mut().1.clear();
+                    }
                 }
                 if let ChatEvent::AttachmentReady {
                     conversation,
@@ -2825,6 +3030,8 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
     ChatRuntime {
         events,
         _incoming_timer: incoming_timer,
+        #[cfg(not(target_os = "android"))]
+        _browse: browsing,
         _media: media::setup(app),
         _downloads: downloads::setup(app),
         _audio: audio::setup(app),
@@ -2842,38 +3049,6 @@ mod tests {
         let mut controller = ChatController::new(Box::new(DemoBackend::new()));
         controller.viewing = true;
         controller
-    }
-    #[test]
-    fn session_reset_drops_undelivered_picker_sources() {
-        use slint::platform::{
-            software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
-            Platform, WindowAdapter,
-        };
-        struct Headless;
-        impl Platform for Headless {
-            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
-                Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
-            }
-        }
-        slint::platform::set_platform(Box::new(Headless)).unwrap();
-        let mut state = controller();
-        let source = std::sync::Arc::new(());
-        let (sender, receiver) = std::sync::mpsc::channel();
-        sender.send(source.clone()).unwrap();
-        state.picker_timer.start(
-            slint::TimerMode::Repeated,
-            std::time::Duration::from_secs(3600),
-            move || {
-                let _ = receiver.try_recv();
-            },
-        );
-        assert_eq!(std::sync::Arc::strong_count(&source), 2);
-        state.receive(ChatEvent::Reset).unwrap();
-        assert_eq!(
-            std::sync::Arc::strong_count(&source),
-            1,
-            "session reset retained a queued picker source"
-        );
     }
     #[cfg(not(target_os = "android"))]
     #[test]
@@ -2939,6 +3114,38 @@ mod tests {
         assert_eq!(state.draft().extra.len(), 1);
         assert!(Attachment::from_path(root.path().into()).is_err());
         assert!(Attachment::from_path(root.path().join("missing")).is_err());
+    }
+    #[test]
+    fn session_reset_drops_undelivered_picker_sources() {
+        use slint::platform::{
+            software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
+            Platform, WindowAdapter,
+        };
+        struct Headless;
+        impl Platform for Headless {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+                Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
+            }
+        }
+        slint::platform::set_platform(Box::new(Headless)).unwrap();
+        let mut state = controller();
+        let source = std::sync::Arc::new(());
+        let (sender, receiver) = std::sync::mpsc::channel();
+        sender.send(source.clone()).unwrap();
+        state.picker_timer.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_secs(3600),
+            move || {
+                let _ = receiver.try_recv();
+            },
+        );
+        assert_eq!(std::sync::Arc::strong_count(&source), 2);
+        state.receive(ChatEvent::Reset).unwrap();
+        assert_eq!(
+            std::sync::Arc::strong_count(&source),
+            1,
+            "session reset retained a queued picker source"
+        );
     }
     #[test]
     fn uncached_private_attachments_keep_their_preview_category() {
@@ -3253,6 +3460,7 @@ mod tests {
             author: "mika".into(),
             body: "new message".into(),
             time: "12:20".into(),
+            sent_at: None,
             outgoing: false,
             edited: false,
             attachment: None,
@@ -3328,6 +3536,7 @@ mod tests {
             author: "alex".into(),
             body: "hello".into(),
             time: "12:30".into(),
+            sent_at: None,
             outgoing: false,
             edited: false,
             attachment: None,

@@ -266,5 +266,6 @@ mod preview_tests {
         let large = image::RgbaImage::from_pixel(3840, 2160, image::Rgba([30, 80, 160, 255]));
         let preview = chat_image_preview(large);
         assert_eq!(preview.dimensions(), (640, 360));
+        assert_eq!(preview.as_raw().len(), 640 * 360 * 4);
     }
 }

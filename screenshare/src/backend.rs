@@ -851,28 +851,20 @@ impl Hub {
         {
             return Err("This message was deleted.".into());
         }
-        let remote = self
-            .remote_messages
-            .lock()
-            .unwrap()
-            .get(&server)
-            .cloned()
-            .ok_or("Attachment is unavailable.")?;
-        let upload = remote
-            .attachments
-            .get(usize::try_from(index).map_err(|_| "Invalid attachment index.")?)
-            .ok_or("This message has no attachment at this index.")?
-            .upload_id;
+        let attachment = self.remote_messages.lock().unwrap().get(&server)
+            .and_then(|message| message.attachments.get(usize::try_from(index).ok()?).cloned())
+            .ok_or("That attachment is unavailable.")?;
+        let upload = attachment.upload_id;
         let cancel = CancellationToken::new();
+        let user = self.current_user().ok_or("Session unavailable.")?;
         {
             let mut downloads = self.downloads.lock().unwrap();
             if downloads.contains_key(&upload) {
-                return Err("This attachment is already downloading.".into());
+                return Ok(());
             }
             downloads.insert(upload, cancel.clone());
         }
         let hub = self.clone();
-        let user = self.current_user().ok_or("Session unavailable.")?;
         self.work.fetch_add(1, Ordering::AcqRel);
         self.runtime.spawn(async move {
             struct Busy(Arc<Hub>);
@@ -903,22 +895,7 @@ impl Hub {
                         .await
                         .map_err(|_| "Could not prepare private attachment cache.".to_string())?;
                     let download = api
-                        .download_verified_file(upload, Some(&cache), cancel.clone(), {
-                            let hub = Arc::downgrade(&hub);
-                            Arc::new(move |done, total| {
-                                if let Some(hub) = hub.upgrade() {
-                                    hub.emit(
-                                        epoch,
-                                        ChatEvent::TransferProgress(format!(
-                                            "Downloading attachment: {done}/{} bytes",
-                                            total
-                                                .map(|v| v.to_string())
-                                                .unwrap_or_else(|| "unknown".into())
-                                        )),
-                                    );
-                                }
-                            })
-                        })
+                        .cache_chat_attachment(&attachment, Some(&cache), cancel.clone())
                         .await
                         .map_err(|error| error.to_string())?;
                     if hub.api.epoch() != epoch || cancel.is_cancelled() {
@@ -944,22 +921,17 @@ impl Hub {
                 let message = hub.message(epoch, latest)?;
                 revisions.record(server, Some(message.clone()));
                 hub.emit(epoch, ChatEvent::MessageUpsert(message));
-                hub.emit(
-                    epoch,
-                    ChatEvent::AttachmentReady {
-                        conversation: scope.to_string(),
-                        id,
-                        index,
-                    },
-                );
                 Ok::<(), String>(())
             }
             .await;
             if hub.api.epoch() == epoch {
                 hub.downloads.lock().unwrap().remove(&upload);
-                if let Err(error) = result {
-                    hub.emit(epoch, ChatEvent::Failure(error));
-                }
+                let conversation = scope.to_string();
+                let event = match result {
+                    Ok(()) => ChatEvent::AttachmentReady { conversation, id, index },
+                    Err(error) => ChatEvent::AttachmentFailed { conversation, id, index, error },
+                };
+                hub.emit(epoch, event);
             }
         });
         Ok(())
@@ -1377,6 +1349,7 @@ impl Hub {
                 "System".into()
             },
             body: message.content.unwrap_or_default(),
+            sent_at: Some(message.created_at.timestamp()),
             time: {
                 #[cfg(target_os = "android")]
                 {
@@ -2583,6 +2556,169 @@ impl ChatBackend for ChatAdapter {
         self.hub.resumed_call()
     }
 
+    #[cfg(not(target_os = "android"))]
+    fn search_chat(&self, query: crate::chat::browse::Query) -> Result<crate::chat::browse::SearchReceiver, String> {
+        use crate::chat::browse::{Hit, Kind};
+
+        #[derive(serde::Deserialize)]
+        struct SearchItem {
+            message_id: Uuid,
+            direct_conversation_id: Option<Uuid>,
+            author: Option<models::User>,
+            created_at: chrono::DateTime<chrono::Utc>,
+            excerpt: String,
+            #[serde(default)]
+            attachment_count: usize,
+            #[serde(default)]
+            attachment_summaries: Vec<SearchAttachment>,
+        }
+        #[derive(serde::Deserialize)]
+        struct SearchAttachment { filename: String, kind: Option<String> }
+        let scope = Uuid::parse_str(&query.conversation).map_err(|_| "Conversation unavailable.")?;
+        let mut filters = url::form_urlencoded::Serializer::new(String::new());
+        filters.append_pair("conversation_id", &scope.to_string());
+        if !query.text.is_empty() { filters.append_pair("q", &query.text); }
+        if query.kind.uses_attachments() { filters.append_pair("has_attachments", "true"); }
+        if let Some(cursor) = &query.cursor { filters.append_pair("cursor", cursor); }
+        let path = format!("messages/search?{}", filters.finish());
+        let epoch = self.hub.api.epoch();
+        let hub = self.hub.clone();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        self.hub.runtime.spawn(async move {
+            let response = hub.api.scoped(epoch).get::<models::Page<SearchItem>>(&path).await;
+            if hub.api.epoch() != epoch { return; }
+            let result = response.map(|page| {
+                let mut hits = Vec::new();
+                for item in page.items {
+                    if item.direct_conversation_id != Some(scope) {
+                        continue;
+                    }
+                    let author = item.author.map(|user| user.display_name).unwrap_or_else(|| "Unknown sender".into());
+                    let date = item.created_at.with_timezone(&chrono::Local).format("%b %-d, %Y · %H:%M");
+                    let detail = format!("{author} · {date}");
+                    let conversation = scope.to_string();
+                    let key = item.message_id.to_string();
+                    if query.kind == Kind::Media {
+                        for (index, file) in item.attachment_summaries.into_iter().enumerate() {
+                            let named = screenshare::media_types::filename(std::path::Path::new(&file.filename));
+                            let kind = file.kind.as_deref().filter(|kind| *kind != "file").unwrap_or(named);
+                            if matches!(kind, "image" | "video" | "audio") {
+                                let kind = kind.to_owned();
+                                hits.push(Hit {
+                                    conversation: conversation.clone(),
+                                    key: key.clone(),
+                                    title: file.filename,
+                                    detail: detail.clone(),
+                                    media: Some((index, kind)),
+                                });
+                            }
+                        }
+                        continue;
+                    }
+                    let title = if query.kind == Kind::Links {
+                        let links = crate::chat::browse::shared_links(&item.excerpt).collect::<Vec<_>>().join(", ");
+                        if links.is_empty() { continue; }
+                        links
+                    } else if query.kind.uses_attachments() || item.excerpt.is_empty() {
+                        let names = item.attachment_summaries.into_iter()
+                            .map(|file| file.filename).collect::<Vec<_>>().join(", ");
+                        if names.is_empty() { format!("{} attachments", item.attachment_count) } else { names }
+                    } else { item.excerpt };
+                    hits.push(Hit { conversation, key, title, detail, media: None });
+                }
+                (hits, page.next_cursor.filter(|cursor| Some(cursor) != query.cursor.as_ref()))
+            }).map_err(|error| error.to_string());
+            let _ = sender.send(result);
+        });
+        Ok(receiver)
+    }
+    #[cfg(not(target_os = "android"))]
+    fn preload_attachment(&self, conversation: &str, id: i32, index: i32) -> bool {
+        self.hub.request_download_at(conversation, id, index).is_ok()
+    }
+    #[cfg(not(target_os = "android"))]
+    fn browse_preview(
+        &self,
+        conversation: &str,
+        key: &str,
+        index: usize,
+        kind: &str,
+        cancel: CancellationToken,
+    ) -> Option<crate::chat::browse::PreviewReceiver> {
+        use crate::chat::browse::MAX_PREVIEW_BYTES;
+
+        let scope = Uuid::parse_str(conversation).ok()?;
+        let id = Uuid::parse_str(key).ok()?;
+        let kind = kind.to_owned();
+        let hub = self.hub.clone();
+        let epoch = hub.api.epoch();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        self.hub.runtime.spawn(async move {
+            let pixels = async {
+                let api = hub.api.scoped(epoch);
+                let cached = hub.remote_messages.lock().unwrap().get(&id).map(|message| {
+                    (message.direct_conversation_id == Some(scope) && !message.is_deleted)
+                        .then(|| message.attachments.get(index).cloned()).flatten()
+                });
+                let attachment = match cached {
+                    Some(attachment) => attachment?,
+                    None => {
+                        let path = format!("messages/{id}");
+                        let message = tokio::select! {
+                            _ = cancel.cancelled() => return None,
+                            result = api.get::<models::Message>(&path) => result.ok()?,
+                        };
+                        if message.id != id || message.direct_conversation_id != Some(scope) || message.is_deleted {
+                            return None;
+                        }
+                        message.attachments.into_iter().nth(index)?
+                    }
+                };
+                if attachment.size > MAX_PREVIEW_BYTES || cancel.is_cancelled() {
+                    return None;
+                }
+                let cached_path = hub.files.lock().unwrap().get(&attachment.upload_id)
+                    .map(|file| file.path().to_owned());
+                let downloaded = if cached_path.as_ref().is_some_and(|path| path.is_file()) {
+                    None
+                } else {
+                    Some(api.cache_chat_attachment(&attachment, None, cancel.clone()).await.ok()?)
+                };
+                if cancel.is_cancelled() {
+                    return None;
+                }
+                tokio::task::spawn_blocking(move || {
+                    let path = downloaded.as_ref().map(|download| download.file.path())
+                        .or(cached_path.as_deref())?;
+                    crate::chat::media::browse_thumbnail(path, &kind).ok()
+                }).await.ok().flatten()
+            }.await;
+            if hub.api.epoch() == epoch && !cancel.is_cancelled() {
+                let _ = sender.send(pixels);
+            }
+        });
+        Some(receiver)
+    }
+    #[cfg(not(target_os = "android"))]
+    fn message_key(&self, conversation: &str, id: i32) -> Option<String> {
+        let scope = Uuid::parse_str(conversation).ok()?;
+        self.hub.identities.lock().unwrap().server(id, scope).ok().map(|id| id.to_string())
+    }
+    #[cfg(not(target_os = "android"))]
+    fn resolve_message_key(&self, conversation: &str, key: &str) -> Option<i32> {
+        let scope = Uuid::parse_str(conversation).ok()?;
+        let server = Uuid::parse_str(key).ok()?;
+        let identities = self.hub.identities.lock().unwrap();
+        let id = *identities.by_server.get(&server)?;
+        (identities.server(id, scope).ok()? == server).then_some(id)
+    }
+    #[cfg(not(target_os = "android"))]
+    fn reply_key(&self, conversation: &str, id: i32) -> Option<String> {
+        let scope = Uuid::parse_str(conversation).ok()?;
+        let server = self.hub.identities.lock().unwrap().server(id, scope).ok()?;
+        self.hub.remote_messages.lock().unwrap().get(&server)?.reply_to_id.map(|id| id.to_string())
+    }
+
     fn respond_friend(&mut self, id: &str, accept: bool) -> Result<(), String> {
         self.hub.queue_at(
             self.epoch,
@@ -2733,6 +2869,7 @@ impl ChatBackend for ChatAdapter {
             | ChatEvent::SendFailed { .. }
             | ChatEvent::EditFailed { .. }
             | ChatEvent::AttachmentReady { .. }
+            | ChatEvent::AttachmentFailed { .. }
             | ChatEvent::CaptureFailed(_) => {}
             ChatEvent::IncomingCall { .. }
             | ChatEvent::CallInvitationClosed { .. }
@@ -3619,13 +3756,7 @@ impl ChatBackend for ChatAdapter {
 }
 
 pub fn frame_image(frame: screenshare::rtc::Frame) -> slint::Image {
-    slint::Image::from_rgba8(
-        slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
-            &frame.rgba,
-            frame.width,
-            frame.height,
-        ),
-    )
+    slint::Image::from_rgba8(frame.rgba)
 }
 
 #[cfg(not(target_os="android"))]
@@ -4388,7 +4519,7 @@ mod tests {
             tokio::time::timeout(std::time::Duration::from_secs(5), async {while hub.pending_work() {tokio::task::yield_now().await;}}).await.unwrap();
             let mut adapter = ChatAdapter::new(hub.clone());
             let events = adapter.poll_events();
-            assert!(events.iter().any(|event| matches!(event, ChatEvent::Failure(_))));
+            assert!(events.iter().any(|event| matches!(event, ChatEvent::AttachmentFailed { .. })));
             assert!(!events.iter().any(|event| matches!(event, ChatEvent::AttachmentReady {..})));
             for event in events {adapter.apply_event(event).unwrap();}
             let messages = adapter.messages(&scope.to_string());

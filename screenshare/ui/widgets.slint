@@ -18,19 +18,57 @@ export global Theme {
     in-out property <color> custom-muted: #919baa;
     in-out property <color> custom-accent: #3066b8;
     in-out property <color> custom-on-accent: #ffffff;
-    out property <color> background: CustomTheme.active ? CustomTheme.palette[1] : matugen ? custom-background : light ? #f5f6f8 : #121417;
-    out property <color> surface: CustomTheme.active ? CustomTheme.palette[2] : matugen ? custom-surface : light ? #ffffff : #191b1f;
-    out property <color> text: CustomTheme.active ? CustomTheme.palette[3] : matugen ? custom-text : light ? #202733 : #d8deea;
-    out property <color> muted: CustomTheme.active ? CustomTheme.palette[3].with-alpha(0.65) : matugen ? custom-muted : light ? #606c7d : #919baa;
-    out property <color> accent: CustomTheme.active ? CustomTheme.palette[0] : matugen ? custom-accent : #3066b8;
-    out property <color> on-accent: CustomTheme.active ? CustomTheme.on-accent : matugen ? custom-on-accent : #ffffff;
-    out property <color> line: CustomTheme.active ? CustomTheme.palette[3].with-alpha(0.18) : light && !matugen ? #e0e4ea : #272c34;
-    out property <color> selected: CustomTheme.active ? CustomTheme.palette[4].with-alpha(0.26) : accent.with-alpha(0.26);
+    out property <color> target-background: CustomTheme.active ? CustomTheme.palette[1] : matugen ? custom-background : light ? #f5f6f8 : #121417;
+    in-out property <color> background: #121417;
+    out property <color> target-surface: CustomTheme.active ? CustomTheme.palette[2] : matugen ? custom-surface : light ? #ffffff : #191b1f;
+    in-out property <color> surface: #191b1f;
+    out property <color> target-text: CustomTheme.active ? CustomTheme.palette[3] : matugen ? custom-text : light ? #202733 : #d8deea;
+    in-out property <color> text: #d8deea;
+    out property <color> target-muted: CustomTheme.active ? CustomTheme.palette[3].with-alpha(0.65) : matugen ? custom-muted : light ? #606c7d : #919baa;
+    in-out property <color> muted: #919baa;
+    out property <color> target-accent: CustomTheme.active ? CustomTheme.palette[0] : matugen ? custom-accent : #3066b8;
+    in-out property <color> accent: #3066b8;
+    out property <color> target-on-accent: CustomTheme.active ? CustomTheme.on-accent : matugen ? custom-on-accent : #ffffff;
+    in-out property <color> on-accent: #ffffff;
+    out property <color> target-line: CustomTheme.active ? CustomTheme.palette[3].with-alpha(0.18) : light && !matugen ? #e0e4ea : #272c34;
+    in-out property <color> line: #272c34;
+    out property <color> target-selected: CustomTheme.active ? CustomTheme.palette[4].with-alpha(0.26) : target-accent.with-alpha(0.26);
+    in-out property <color> selected: #3066b842;
+
+}
+
+// Starts in place and never changes hit testing or focus.
+export component MotionEntrance inherits Rectangle {
+    in property <float> initial-opacity: 0.88;
+    in property <duration> entrance-duration: 115ms;
+    in property <string> transition-key;
+    private property <bool> settled;
+    changed transition-key => { root.settled = false; }
+    opacity: root.settled ? 1 : root.initial-opacity;
+    animate opacity { duration: root.entrance-duration; easing: ease-out; }
+    Timer { interval: 16ms; running: root.initial-opacity < 1 && !root.settled; triggered => { root.settled = true; } }
+}
+
+export component MotionText inherits Text {
+    private property <bool> changing;
+    changed text => { root.changing = true; }
+    opacity: self.text == "" ? 0 : root.changing ? 0.78 : 1;
+    animate opacity { duration: 100ms; easing: ease-out; }
+    Timer { interval: 16ms; running: root.changing; triggered => { root.changing = false; } }
+}
+
+export component MotionBackdrop inherits Rectangle {
+    in property <bool> shown;
+    in property <float> strength: 0.5;
+    background: #000000.with-alpha(root.shown ? root.strength : 0);
+    animate background { duration: 125ms; easing: ease-out; }
 }
 
 export component Action inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;
+    in property <bool> highlight-surface: true;
+    in property <bool> focus-on-click: true;
     in property <bool> accelerate-scroll: false;
     in-out property <length> scroll-position: 0px;
     in property <length> scroll-range: 0px;
@@ -47,7 +85,22 @@ export component Action inherits Rectangle {
     border-radius: 9px;
     border-width: keys.has-focus ? 1px : 0px;
     border-color: Theme.accent;
+    animate background, border-color, border-width { duration: 95ms; easing: ease-out; }
+    Rectangle {
+        width: parent.width; height: parent.height;
+        border-radius: root.border-radius;
+        background: Theme.text.with-alpha(!root.highlight-surface ? 0 : root.down ? 0.11 : root.hovered && root.enabled ? 0.035 : 0);
+        animate background { duration: 85ms; easing: ease-out; }
+    }
+    Rectangle {
+        width: parent.width; height: parent.height;
+        border-radius: root.border-radius;
+        border-width: 1px;
+        border-color: Theme.accent.with-alpha(root.focused && root.enabled ? 0.85 : 0);
+        animate border-color { duration: 100ms; easing: ease-out; }
+    }
     keys := FocusScope {
+        enabled: root.enabled;
         key-pressed(event) => {
             if !root.enabled { return reject; }
             if (event.text == " " || event.text == Key.Return) {
@@ -78,7 +131,7 @@ export component Action inherits Rectangle {
             }
             EventResult.reject
         }
-        clicked => { keys.focus(); root.clicked(); }
+        clicked => { if root.focus-on-click { keys.focus(); } root.clicked(); }
     }
 }
 
@@ -86,8 +139,10 @@ export component UnreadBadge inherits Rectangle {
     in property <int> count;
     width: count > 99 ? 30px : count > 9 ? 26px : 22px; height: 22px;
     border-radius: 11px; background: #ff424f;
+    opacity: root.count > 0 ? 1 : 0;
+    animate opacity, width { duration: 115ms; easing: ease-out; }
     accessible-role: text; accessible-label: count + " unread messages";
-    Text { width: parent.width; height: parent.height; text: root.count > 99 ? "99+" : root.count; color: #ffffff; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+    MotionText { width: parent.width; height: parent.height; text: root.count > 99 ? "99+" : root.count; color: #ffffff; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
 }
 
 export component NavItem inherits Action {
@@ -96,9 +151,9 @@ export component NavItem inherits Action {
     in property <bool> selected;
     height: 54px;
     background: selected ? Theme.selected : self.hovered ? Theme.text.with-alpha(0.05) : transparent;
-    Image { x: 20px; y: 16px; width: 22px; height: 22px; source: root.icon; colorize: root.selected ? Theme.text : Theme.muted; }
-    Text { x: 62px; height: parent.height; text: root.label; color: root.selected ? Theme.text : Theme.muted; font-size: 16px; vertical-alignment: center; }
-    if root.unread > 0: UnreadBadge { x: parent.width - self.width - 12px; y: (parent.height - self.height) / 2; count: root.unread; }
+    Image { x: 20px; y: 16px; width: 22px; height: 22px; source: root.icon; colorize: root.selected ? Theme.text : Theme.muted; animate colorize { duration: 115ms; } }
+    Text { x: 62px; height: parent.height; text: root.label; color: root.selected ? Theme.text : Theme.muted; animate color { duration: 115ms; } font-size: 16px; vertical-alignment: center; }
+    UnreadBadge { x: parent.width - self.width - 12px; y: (parent.height - self.height) / 2; count: root.unread; }
 }
 
 export component ThemeChoice inherits Action {
@@ -116,19 +171,22 @@ export component ThemeChoice inherits Action {
         border-radius: 11px; border-width: 2px;
         border-color: root.selected ? Theme.accent : Theme.muted;
         background: transparent;
-        Rectangle { x: 5px; y: 5px; width: 12px; height: 12px; border-radius: 6px; background: Theme.accent; visible: root.selected; }
+        Rectangle { x: 5px; y: 5px; width: 12px; height: 12px; border-radius: 6px; background: Theme.accent; opacity: root.selected ? 1 : 0; animate opacity { duration: 110ms; } }
     }
 }
 
-export component ThemedScroll inherits Rectangle {
+export component ThemedScroll inherits MotionEntrance {
+    initial-opacity: 1;
     in property <length> content-height;
-    in property <bool> smooth: false;
+    in property <bool> smooth: true;
     in-out property <length> content-y: 0px;
     in-out property <length> max-scroll: max(0px, content-height - self.height);
     // Keep the wheel target immediate for every nested control; only the viewport
     // eases toward it, so scrolling has one speed and one animation throughout Settings.
-    private property <length> visual-content-y: root.content-y;
-    animate visual-content-y { duration: root.smooth ? 80ms : 0ms; easing: ease-out; }
+    out property <length> visual-content-y: root.content-y;
+    animate visual-content-y { duration: root.smooth && !drag.pressed ? 80ms : 0ms; easing: ease-out; }
+    callback visual-scroll-changed(length);
+    changed visual-content-y => { root.visual-scroll-changed(root.visual-content-y); }
     viewport := Rectangle {
         clip: true;
         x: 0px; y: 0px;
@@ -162,7 +220,8 @@ export component ThemedScroll inherits Rectangle {
         thumb := Rectangle {
             x: 0px; y: -root.visual-content-y / max(1px, root.content-height - root.height) * (parent.height - self.height);
             width: parent.width; height: max(24px, root.height / root.content-height * parent.height);
-            border-radius: 2px; background: Theme.muted.with-alpha(drag.has-hover ? 0.65 : 0.35);
+            border-radius: 2px; background: Theme.muted.with-alpha(drag.pressed ? 0.85 : drag.has-hover ? 0.65 : 0.35);
+            animate background { duration: 100ms; }
         }
         drag := TouchArea {
             private property <length> initial-y;
@@ -196,14 +255,17 @@ export component DeviceSelector inherits Action {
     border-width: 1px;
     border-color: menu.is-open ? Theme.accent : Theme.line;
     Image { x: 16px; y: (parent.height - 22px) / 2; width: 22px; height: 22px; source: root.icon; colorize: Theme.muted; }
-    Text { x: 50px; y: 0px; width: parent.width - 90px; height: parent.height; text: root.choices[root.current-index]; color: Theme.text; font-size: 15px; vertical-alignment: center; overflow: elide; }
-    Image { x: parent.width - 30px; y: (parent.height - 16px) / 2; width: 16px; height: 16px; source: @image-url("icons/chevron.svg"); colorize: Theme.muted; }
+    MotionText { x: 50px; y: 0px; width: parent.width - 90px; height: parent.height; text: root.choices[root.current-index]; color: Theme.text; font-size: 15px; vertical-alignment: center; overflow: elide; }
+    Image { x: parent.width - 30px; y: (parent.height - 16px) / 2; width: 16px; height: 16px; source: @image-url("icons/chevron.svg"); colorize: Theme.muted;
+        transform-rotation: menu.is-open ? 180deg : 0deg;
+        animate transform-rotation { duration: 120ms; easing: ease-out; }
+    }
     clicked => { menu.show(); }
     menu := PopupWindow {
         x: 0px; y: root.height + 4px; width: root.width;
         height: min(240px, root.choices.length * 42px + 12px);
         close-policy: close-on-click-outside;
-        Rectangle {
+        MotionEntrance {
             background: Theme.surface; border-radius: 9px; border-width: 1px; border-color: Theme.line;
             ThemedScroll {
                 x: 6px; y: 6px; width: parent.width - 12px; height: parent.height - 12px;

@@ -54,6 +54,9 @@ export component AppWindow inherits Window {
     in property <bool> updates-ready;
     in property <bool> updates-restarting;
     in property <image> call-remote-frame;
+    private property <bool> call-video-visible: root.page == 0 && !root.login-visible && root.call-active && root.call-remote-sharing;
+    callback call-video-visibility-changed(bool);
+    changed call-video-visible => { root.call-video-visibility-changed(root.call-video-visible); }
     in-out property <string> microphone-preferred-id;
     in property <bool> chat-sending;
     in property <bool> chat-transferring;
@@ -63,6 +66,7 @@ export component AppWindow inherits Window {
     in-out property <length> chat-scroll-position;
     out property <length> chat-scroll-range;
     in property <int> chat-prepend-revision;
+    in property <int> chat-content-revision;
     in property <bool> chat-has-older;
     callback chat-load-older();
     callback chat-load-latest();
@@ -410,6 +414,7 @@ export component AppWindow inherits Window {
             sending: root.chat-sending;
             prepend-revision: root.chat-prepend-revision; has-older: root.chat-has-older;
             load-older => { root.chat-load-older(); }
+            load-latest => { root.chat-load-latest(); }
             scroll-position <=> root.chat-scroll-position;
             scroll-range-changed(value) => { root.chat-scroll-range = value; }
             focus-revision: root.chat-focus-revision; select-edit-text: root.chat-select-edit-text; cursor-offset: root.chat-cursor-offset;

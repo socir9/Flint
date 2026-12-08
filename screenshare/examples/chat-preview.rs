@@ -329,6 +329,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         author: "sam".into(),
         body: "Notification check".into(),
         time: "12:30".into(),
+        sent_at: None,
         outgoing: false,
         edited: false,
         attachment: None,

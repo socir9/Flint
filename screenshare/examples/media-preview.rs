@@ -94,6 +94,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 author: "alex".into(),
                 body: "".into(),
                 time: "12:30".into(),
+                sent_at: None,
                 outgoing: false,
                 edited: false,
                 attachment: Some(chat::Attachment::from_path(PathBuf::from(concat!(
@@ -124,6 +125,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 author: "alex".into(),
                 body: "".into(),
                 time: "12:31".into(),
+                sent_at: None,
                 outgoing: false,
                 edited: false,
                 attachment: Some(chat::Attachment::from_path(PathBuf::from(
@@ -237,6 +239,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 author: "alex".into(),
                 body: "".into(),
                 time: "12:30".into(),
+                sent_at: None,
                 outgoing: false,
                 edited: false,
                 attachment: Some(chat::Attachment::from_path(PathBuf::from(path))?),
@@ -418,6 +421,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             author: "alex".into(),
             body: "".into(),
             time: "12:31".into(),
+            sent_at: None,
             outgoing: false,
             edited: false,
             attachment: Some(chat::Attachment {

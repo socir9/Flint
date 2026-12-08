@@ -59,13 +59,13 @@ fn supported_video_frame_size(width: u32, height: u32) -> bool {
 pub struct Frame {
     pub width: u32,
     pub height: u32,
-    pub rgba: Vec<u8>,
+    pub rgba: slint::SharedPixelBuffer<slint::Rgba8Pixel>,
 }
 // libyuv ABGR is the 32-bit word order; supported little-endian targets
 // expose its bytes as R,G,B,A, which Slint requires.
 fn rgba_frame(buffer: &I420Buffer, width: u32, height: u32) -> Frame {
-    let mut rgba = vec![0u8; width as usize * height as usize * 4];
-    buffer.to_argb(VideoFormatType::ABGR, &mut rgba, width * 4, width as i32, height as i32);
+    let mut rgba = slint::SharedPixelBuffer::new(width, height);
+    buffer.to_argb(VideoFormatType::ABGR, rgba.make_mut_bytes(), width * 4, width as i32, height as i32);
     Frame { width, height, rgba }
 }
 
@@ -545,8 +545,15 @@ impl Rtc {
                                     record("media_video_first_frame", &[("connection", Diagnostic::Count(rtc.connection)), ("width", Diagnostic::Count(w.into())), ("height", Diagnostic::Count(h.into()))]);
                                     reported_frame = true;
                                 }
-                                let buffer = frame.buffer.to_i420();
-                                *rtc.remote.lock().unwrap() = Some(rgba_frame(&buffer, w, h));
+                                let frame = match frame.buffer.as_i420() {
+                                    Some(buffer) => rgba_frame(buffer, w, h),
+                                    None => rgba_frame(&frame.buffer.to_i420(), w, h),
+                                };
+                                let mut remote = rtc.remote.lock().unwrap();
+                                if stop.is_cancelled() {
+                                    break;
+                                }
+                                *remote = Some(frame);
                                 rtc.frames_received.fetch_add(1, Ordering::Relaxed);
                             }
                             stop.cancel();
@@ -1525,7 +1532,7 @@ mod color_frame_tests {
         for (y,u,v,expected) in [(81,90,240,[254u8,0,0]),(145,54,34,[0,255,2]),(41,240,110,[0,0,253]),(126,128,128,[128,128,128])] {
             let mut b=super::I420Buffer::new(2,2);let(yy,uu,vv)=b.data_mut();yy.fill(y);uu.fill(u);vv.fill(v);
             let frame=super::rgba_frame(&b,2,2);
-            for pixel in frame.rgba.chunks_exact(4) {
+            for pixel in frame.rgba.as_bytes().chunks_exact(4) {
                 assert_eq!(pixel[3],255,"Alpha must never be mistaken for the red channel");
                 for i in 0..3 {assert!((pixel[i] as i16-expected[i] as i16).abs()<=2,"{pixel:?} != {expected:?}");}
             }

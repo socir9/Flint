@@ -23,6 +23,7 @@ export component Action inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;
     in property <bool> accelerate-scroll: false;
+    in property <bool> focus-on-click: true;
     in-out property <length> scroll-position: 0px;
     in property <length> scroll-range: 0px;
     callback clicked();
@@ -71,7 +72,13 @@ export component Action inherits Rectangle {
             }
             EventResult.reject
         }
-        clicked => { root.pointer-focus = true; keys.focus(); root.clicked(); }
+        clicked => {
+            if root.focus-on-click {
+                root.pointer-focus = true;
+                keys.focus();
+            }
+            root.clicked();
+        }
     }
 }
 

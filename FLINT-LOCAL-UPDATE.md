@@ -85,3 +85,19 @@ bash screenshare/scripts/build-flint-arch.sh /absolute/path/to/new/output
 See `screenshare/packaging/RELEASE.md` for signing and publishing requirements.
 This local package is not a signed updater release and does not deploy the server.
 Use `TEST-EVIDENCE.md` for the exact checks and limitations from this build.
+## Current desktop UI fix: package 0.2.25-19
+
+Revision 19 aligns the message-options popup pointer directly below the
+three-dot button at the right edge of each message row. It also normalizes
+mouse-wheel notches and increases small touchpad scroll deltas so chat and
+Settings scroll at a useful speed across both input types. Focused tests
+cover both delta sizes and all existing message layout checks still pass.
+
+This package keeps the working Linux native file drop path. Message options
+sit at the upper right of each message row; grouped messages keep their compact
+placement. The installed desktop entry launches
+`/usr/bin/flint` and selects the bundled `flint` icon. The launcher also names
+that binary as `TryExec`, so desktop menus can discover the installed app.
+
+Install with `sudo pacman -U flint-chat-0.2.25-19-x86_64.pkg.tar.zst` after
+fully quitting Flint. This is a desktop-only UI/package update.

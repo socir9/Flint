@@ -92,16 +92,34 @@ fn quoted_message_is_above_body_and_long_author_stays_in_header() {
     let pixels = draw(&window);
     // The quote's accent bar belongs in the 28px band below the 24px header,
     // not underneath the body bubble. Coordinates are at the app's minimum size.
-    let marker = pixels[202 * 720 + 311];
+    let marker = pixels[152 * 720 + 311];
     assert!(
         marker.b > 80 && marker.b > marker.r,
         "Quote must be visible above the body"
     );
     assert!(
-        (175..190).all(|y| (620..680).all(|x| {
+        (125..140).all(|y| (620..680).all(|x| {
             let p = pixels[y * 720 + x];
             p.r < 60 && p.g < 60 && p.b < 60
         })),
         "Long author must not draw beyond the header"
     );
+}
+
+#[test]
+fn public_profile_only_shows_a_separate_handle_when_it_differs() {
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Headless(window.clone()))).unwrap();
+    let app = AppWindow::new().unwrap();
+    app.set_login_visible(false);
+    app.set_peer_profile_open(true);
+    app.set_peer_profile_name("Flint User".into());
+    app.set_peer_profile_bio("A short bio".into());
+    window.set_size(slint::LogicalSize::new(720.0, 560.0));
+    app.show().unwrap();
+    let without_handle = draw(&window);
+    app.set_peer_profile_username("flint user".into());
+    assert!(draw(&window) == without_handle, "a duplicate name must render once");
+    app.set_peer_profile_username("flint_user_27".into());
+    assert!(draw(&window) != without_handle, "a distinct handle must remain visible");
 }

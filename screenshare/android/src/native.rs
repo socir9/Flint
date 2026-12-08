@@ -189,7 +189,7 @@ pub fn frame(
     ))
 }
 
-pub fn frame_pixels(
+pub fn frame_buffer(
     path: &str,
     position_ms: i64,
     width: u32,
@@ -267,7 +267,7 @@ fn frame_pixels_method(
     if pixels.len() != width as usize * height as usize * 4 {
         return Err("Invalid preview frame.".into());
     }
-    Ok(pixels)
+    Ok(slint::SharedPixelBuffer::clone_from_slice(&pixels, width, height))
 }
 
 #[no_mangle]
@@ -303,7 +303,8 @@ pub extern "system" fn Java_dev_flint_FlintActivity_nativeVideoReadbackCheck(
     let mut colors = Vec::new();
     for _ in 0..samples.clamp(1, 1500) {
         let _ = request("clock", "");
-        if let Ok(bytes) = frame_pixels("rtc", 0, 960, 540) {
+        if let Ok(frame) = frame_buffer("rtc", 0, 960, 540) {
+            let bytes = frame.as_bytes();
             read += 1;
             if colors.is_empty() {
                 for x in [120usize, 360, 600, 840] {
