@@ -23,6 +23,7 @@ export struct ChatMessage {
     author: string,
     body: string,
     emoji-only: bool,
+    emoji-font: bool,
     time: string,
     outgoing: bool,
     edited: bool,
@@ -147,6 +148,7 @@ export component MessageRow inherits Rectangle {
     in property <string> avatar-initial;
     in property <string> self-name;
     callback reply(int);
+    callback swipe-reply(int);
     callback edit(int);
     callback copy(string);
     callback delete(int);
@@ -164,7 +166,15 @@ export component MessageRow inherits Rectangle {
     private property <length> picture-width: min(288px, min(max(1px, root.width - 116px), 320px * root.picture-ratio));
     private property <bool> compact-grouped: root.message.grouped && root.message.attachment == "";
     private property <bool> visual-media: root.message.attachment-kind == "image" || root.message.attachment-kind == "video";
-    height: max(root.plain-message ? 24px : 44px, bubble.height + bubble.y) + (root.message.extra-attachments.length > 0 ? extras.height + 8px : 0px) + (root.plain-message ? 2px : 6px) + (root.message.receipt != "" ? 18px : 0px);
+    private property <length> bubble-width: min(root.width - 92px, max(root.message.attachment-kind == "image" ? root.picture-width + 12px : root.message.attachment != "" ? 260px : root.message.emoji-only ? 0px : 88px, max(measure.preferred-width, root.message.emoji-images.length > 0 ? root.message.emoji-images.length * 40px - 8px : 0px) + 24px));
+    private property <length> bubble-x: root.align-right ? root.width - root.bubble-width - 46px : 46px;
+    private property <length> bubble-top: (root.compact-grouped ? 0px : 24px) + (root.message.reply-label != "" ? 34px : 0px);
+    private property <length> reply-distance: 30px;
+    private property <length> drag-offset;
+    private property <float> drag-progress: reply-swipe.swiping ? 1 : 0;
+    animate drag-progress { duration: reply-swipe.swiping ? 0ms : 100ms; easing: ease-out; }
+    private property <length> reply-offset: root.drag-offset * root.drag-progress;
+    height: max(root.plain-message ? 24px : 44px, bubble.height + root.bubble-top) + (root.message.extra-attachments.length > 0 ? extras.height + 8px : 0px) + (root.plain-message ? 2px : 6px) + (root.message.receipt != "" ? 18px : 0px);
     measure := Text { color: Theme.text; visible: false; text: root.message.body; font-size: root.message.emoji-only ? 32px : 14px; font-family: "Flint Chat Emoji"; }
     if !root.compact-grouped: Avatar { x: root.align-right ? parent.width - 42px : 6px; y: 0px; width: 36px; height: 36px; image: root.avatar; initial: root.avatar-initial; }
 
@@ -177,90 +187,118 @@ export component MessageRow inherits Rectangle {
         if root.message.outgoing: Text { text: root.self-name; color: Theme.text; font-size: 14px; font-weight: 600; vertical-alignment: center; }
     }
     row-menu := IconButton {
-        x: parent.width - 28px; y: bubble.y + 2px; width: 28px; height: 24px;
+        x: parent.width - 28px; y: root.bubble-top + 2px; width: 28px; height: 24px;
         label: "Message options"; icon: @image-url("icons/more.svg");
         clicked => { options.show(); }
     }
     if root.message.reply-label != "": Rectangle {
-        x: bubble.x; y: (root.compact-grouped ? 0px : 26px) + (root.message.reply-label != "" ? 34px : 0px); width: bubble.width; height: 28px; border-radius: 5px; background: Theme.accent.with-alpha(0.08);
+        x: root.bubble-x; y: root.bubble-top - 32px; width: root.bubble-width; height: 28px; border-radius: 5px; background: Theme.accent.with-alpha(0.08);
         Rectangle { width: 3px; height: parent.height; background: Theme.accent; }
         Text { x: 10px; width: parent.width - 18px; height: parent.height; text: root.message.reply-label; color: Theme.muted; font-size: 12px; overflow: elide; vertical-alignment: center; }
     }
     if root.message.receipt != "": Text {
-        x: bubble.x; y: bubble.y + bubble.height + (root.message.extra-attachments.length > 0 ? extras.height + 8px : 0px) + 3px; width: bubble.width; height: 15px; text: root.message.receipt;
+        x: root.bubble-x; y: root.bubble-top + bubble.height + (root.message.extra-attachments.length > 0 ? extras.height + 8px : 0px) + 3px; width: bubble.width; height: 15px; text: root.message.receipt;
         color: Theme.muted; font-size: 10px; horizontal-alignment: root.align-right ? right : left;
     }
-    bubble := Rectangle {
-        x: root.align-right ? parent.width - self.width - 46px : 46px; y: (root.compact-grouped ? 0px : 24px) + (root.message.reply-label != "" ? 34px : 0px);
-        width: min(parent.width - 92px, max(root.message.attachment-kind == "image" ? root.picture-width + 12px : root.message.attachment != "" ? 260px : root.message.emoji-only ? 0px : 88px, max(measure.preferred-width, root.message.emoji-images.length > 0 ? root.message.emoji-images.length * 40px - 8px : 0px) + 24px));
-        height: (root.visual-media ? body.height + (root.message.body == "" ? 12px : 24px) + (root.message.attachment-kind == "video" ? 198px : root.picture-width / root.picture-ratio) : max(root.plain-message ? 22px : 38px, body.height + (root.plain-message ? 4px : 20px)) + (root.message.attachment != "" ? (root.message.attachment-kind == "audio" ? (ChatAudio.path == root.message.attachment-path && ChatAudio.error != "" ? 142px : 106px) : 60px) : 0px)) + (root.message.edited ? 16px : 0px);
-        background: root.message.emoji-only || CustomTheme.borderless-messages ? transparent : root.message.outgoing ? Theme.accent.with-alpha(0.38) : Theme.surface;
-        border-radius: 12px; border-width: root.message.emoji-only || CustomTheme.borderless-messages ? 0px : root.visual-media ? 0.5px : 1px;
-        border-color: root.message.outgoing ? Theme.accent.with-alpha(0.65) : Theme.line;
-        TouchArea {
-            pointer-event(event) => {
-                if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down) { options.show(); }
-                EventResult.reject
+    Image {
+        visible: root.reply-offset != 0px;
+        x: root.reply-offset > 0px ? max(0px, root.bubble-x + root.reply-offset - 22px) :
+            min(parent.width - 18px, root.bubble-x + root.bubble-width + root.reply-offset + 4px);
+        y: root.bubble-top + min(12px, bubble.height / 2);
+        width: 18px; height: 18px; source: @image-url("icons/reply.svg");
+        colorize: (reply-swipe.can-reply ? Theme.accent : Theme.muted).with-alpha(min(1, abs(root.reply-offset) / 22px));
+    }
+    reply-swipe := SwipeGestureHandler {
+        x: 0px; y: 0px; width: parent.width - 28px; height: root.bubble-top + bubble.height;
+        private property <length> horizontal-distance: self.current-position.x - self.pressed-position.x;
+        private property <bool> can-reply: abs(self.horizontal-distance) >= root.reply-distance
+            && abs(self.horizontal-distance) >= 1.15 * abs(self.current-position.y - self.pressed-position.y);
+        // A swipe on the message header or beside media can reply without taking over playback controls.
+        private property <bool> allows-reply: (root.message.attachment-kind != "audio" && root.message.attachment-kind != "video")
+            || self.pressed-position.y < root.bubble-top + (root.message.body == "" ? 6px : body.y + body.height)
+            || self.pressed-position.x < root.bubble-x + 6px
+            || self.pressed-position.x > root.bubble-x + root.bubble-width - 6px;
+        handle-swipe-left: self.allows-reply;
+        handle-swipe-right: self.allows-reply;
+        moved => {
+            if self.swiping {
+                root.drag-offset = clamp(self.horizontal-distance * 0.72, -38px, 38px);
             }
         }
-        body := Text {
-            x: root.plain-message ? 0px : 12px; y: root.plain-message ? 2px : 9px; width: parent.width - (root.plain-message ? 0px : 24px); height: root.message.body == "" ? 0px : max(self.preferred-height, root.message.emoji-images.length > 0 ? ceil(root.message.emoji-images.length / max(1, floor(self.width / 40px))) * 40px : 0px);
-            text: root.message.body; color: root.message.emoji-only && root.message.emoji-images.length > 0 ? transparent : Theme.text; font-size: root.message.emoji-only ? 32px : 14px; wrap: word-wrap; font-family: EmojiPicker.image-rendering ? "Flint Text Emoji" : "Flint Chat Emoji";
+        swiped => {
+            if self.can-reply { root.swipe-reply(root.message.id); }
         }
-        if root.message.emoji-only && root.message.emoji-images.length > 0: Rectangle {
-            x: body.x; y: body.y; width: body.width; height: body.height;
-            for item[index] in root.message.emoji-images: EmojiIcon {
-                x: mod(index, max(1, floor(parent.width / 40px))) * 40px;
-                y: floor(index / max(1, floor(parent.width / 40px))) * 40px;
-                width: 40px; height: 40px; entry: item; glyph-size: 32px;
+        bubble := Rectangle {
+            x: root.bubble-x + root.reply-offset; y: root.bubble-top; width: root.bubble-width;
+            height: (root.visual-media ? body.height + (root.message.body == "" ? 12px : 24px) + (root.message.attachment-kind == "video" ? 198px : root.picture-width / root.picture-ratio) : max(root.plain-message ? 22px : 38px, body.height + (root.plain-message ? 4px : 20px)) + (root.message.attachment != "" ? (root.message.attachment-kind == "audio" ? (ChatAudio.path == root.message.attachment-path && ChatAudio.error != "" ? 142px : 106px) : 60px) : 0px)) + (root.message.edited ? 16px : 0px);
+            background: root.message.emoji-only || CustomTheme.borderless-messages ? transparent : root.message.outgoing ? Theme.accent.with-alpha(0.38) : Theme.surface;
+            border-radius: 12px; border-width: root.message.emoji-only || CustomTheme.borderless-messages ? 0px : root.visual-media ? 0.5px : 1px;
+            border-color: root.message.outgoing ? Theme.accent.with-alpha(0.65) : Theme.line;
+            TouchArea {
+                pointer-event(event) => {
+                    if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down) { options.show(); }
+                    EventResult.reject
+                }
             }
-        }
-        // The primary card has independent geometry even when a long message
-        // body fills the viewport above it. Extra cards report their own geometry.
-        if root.message.attachment != "": Rectangle {
-            x: 6px; y: root.message.body == "" ? 6px : body.y + body.height + 8px;
-            width: 0px; height: max(1px, parent.height - self.y);
-            property <string> interest-conversation: root.media-conversation;
-            changed interest-conversation => { root.attachment-interest(root.message.id,0,self.interest); }
-            property <int> interest: self.absolute-position.y + self.height >= root.media-viewport-top && self.absolute-position.y <= root.media-viewport-bottom ? 0 : self.absolute-position.y + self.height >= root.media-viewport-top - root.media-prefetch && self.absolute-position.y <= root.media-viewport-bottom + root.media-prefetch ? 1 : 2;
-            init => { root.attachment-interest(root.message.id,0,self.interest); }
-            changed interest => { root.attachment-interest(root.message.id,0,self.interest); }
-        }
-        if root.message.attachment != "" && root.message.attachment-path == "" && root.message.attachment-kind != "file": Action {
-            x: 12px; y: body.y + body.height + 10px; width: parent.width - 24px; height: 40px;
-            background: Theme.surface; border-radius: 8px; label: "Load preview " + root.message.attachment;
-            Text { width: parent.width; height: parent.height; text: "Load preview · " + root.message.attachment; color: Theme.accent; font-size: 12px; vertical-alignment: center; overflow: elide; }
-            clicked => { root.preview-attachment(root.message.id); }
-        }
-        if root.message.attachment-kind == "audio" && root.message.attachment-path != "": InlineAudio {
-            x: 12px; y: body.y + body.height + 10px; width: parent.width - 24px;
-            path: root.message.attachment-path; filename: root.message.attachment;
-        }
-        if root.message.attachment-kind == "video" && root.message.attachment-path != "": InlineVideo {
-            x: 6px; y: root.message.body == "" ? 6px : body.y + body.height + 8px; width: parent.width - 12px;
-            path: root.message.attachment-path; preview: root.message.attachment-preview;
-        }
-        if root.message.attachment != "" && root.message.attachment-kind != "audio" && root.message.attachment-kind != "video" && (root.message.attachment-kind == "file" || root.message.attachment-path != ""): Action {
-            x: root.visual-media ? 6px : 12px; y: root.visual-media && root.message.body == "" ? 6px : body.y + body.height + 8px; width: root.visual-media ? min(parent.width - 12px, root.picture-width) : parent.width - 24px; height: root.visual-media ? self.width / root.picture-ratio : 50px;
-            label: root.message.attachment-kind == "file" ? root.message.attachment : "Preview " + root.message.attachment;
-            clicked => {
-                if root.message.attachment-kind == "file" { root.download-attachment(root.message.id); }
-                else { root.open-media(root.message.attachment-path); }
+            body := Text {
+                x: root.plain-message ? 0px : 12px; y: root.plain-message ? 2px : 9px; width: parent.width - (root.plain-message ? 0px : 24px); height: root.message.body == "" ? 0px : max(self.preferred-height, root.message.emoji-images.length > 0 ? ceil(root.message.emoji-images.length / max(1, floor(self.width / 40px))) * 40px : 0px);
+                text: root.message.body; color: root.message.emoji-only && root.message.emoji-images.length > 0 ? transparent : Theme.text; font-size: root.message.emoji-only ? 32px : 14px; wrap: word-wrap; font-family: EmojiPicker.image-rendering ? "Flint Text Emoji" : "Flint Chat Emoji";
             }
-            border-radius: 8px; background: Theme.text.with-alpha(0.04);
-            if root.message.attachment-kind == "image": Rectangle {
-                x: 0px; y: 0px; width: parent.width; height: parent.height; background: transparent; clip: true; border-radius: 8px;
-                Image { width: parent.width; height: parent.height; source: root.message.attachment-preview; image-fit: contain; image-rendering: smooth; }
+            if root.message.emoji-only && root.message.emoji-images.length > 0: Rectangle {
+                x: body.x; y: body.y; width: body.width; height: body.height;
+                for item[index] in root.message.emoji-images: EmojiIcon {
+                    x: mod(index, max(1, floor(parent.width / 40px))) * 40px;
+                    y: floor(index / max(1, floor(parent.width / 40px))) * 40px;
+                    width: 40px; height: 40px; entry: item; glyph-size: 32px;
+                }
+            }
+            // The primary card has independent geometry even when a long message
+            // body fills the viewport above it. Extra cards report their own geometry.
+            if root.message.attachment != "": Rectangle {
+                x: 6px; y: root.message.body == "" ? 6px : body.y + body.height + 8px;
+                width: 0px; height: max(1px, parent.height - self.y);
+                property <string> interest-conversation: root.media-conversation;
+                changed interest-conversation => { root.attachment-interest(root.message.id,0,self.interest); }
+                property <int> interest: self.absolute-position.y + self.height >= root.media-viewport-top && self.absolute-position.y <= root.media-viewport-bottom ? 0 : self.absolute-position.y + self.height >= root.media-viewport-top - root.media-prefetch && self.absolute-position.y <= root.media-viewport-bottom + root.media-prefetch ? 1 : 2;
+                init => { root.attachment-interest(root.message.id,0,self.interest); }
+                changed interest => { root.attachment-interest(root.message.id,0,self.interest); }
+            }
+            if root.message.attachment != "" && root.message.attachment-path == "" && root.message.attachment-kind != "file": Action {
+                x: 12px; y: body.y + body.height + 10px; width: parent.width - 24px; height: 40px;
+                background: Theme.surface; border-radius: 8px; label: "Load preview " + root.message.attachment;
+                Text { width: parent.width; height: parent.height; text: "Load preview · " + root.message.attachment; color: Theme.accent; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                clicked => { root.preview-attachment(root.message.id); }
+            }
+            if root.message.attachment-kind == "audio" && root.message.attachment-path != "": InlineAudio {
+                x: 12px; y: body.y + body.height + 10px; width: parent.width - 24px;
+                path: root.message.attachment-path; filename: root.message.attachment;
+            }
+            if root.message.attachment-kind == "video" && root.message.attachment-path != "": InlineVideo {
+                x: 6px; y: root.message.body == "" ? 6px : body.y + body.height + 8px; width: parent.width - 12px;
+                path: root.message.attachment-path; preview: root.message.attachment-preview;
+            }
+            if root.message.attachment != "" && root.message.attachment-kind != "audio" && root.message.attachment-kind != "video" && (root.message.attachment-kind == "file" || root.message.attachment-path != ""): Action {
+                x: root.visual-media ? 6px : 12px; y: root.visual-media && root.message.body == "" ? 6px : body.y + body.height + 8px; width: root.visual-media ? min(parent.width - 12px, root.picture-width) : parent.width - 24px; height: root.visual-media ? self.width / root.picture-ratio : 50px;
+                label: root.message.attachment-kind == "file" ? root.message.attachment : "Preview " + root.message.attachment;
+                clicked => {
+                    if root.message.attachment-kind == "file" { root.download-attachment(root.message.id); }
+                    else { root.open-media(root.message.attachment-path); }
+                }
+                border-radius: 8px; background: Theme.text.with-alpha(0.04);
+                if root.message.attachment-kind == "image": Rectangle {
+                    x: 0px; y: 0px; width: parent.width; height: parent.height; background: transparent; clip: true; border-radius: 8px;
+                    Image { width: parent.width; height: parent.height; source: root.message.attachment-preview; image-fit: contain; image-rendering: smooth; }
 
+                }
+                if root.message.attachment-kind == "file": Image { x: 10px; y: parent.height - 38px; width: 24px; height: 24px; source: root.message.attachment-kind == "audio" ? @image-url("icons/play.svg") : @image-url("icons/file.svg"); colorize: Theme.accent; }
+                if root.message.attachment-kind == "file": Text { x: 44px; y: parent.height - 43px; width: parent.width - 54px; text: root.message.attachment; color: Theme.text; font-size: 13px; overflow: elide; }
+                if root.message.attachment-kind == "file": Text { x: 44px; y: parent.height - 23px; text: root.message.attachment-kind == "audio" ? "Play audio · " + root.message.attachment-size : root.message.attachment-size; color: Theme.muted; font-size: 11px; }
             }
-            if root.message.attachment-kind == "file": Image { x: 10px; y: parent.height - 38px; width: 24px; height: 24px; source: root.message.attachment-kind == "audio" ? @image-url("icons/play.svg") : @image-url("icons/file.svg"); colorize: Theme.accent; }
-            if root.message.attachment-kind == "file": Text { x: 44px; y: parent.height - 43px; width: parent.width - 54px; text: root.message.attachment; color: Theme.text; font-size: 13px; overflow: elide; }
-            if root.message.attachment-kind == "file": Text { x: 44px; y: parent.height - 23px; text: root.message.attachment-kind == "audio" ? "Play audio · " + root.message.attachment-size : root.message.attachment-size; color: Theme.muted; font-size: 11px; }
+            if root.message.edited: Text { x: 16px; y: parent.height - 19px; text: "edited"; color: Theme.muted; font-size: 10px; }
         }
-        if root.message.edited: Text { x: 16px; y: parent.height - 19px; text: "edited"; color: Theme.muted; font-size: 10px; }
     }
     extras := VerticalLayout {
-        x: bubble.x; y: bubble.y + bubble.height + 8px; width: bubble.width;
+        x: root.bubble-x; y: root.bubble-top + bubble.height + 8px; width: bubble.width;
         height: self.preferred-height;
         spacing: 6px;
         for file in root.message.extra-attachments: AttachmentCard {
@@ -385,6 +423,13 @@ export component ChatPanel inherits Rectangle {
     callback draft-updated(string);
     callback insert-emoji(string, int, int);
     private property <bool> keyboard-compact: self.height < 400px;
+    private property <bool> reply-active: root.reply-label != "" && !root.editing;
+    private property <float> reply-progress: root.reply-active ? 1 : 0;
+    private property <string> visible-reply-label;
+    changed reply-label => {
+        if root.reply-label != "" { root.visible-reply-label = root.reply-label; }
+    }
+    animate reply-progress { duration: 135ms; easing: ease-out; }
     in-out property <bool> emoji-open;
     private property <bool> contacts-open: false;
     changed active-id => { root.emoji-open = false; root.contacts-open = false; }
@@ -467,7 +512,7 @@ export component ChatPanel inherits Rectangle {
             root.previous-height = self.content-height;
         }
         x: 8px; y: root.keyboard-compact ? 8px : root.contacts-open ? 148px : 32px; width: parent.width - 16px;
-        height: max(0px, parent.height - self.y - (root.reply-label != "" && !root.editing ? 42px : 0px) - 22px - (root.editing || root.pending-attachment != "" ? 150px : 112px));
+        height: max(0px, parent.height - self.y - 42px * root.reply-progress - 22px - (root.editing || root.pending-attachment != "" ? 150px : 112px));
         content-height: message-list.preferred-height;
         content-y <=> root.scroll-position;
         message-list := VerticalLayout {
@@ -492,6 +537,7 @@ export component ChatPanel inherits Rectangle {
                     attachment-interest(id,index,priority) => { root.media-attachment-interest(root.active-id,id,index,priority); }
                     message: message; avatar: message.outgoing ? root.self-avatar : root.active-avatar; self-name: root.self-name; avatar-initial: root.self-initial;
                     reply(id) => { root.reply-message(id); composer.focus(); }
+                    swipe-reply(id) => { root.reply-message(id); }
                     edit(id) => { root.edit-message(id); composer.focus(); }
                     copy(value) => { root.copy-text(value); }
                     delete(id) => { root.delete-message(id); }
@@ -531,10 +577,12 @@ export component ChatPanel inherits Rectangle {
         Text { y: 95px; width: parent.width; height: 22px; overflow: elide; text: "This is the start of your conversation."; color: Theme.muted; font-size: 13px; horizontal-alignment: center; }
     }
     Text { x: 26px; y: history.y + history.height; width: parent.width - 52px; height: 20px; text: root.typing-name != "" ? root.typing-name + " is typing…" : ""; color: Theme.muted; font-size: 12px; }
-    if root.reply-label != "" && !root.editing: Rectangle {
-        x: 16px; y: history.y + history.height + 22px; width: parent.width - 32px; height: 36px; background: Theme.accent.with-alpha(0.08); border-radius: 8px;
-        Text { x: 14px; width: parent.width - 60px; height: parent.height; text: "Replying to " + root.reply-label; color: Theme.muted; font-size: 12px; overflow: elide; vertical-alignment: center; }
-        IconButton { x: parent.width - 38px; width: 36px; height: 36px; icon: @image-url("icons/close.svg"); label: "Cancel reply"; clicked => { root.cancel-reply(); composer.focus(); } }
+    if root.reply-active || root.reply-progress > 0: Rectangle {
+        x: 16px; y: parent.height - 154px + (1 - root.reply-progress) * 14px;
+        width: parent.width - 32px; height: 36px; opacity: root.reply-progress;
+        background: Theme.accent.with-alpha(0.08); border-radius: 8px;
+        Text { x: 14px; width: parent.width - 60px; height: parent.height; text: "Replying to " + root.visible-reply-label; color: Theme.muted; font-size: 12px; overflow: elide; vertical-alignment: center; }
+        IconButton { x: parent.width - 38px; width: 36px; height: 36px; icon: @image-url("icons/close.svg"); label: "Cancel reply"; enabled: root.reply-active; clicked => { root.cancel-reply(); composer.focus(); } }
     }
     Text { x: 26px; y: parent.height - (root.editing || root.pending-attachment != "" ? 146px : 110px); width: parent.width - 52px; height: 18px; text: root.status; color: Theme.muted; font-size: 11px; overflow: elide; }
     if root.editing || root.pending-attachment != "": Rectangle {

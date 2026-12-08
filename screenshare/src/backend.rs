@@ -3756,7 +3756,11 @@ impl ChatBackend for ChatAdapter {
 }
 
 pub fn frame_image(frame: screenshare::rtc::Frame) -> slint::Image {
-    slint::Image::from_rgba8(frame.rgba)
+    #[cfg(target_os = "android")]
+    let pixels = slint::SharedPixelBuffer::clone_from_slice(&frame.rgba, frame.width, frame.height);
+    #[cfg(not(target_os = "android"))]
+    let pixels = frame.rgba;
+    slint::Image::from_rgba8(pixels)
 }
 
 #[cfg(not(target_os="android"))]

@@ -9,37 +9,37 @@ impl ChatController {
             .messages(&self.active)
             .iter()
             .find(|m| m.id == id)
-            .map(|m| {
-                let body = if m.body.is_empty() {
-                    m.attachment
-                        .as_ref()
-                        .map(|a| a.name.clone())
-                        .unwrap_or_default()
-                } else {
-                    m.body.clone()
-                };
-                format!(
-                    "{}: {}",
-                    if m.outgoing { "You" } else { &m.author },
-                    body.replace(['\n', '\r'], " ")
-                        .chars()
-                        .take(100)
-                        .collect::<String>()
-                )
-            })
+            .map(Self::format_quote)
             .unwrap_or_else(|| "Message unavailable".into())
     }
-    fn begin_reply(&mut self, id: i32) -> Result<(), String> {
+    fn format_quote(message: &Message) -> String {
+        let body = if message.body.is_empty() {
+            message.attachment.as_ref().map_or("", |file| file.name.as_str())
+        } else {
+            message.body.as_str()
+        };
+        format!(
+            "{}: {}",
+            if message.outgoing { "You" } else { &message.author },
+            body.chars()
+                .take(100)
+                .map(|c| if matches!(c, '\n' | '\r') { ' ' } else { c })
+                .collect::<String>()
+        )
+    }
+    fn begin_reply(&mut self, id: i32) -> Result<String, String> {
         if self.backend.is_sending(&self.active) {
             return Err("Wait for the pending message before replying.".into());
         }
-        if !self.visible_messages().iter().any(|m| m.id == id) {
-            return Err("Message no longer available.".into());
-        }
+        let message = self
+            .visible_messages()
+            .into_iter()
+            .find(|m| m.id == id)
+            .ok_or("Message no longer available.")?;
         self.cancel_edit();
         self.draft().reply_to = Some(id);
         self.status.clear();
-        Ok(())
+        Ok(Self::format_quote(&message))
     }
     pub(super) fn stop_typing(&mut self) {
         if let Some((contact, _, _)) = self.local_typing.take() {
@@ -81,10 +81,13 @@ pub(super) fn setup(app: &AppWindow, state: Rc<RefCell<ChatController>>) {
     app.on_chat_reply_message(move |id| {
         if let Some(app) = weak.upgrade() {
             let mut s = shared.borrow_mut();
-            if let Err(error) = s.begin_reply(id) {
-                s.status = error;
+            let was_editing = s.draft().editing.is_some();
+            match s.begin_reply(id) {
+                Ok(_) if was_editing => s.publish(&app),
+                Ok(label) => app.set_chat_reply_label(label.into()),
+                Err(error) => s.status = error,
             }
-            s.publish(&app);
+            app.set_chat_status(s.status.clone().into());
         }
     });
     let weak = app.as_weak();
@@ -92,7 +95,7 @@ pub(super) fn setup(app: &AppWindow, state: Rc<RefCell<ChatController>>) {
         if let Some(app) = weak.upgrade() {
             let mut s = state.borrow_mut();
             s.draft().reply_to = None;
-            s.publish(&app);
+            app.set_chat_reply_label("".into());
         }
     });
 }

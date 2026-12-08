@@ -15,6 +15,15 @@ mod chat {
 mod media_state;
 #[path = "../../src/mobile_media.rs"]
 mod mobile_media;
+mod network {
+    pub mod api {
+        pub fn is_ram_playback(_: &str) -> bool {
+            false
+        }
+
+        pub fn clear_playback_cache(_: &str) {}
+    }
+}
 mod native {
     pub fn request(action: &str, _: &str) -> Result<String, String> {
         Ok(match action {

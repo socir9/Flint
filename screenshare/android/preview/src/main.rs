@@ -5,9 +5,9 @@ use slint::{
     },
     ComponentHandle,
 };
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc, time::Duration};
 slint::include_modules!();
-struct Headless(Rc<MinimalSoftwareWindow>);
+struct Headless(Rc<MinimalSoftwareWindow>, Rc<Cell<Duration>>);
 #[path = "../../src/attachment_actions.rs"]
 mod attachment_actions;
 #[path = "../../src/media_state.rs"]
@@ -30,13 +30,21 @@ impl Platform for Headless {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
         Ok(self.0.clone())
     }
+    fn duration_since_start(&self) -> Duration {
+        self.1.get()
+    }
+}
+fn advance(clock: &Cell<Duration>, millis: u64) {
+    clock.set(clock.get() + Duration::from_millis(millis));
+    slint::platform::update_timers_and_animations();
 }
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(out) = std::env::args().skip_while(|v| v != "--ui-audit").nth(1) {
         return ui_audit::run(std::path::Path::new(&out));
     }
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-    slint::platform::set_platform(Box::new(Headless(window.clone())))?;
+    let clock = Rc::new(Cell::new(Duration::from_secs(1)));
+    slint::platform::set_platform(Box::new(Headless(window.clone(), clock.clone())))?;
     let app = AppWindow::new()?;
     app.show()?;
     for (w, h) in [(390, 844), (360, 780), (844, 390), (800, 1200)] {
@@ -57,6 +65,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             app.set_page(page);
             click(app.window(), 28.0, 28.0);
             assert!(app.get_mobile_drawer_open(), "navigation must open");
+            app.get_mobile_drawer_progress();
+            advance(&clock, 175);
             app.window()
                 .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
                     position: slint::LogicalPosition::new(240.0, 200.0),
@@ -84,6 +94,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             assert!(!app.get_mobile_drawer_open(), "selection must close drawer");
         }
         click(app.window(), 28.0, 28.0);
+        app.get_mobile_drawer_progress();
+        advance(&clock, 175);
         click(app.window(), w as f32 - 20.0, 100.0);
         assert!(
             !app.get_mobile_drawer_open(),

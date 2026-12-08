@@ -85,6 +85,11 @@ public class FlintActivity extends NativeActivity {
         getWindow().setNavigationBarColor(0xff121417);
         if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(true);
         getWindow().getDecorView().setSystemUiVisibility(0);
+        if (Build.VERSION.SDK_INT >= 34) {
+            android.view.WindowManager.LayoutParams attributes = getWindow().getAttributes();
+            attributes.preferredRefreshRate = 120f;
+            getWindow().setAttributes(attributes);
+        }
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,FlintActivity::nativeBack);
     }
     @Override public void onBackPressed() { nativeBack(); }

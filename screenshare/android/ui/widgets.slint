@@ -121,12 +121,13 @@ export component ThemeChoice inherits Action {
 }
 
 export component ThemedScroll inherits Rectangle {
+    in property <bool> scroll-enabled: true;
     in property <length> content-height;
     in-out property <length> content-y <=> viewport.content-y;
     in-out property <length> max-scroll: max(0px, content-height - self.height);
     viewport := Flickable {
         // Let Flickable handle touch dragging and kinetic scrolling natively.
-        interactive: true;
+        interactive: root.scroll-enabled;
         mouse-drag-pan-enabled: true;
         x: 0px; y: 0px;
         width: root.width - (root.content-height > root.height ? 14px : 0px);
@@ -142,9 +143,11 @@ export component ThemedScroll inherits Rectangle {
         thumb := Rectangle {
             x: 0px; y: -root.content-y / max(1px, root.content-height - root.height) * (parent.height - self.height);
             width: parent.width; height: max(24px, root.height / root.content-height * parent.height);
-            border-radius: 2px; background: Theme.muted.with-alpha(drag.has-hover ? 0.65 : 0.35);
+            border-radius: 2px; background: Theme.muted.with-alpha(drag.pressed ? 0.8 : drag.has-hover ? 0.65 : 0.35);
+            animate background { duration: 100ms; }
         }
         drag := TouchArea {
+            enabled: root.scroll-enabled;
             private property <length> initial-y;
             private property <length> initial-scroll;
             mouse-cursor: pointer;
