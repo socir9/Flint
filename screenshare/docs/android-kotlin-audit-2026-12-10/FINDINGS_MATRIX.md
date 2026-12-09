@@ -33,6 +33,8 @@ MEASURED (number recorded, no change needed), OPEN (not addressed), NEEDS-DEVICE
 | K16 | P3 | Incoming call while the app is in the background is cleared from the UI and has no notification | `setForeground(false)` clears `incoming` | Missing incoming-call notification | Calls | **OPEN** - functional gap vs the old client, not a regression of shared code |
 | K17 | P3 | Touch targets below 48 dp (attach 32 dp, send/mic 39 dp); login error text is not a live region | `ChatScreen.kt`, `Credentials.kt` | Design | A11y | **OPEN** |
 | K18 | P2 | `importing` is still a global flag (a file import in A blocks the composer in B) | same family as K7 | Global flag | Composer | **OPEN** - short-lived window; fix mirrors K7 with `importing: Set<String>` |
+| K19 | P3 | Volume sliders allowed 150% but the engine clamps input to 100% (`MicrophoneGain.percent`) and remote volume to 0..1 | `OtherScreens.kt` Volume, `RealtimeBridge.rtcVolumes` | UI range wider than engine | Settings | **VERIFIED** `77511e1` - slider 0..100, stored values displayed clamped |
+| K20 | P3 | With "Remember me" on, a keystore failure while persisting the refresh cookie failed an otherwise successful login | `OrbitApi.newAccess` wrote before setting `access` | Persistence treated as fatal | Login | **VERIFIED** `4f28a42`; `OrbitApiTest.aFailedSessionWriteDoesNotFailTheLogin` |
 
 ## Shared-module ports (from the archived 0.2.30 branch)
 
