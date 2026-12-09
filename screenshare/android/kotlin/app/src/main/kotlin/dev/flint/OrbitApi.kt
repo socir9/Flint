@@ -186,7 +186,12 @@ internal class OrbitApi(
     suspend fun restore(): Person? {
         val saved = withContext(Dispatchers.IO) {
             auth.withLock {
-                val raw = sessions.read()
+                val raw = try { sessions.read() } catch (failure: Exception) {
+                    // A corrupt file or an invalidated keystore key can never be read again:
+                    // clearing it lets the next launch start at the login screen instead.
+                    sessions.clear()
+                    return@withLock false
+                }
                 if (raw.isBlank()) return@withLock false
                 val value = JSONObject(raw)
                 val old = value.optJSONObject("cookies")
@@ -216,7 +221,7 @@ internal class OrbitApi(
             refresh = null
             remember = false
             sessions.clear()
-            if (revoke) {
+            if (revoke && (old != null || cookie != null)) {
                 val url = endpoint("auth/logout")
                 val req = request(url, old?.token).apply {
                     if (cookie?.matches(url) == true) header("Cookie", "${cookie.name}=${cookie.value}")

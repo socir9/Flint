@@ -80,13 +80,14 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
     private var localVideo: VideoTrack? = null
     @Volatile private var localFrame: ByteArray? = null
     private val localFrames = AtomicLong(0)
+    private val localFrameLock = Any()
     private val lastLocalFrame = AtomicLong(0)
     private var localSink: VideoSink? = null
     private val previewEpoch = AtomicLong(0)
     private fun detachLocalPreview() {
         previewEpoch.incrementAndGet()
         localSink?.let { sink -> localVideo?.removeRenderer(sink) }; localSink = null; localVideo = null
-        localFrame = null; localFrames.set(0); lastLocalFrame.set(0)
+        synchronized(localFrameLock) { localFrame = null; localFrames.set(0); lastLocalFrame.set(0) }
     }
     private fun attachLocalPreview(track: VideoTrack) {
         detachLocalPreview()
@@ -820,7 +821,18 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
     @Synchronized internal fun reconnected() { if (room != null && id.isNotEmpty()) { connected = true; activity.transportChanged(id, false) } }
     fun isConnected(): Boolean = connected
     fun frame(): ByteArray? = frame.getAndSet(null)
-    fun localFrame(): ByteArray? = if(activity.isRtcPreviewVisible()) localFrame else null
+    fun localFrame(): ByteArray? {
+        if (!activity.isRtcPreviewVisible()) return null
+        // The same camera frame stays in the field until the next one arrives:
+        // hand it out once so the caller does not re-copy identical pixels.
+        // The counter pair is reset from other threads, so read it under a lock.
+        synchronized(localFrameLock) {
+            val current = localFrames.get()
+            if (current == lastLocalFrame.get()) return null
+            lastLocalFrame.set(current)
+            return localFrame
+        }
+    }
     private fun stats(report:livekit.org.webrtc.RTCStatsReport,sender:Boolean):String {
         val out=report.statsMap.values.firstOrNull{it.type==(if(sender)"outbound-rtp" else "inbound-rtp") && it.members["kind"]=="video"} ?: return "{}"
         val values=out.members;val codec=report.statsMap[values["codecId"] as? String]?.members?.get("mimeType")
@@ -870,7 +882,7 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
         val sound = remoteSound.keys.toList(); remoteSound.clear()
         val previousRoom = room; room = null
         val engine = videoEngine; videoEngine = null
-        remoteVideos.clear(); localFrame = null; localFrames.set(0); lastLocalFrame.set(0)
+        remoteVideos.clear(); synchronized(localFrameLock) { localFrame = null; localFrames.set(0); lastLocalFrame.set(0) }
         receivedScreenFrames.set(0); receivedScreenNonzero.set(0)
         microphoneWanted = false; microphoneFailureRequest = 0L; appliedInputId = ""
         connected = false; remoteVideo = false; remoteAudioTracks = 0; frame.set(null)

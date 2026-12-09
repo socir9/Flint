@@ -241,7 +241,9 @@ internal class FlintModel private constructor(application: Application, initial:
             conversations = emptyList(), messages = emptyList(), media = null, friends = emptyList(),
             search = emptyList(), contacts = emptyList(), requests = emptyList(), draft = Draft(), page = Page.Home, notice = "",
             searchCursor = "", searching = false, findingPeople = false, pendingFriends = emptySet(), addingFriends = emptySet(),
-            callStatus = "", connected = false, muted = true, camera = false, sharing = false)
+            callStatus = "", connected = false, muted = true, camera = false, sharing = false,
+            // An in-flight send/import skips its own reset once the epoch moves on.
+            sending = false, importing = false, loadingHistory = false, older = "")
         action {
             try { api.signOut() } finally { current = current.copy(busy = false) }
         }

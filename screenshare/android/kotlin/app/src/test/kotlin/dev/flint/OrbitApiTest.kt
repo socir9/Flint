@@ -3,6 +3,7 @@ package dev.flint
 import java.io.File
 import java.security.MessageDigest
 import kotlinx.coroutines.runBlocking
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.json.JSONObject
@@ -134,6 +135,20 @@ class OrbitApiTest {
                 assertEquals(bytes, destination.readText())
             } finally { destination.delete() }
         }
+        Unit
+    }
+
+    @Test
+    fun aCorruptStoredSessionIsDiscardedInsteadOfFailingEveryLaunch() = runBlocking {
+        val saved = object : SessionPersistence {
+            var value = "unreadable"
+            override fun read(): String = throw IllegalStateException("keystore key invalidated")
+            override fun write(value: String) { this.value = value }
+            override fun clear() { value = "" }
+        }
+        val client = OrbitApi(saved, "http://127.0.0.1:1/api/v1/".toHttpUrl())
+        assertNull(client.restore())
+        assertEquals("", saved.value)
         Unit
     }
 

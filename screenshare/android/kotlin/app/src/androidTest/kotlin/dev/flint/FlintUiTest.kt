@@ -378,6 +378,21 @@ class FlintUiTest {
         check(model.state.value.draft.files.isEmpty())
     }
 
+    @Test
+    fun signingOutClearsAnInFlightComposerState() {
+        val me = Person("me", "sam", "Sam", "", "")
+        val other = Person("peer", "lee", "Lee", "", "")
+        val thread = Conversation("thread", other)
+        val model = show(FlintState(restoring = false, user = me, page = Page.Chats,
+            conversations = listOf(thread), active = thread, messages = listOf(message("a", other.id, "Hello")),
+            sending = true, importing = true, draft = Draft(text = "half typed")))
+        compose.runOnIdle { model.signOut() }
+        compose.waitForIdle()
+        check(!model.state.value.sending) { "sending survived sign out" }
+        check(!model.state.value.importing) { "importing survived sign out" }
+        check(model.state.value.user == null) { "user survived sign out" }
+    }
+
     private fun show(state: FlintState): FlintModel {
         val model = FlintModel(ApplicationProvider.getApplicationContext<Application>(), state)
         compose.setContent { FlintApp(model) {} }

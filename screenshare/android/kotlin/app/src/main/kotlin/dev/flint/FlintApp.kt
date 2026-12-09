@@ -56,14 +56,14 @@ private val night = darkColorScheme(
 internal fun FlintApp(model: FlintModel, setDrawerEdge: (Boolean) -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     val accent = accents[state.swatches.coerceIn(accents.indices)]
-    val scheme = if (state.light) lightColorScheme(primary = accent, onPrimary = Color.White, primaryContainer = accent.copy(alpha = 0.26f),
+    val scheme = remember(state.light, accent) { if (state.light) lightColorScheme(primary = accent, onPrimary = Color.White, primaryContainer = accent.copy(alpha = 0.26f),
         background = Color(0xfff5f6f8), surface = Color.White, onBackground = Color(0xff202733),
         onSurface = Color(0xff202733), onSurfaceVariant = Color(0xff606c7d),
         surfaceContainerLowest = Color.White, surfaceContainerLow = Color.White,
         surfaceContainer = Color.White, surfaceContainerHigh = Color(0xfff5f6f8),
         surfaceContainerHighest = Color(0xffe9edf3),
         outline = Color(0xffe0e4ea), outlineVariant = Color(0xffe0e4ea))
-        else night.copy(primary = accent)
+        else night.copy(primary = accent) }
     val activity = LocalContext.current as? FlintActivity
     SideEffect {
         activity?.window?.let { window ->
