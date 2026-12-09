@@ -44,6 +44,7 @@ internal data class FlintState(
     val page: Page = Page.Home, val notice: String = "", val online: Boolean = false,
     val conversations: List<Conversation> = emptyList(), val active: Conversation? = null,
     val messages: List<ChatMessage> = emptyList(), val older: String = "", val loadingHistory: Boolean = false,
+    val historyError: Boolean = false,
     val draft: Draft = Draft(), val sending: Boolean = false, val importing: Boolean = false,
     val search: List<SearchHit> = emptyList(), val searchTarget: String = "",
     val searchCursor: String = "", val searching: Boolean = false, val findingPeople: Boolean = false,
@@ -86,6 +87,7 @@ internal class FlintModel private constructor(application: Application, initial:
     private var callJoining: String? = null
     private var handledInvitation: String? = null
     private var epoch = 0
+    private var historyRevision = 0
     private var captureGeneration = 0L
     private var lastRead: String? = null
     private var current get() = mutable.value
@@ -243,7 +245,7 @@ internal class FlintModel private constructor(application: Application, initial:
             searchCursor = "", searching = false, findingPeople = false, pendingFriends = emptySet(), addingFriends = emptySet(),
             callStatus = "", connected = false, muted = true, camera = false, sharing = false,
             // An in-flight send/import skips its own reset once the epoch moves on.
-            sending = false, importing = false, loadingHistory = false, older = "")
+            sending = false, importing = false, loadingHistory = false, historyError = false, older = "")
         action {
             try { api.signOut() } finally { current = current.copy(busy = false) }
         }
@@ -262,15 +264,31 @@ internal class FlintModel private constructor(application: Application, initial:
         if (current.active?.id == conversation.id) return
         history?.cancel()
         current = current.copy(active = conversation, messages = emptyList(), older = "", loadingHistory = true,
-            draft = drafts[conversation.id] ?: Draft(), search = emptyList(), searchTarget = "")
+            historyError = false, draft = drafts[conversation.id] ?: Draft(), search = emptyList(), searchTarget = "")
+        loadHistory(conversation, ++historyRevision)
+    }
+
+    fun retryHistory() {
+        val conversation = current.active ?: return
+        if (current.loadingHistory) return
+        current = current.copy(loadingHistory = true, historyError = false)
+        loadHistory(conversation, ++historyRevision)
+    }
+
+    private fun loadHistory(conversation: Conversation, revision: Int) {
         history = action {
             try {
                 val result = api.messages(conversation.id)
-                if (current.active?.id != conversation.id) return@action
+                if (revision != historyRevision || current.active?.id != conversation.id) return@action
                 current = current.copy(messages = result.messages, older = result.cursor)
                 markRead(conversation, result.messages)
+            } catch (failure: Exception) {
+                if (revision == historyRevision && current.active?.id == conversation.id)
+                    current = current.copy(historyError = true)
+                throw failure
             } finally {
-                if (current.active?.id == conversation.id) current = current.copy(loadingHistory = false)
+                if (revision == historyRevision && current.active?.id == conversation.id)
+                    current = current.copy(loadingHistory = false)
             }
         }
     }
@@ -287,14 +305,16 @@ internal class FlintModel private constructor(application: Application, initial:
         val conversation = current.active ?: return
         val cursor = current.older
         if (cursor.isEmpty() || current.loadingHistory) return
+        val revision = ++historyRevision
         current = current.copy(loadingHistory = true)
         history = action {
             try {
                 val result = api.messages(conversation.id, cursor)
-                if (current.active?.id != conversation.id) return@action
+                if (revision != historyRevision || current.active?.id != conversation.id) return@action
                 current = current.copy(messages = mergeOlderPage(current.messages, result.messages), older = result.cursor)
             } finally {
-                if (current.active?.id == conversation.id) current = current.copy(loadingHistory = false)
+                if (revision == historyRevision && current.active?.id == conversation.id)
+                    current = current.copy(loadingHistory = false)
             }
         }
     }

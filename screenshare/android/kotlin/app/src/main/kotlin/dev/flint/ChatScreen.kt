@@ -107,7 +107,8 @@ internal fun Avatar(person: Person, size: Int = 33) {
         }
         if (person.presence.isNotEmpty())
             Box(Modifier.align(Alignment.BottomEnd).size(10.dp).background(dot, CircleShape)
-                .border(1.dp, MaterialTheme.colorScheme.background, CircleShape))
+                .border(1.dp, MaterialTheme.colorScheme.background, CircleShape)
+                .semantics { contentDescription = person.presence.replaceFirstChar { it.uppercase() } })
     }
 }
 
@@ -214,6 +215,10 @@ private fun ConversationView(state: FlintState, model: FlintModel, palette: Chat
         }
         if (reversed.isEmpty()) {
             if (state.loadingHistory) CircularProgressIndicator(Modifier.align(Alignment.Center))
+            else if (state.historyError) Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Could not load messages.", color = palette.muted, fontSize = 17.sp)
+                TextButton(model::retryHistory) { Text("Retry") }
+            }
             else Text("Say hello to ${state.active?.person?.name.orEmpty()}", Modifier.align(Alignment.Center),
                 color = palette.muted, fontSize = 17.sp)
         }

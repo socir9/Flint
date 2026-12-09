@@ -393,6 +393,27 @@ class FlintUiTest {
         check(model.state.value.user == null) { "user survived sign out" }
     }
 
+    @Test
+    fun failedHistoryShowsAnErrorWithRetryInsteadOfTheGreeting() {
+        val me = Person("me", "sam", "Sam", "", "")
+        val other = Person("peer", "lee", "Lee", "", "")
+        val thread = Conversation("thread", other)
+        show(FlintState(restoring = false, user = me, page = Page.Chats, conversations = listOf(thread),
+            active = thread, messages = emptyList(), historyError = true))
+        compose.onNodeWithText("Could not load messages.").assertIsDisplayed()
+        compose.onNodeWithText("Retry").assertIsDisplayed()
+        compose.onNodeWithText("Say hello to Lee").assertDoesNotExist()
+    }
+
+    @Test
+    fun presenceIsExposedToAccessibility() {
+        val me = Person("me", "sam", "Sam", "", "")
+        val friend = Person("peer", "lee", "Lee", "online", "")
+        show(FlintState(restoring = false, user = me, contacts = listOf(friend)))
+        compose.onNodeWithContentDescription("Open navigation").performClick()
+        compose.onAllNodesWithContentDescription("Online").assertCountEquals(1)
+    }
+
     private fun show(state: FlintState): FlintModel {
         val model = FlintModel(ApplicationProvider.getApplicationContext<Application>(), state)
         compose.setContent { FlintApp(model) {} }
