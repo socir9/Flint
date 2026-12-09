@@ -369,7 +369,7 @@ private fun Toggle(title: String, description: String, icon: Int, checked: Boole
 @Composable
 private fun Volume(title: String, description: String, level: Float, change: (Float) -> Unit) {
     var preview by remember { mutableStateOf<Float?>(null) }
-    val shown = preview ?: level
+    val shown = (preview ?: level).coerceIn(0f, 100f)
     val colors = MaterialTheme.colorScheme
     FlintPanel(Modifier.fillMaxWidth().heightIn(min = 128.dp)) {
         Row(Modifier.padding(16.dp)) {
@@ -380,7 +380,7 @@ private fun Volume(title: String, description: String, level: Float, change: (Fl
                     Text("${shown.toInt()}%", color = colors.primary, fontSize = 14.sp)
                 }
                 Text(description, fontSize = 12.sp, color = colors.onSurfaceVariant)
-                Slider(shown, { preview = it }, valueRange = 0f..150f, onValueChangeFinished = {
+                Slider(shown, { preview = it }, valueRange = 0f..100f, onValueChangeFinished = {
                     preview?.let(change)
                     preview = null
                 })
