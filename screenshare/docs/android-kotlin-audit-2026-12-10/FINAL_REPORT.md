@@ -4,8 +4,9 @@ Date: 2026-12-10. Branch `work/android-kotlin-audit-20261209` in `I:\orbi chat`.
 
 - Audit base: `origin/integration` = `140eb934a05a80898311593ffa0c921e14f23261` (pinned; also
   `43f02f2` new Kotlin client + `140eb93` legacy login/drawer fixes).
-- End of session HEAD: `4f28a42d4b161b3c304fc980bd90f2397181a9e1` (see the handoff for the exact
-  final SHA after the documentation commits).
+- End of session HEAD: `a753cfd8827eab598e034da0969e0ea436d96d3b` (docs commit after the last
+  code commit `4f28a42d4b161b3c304fc980bd90f2397181a9e1`; the APKs below were built from the
+  `4f28a42` code state).
 - Worktree: only the untracked build output `screenshare/android/preview/target/` besides the
   audit commits. `local.properties` (SDK path) is git-ignored.
 
