@@ -350,7 +350,10 @@ internal class OrbitApi(
                 if (count != file.bytes || !digest.digest().hex().equals(file.sha, ignoreCase = true))
                     throw IOException("Attachment failed verification")
             }
-            if (!temporary.renameTo(destination)) throw IOException("Cannot save attachment")
+            try {
+                java.nio.file.Files.move(temporary.toPath(), destination.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: java.nio.file.FileSystemException) { throw IOException("Cannot save attachment") }
         } finally { temporary.delete() }
     }
 
