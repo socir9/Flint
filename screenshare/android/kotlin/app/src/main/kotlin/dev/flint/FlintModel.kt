@@ -1,0 +1,878 @@
+package dev.flint
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.util.LruCache
+import android.webkit.MimeTypeMap
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal enum class Page(val title: String) {
+    Home("Flint"), Chats("Chats"), Settings("Settings"), Updates("Updates"), Profile("Profile"),
+    AddFriend("Add friend"), SearchMessages("Search messages"), SharedMedia("Shared media");
+
+    val isChatDetail get() = this == AddFriend || this == SearchMessages || this == SharedMedia
+}
+internal data class Draft(val text: String = "", val quote: ChatMessage? = null, val editing: String = "",
+                          val files: List<StagedFile> = emptyList(), val nonce: String = UUID.randomUUID().toString())
+internal data class MediaFile(val attachment: Attachment, val file: File)
+internal data class SearchHit(val id: String, val body: String, val time: String, val files: List<String> = emptyList())
+internal data class FriendRequest(val id: String, val sender: Person)
+
+internal data class FlintState(
+    val user: Person? = null, val restoring: Boolean = true, val busy: Boolean = false,
+    val page: Page = Page.Home, val notice: String = "", val online: Boolean = false,
+    val conversations: List<Conversation> = emptyList(), val active: Conversation? = null,
+    val messages: List<ChatMessage> = emptyList(), val older: String = "", val loadingHistory: Boolean = false,
+    val draft: Draft = Draft(), val sending: Boolean = false, val importing: Boolean = false,
+    val search: List<SearchHit> = emptyList(), val searchTarget: String = "",
+    val searchCursor: String = "", val searching: Boolean = false, val findingPeople: Boolean = false,
+    val pendingFriends: Set<String> = emptySet(), val addingFriends: Set<String> = emptySet(),
+    val friends: List<Person> = emptyList(), val contacts: List<Person> = emptyList(),
+    val requests: List<FriendRequest> = emptyList(), val incoming: CallInvite? = null, val call: CallInvite? = null,
+    val callStatus: String = "", val connected: Boolean = false, val muted: Boolean = true,
+    val camera: Boolean = false, val sharing: Boolean = false, val media: MediaFile? = null,
+    val swatches: Int = 0, val light: Boolean = false, val borderless: Boolean = false,
+    val messageAlignment: Int = 1, val captureAudio: Boolean = false, val captureFps: Int = 30,
+    val volume: Float = 100f, val inputVolume: Float = 100f
+)
+
+internal class FlintModel private constructor(application: Application, initial: FlintState?, restoreSession: Boolean) :
+    AndroidViewModel(application) {
+    constructor(application: Application) : this(application, null, true)
+    internal constructor(application: Application, initial: FlintState) : this(application, initial, false)
+    private val context = application
+    private val sounds = CallSounds(application)
+    private val api = OrbitApi(SessionStore(application))
+    private val calls by lazy { CallSession.get(application) }
+    private val prefs = application.getSharedPreferences("appearance", 0)
+    private val mutable = MutableStateFlow(initial ?: FlintState(
+        light = prefs.getBoolean("light", false), swatches = prefs.getInt("swatches", 0),
+        borderless = prefs.getBoolean("borderless", false), messageAlignment = prefs.getInt("alignment", 1),
+        captureAudio = prefs.getBoolean("captureAudio", false), captureFps = prefs.getInt("captureFps", 30),
+        volume = prefs.getFloat("volume", 100f), inputVolume = prefs.getFloat("inputVolume", 100f)
+    ))
+    val state = mutable.asStateFlow()
+
+    private val drafts = mutableMapOf<String, Draft>()
+    private var foreground = false
+    private var events: Job? = null
+    private var history: Job? = null
+    private var searchJob: Job? = null
+    private var friendRefreshJob: Job? = null
+    private var searchRevision = 0
+    private var mediaJob: Job? = null
+    private var callPoller: Job? = null
+    private var callJoining: String? = null
+    private var handledInvitation: String? = null
+    private var epoch = 0
+    private var captureGeneration = 0L
+    private var lastRead: String? = null
+    private var current get() = mutable.value
+        set(value) {
+            mutable.value = value
+            sounds.updateRing(ringingCall(value, foreground))
+        }
+    private val uploaded = mutableMapOf<File, String>()
+    private val reactingTo = mutableSetOf<String>()
+    private val previewSlots = Semaphore(2)
+    private val previews = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
+    }
+
+    override fun onCleared() {
+        sounds.stop()
+        previews.evictAll()
+        super.onCleared()
+    }
+
+    init { if (restoreSession) restore() }
+
+    fun restore() = action {
+        val user = api.restore()
+        current = current.copy(user = user, restoring = false)
+        if (user != null) checkConnection()
+    }
+
+    private fun action(report: Boolean = true, block: suspend () -> Unit): Job = viewModelScope.launch {
+        val started = epoch
+        try { block() }
+        catch (failure: CancellationException) { throw failure }
+        catch (failure: Exception) {
+            if (report && started == epoch) current = current.copy(
+                restoring = false, notice = if (failure is IOException)
+                    failure.message ?: "Server connection failed" else "Unable to complete that action."
+            )
+        }
+    }
+
+    fun setForeground(value: Boolean) {
+        foreground = value
+        if (!value) {
+            sounds.stop()
+            current = current.copy(incoming = null)
+        }
+        checkConnection()
+    }
+
+    private fun checkConnection() {
+        if (!foreground || current.user == null) {
+            events?.cancel()
+            events = null
+            friendRefreshJob?.cancel()
+            friendRefreshJob = null
+            current = current.copy(online = false)
+            return
+        }
+        if (events?.isActive == true) return
+        refreshFriends(report = false)
+        events = viewModelScope.launch {
+            var retry = 1000L
+            while (foreground && current.user != null) {
+                try {
+                    synchronize(full = true)
+                    api.events().conflate().collect { event ->
+                        if (event == "connected") {
+                            retry = 1000L
+                            current = current.copy(online = true)
+                        }
+                        if (event.startsWith("friend.") || event == "connected") refreshFriends(report = false)
+                        delay(120)
+                        synchronize(full = !event.startsWith("message.") && !event.startsWith("reaction."))
+                    }
+                } catch (failure: CancellationException) { throw failure }
+                catch (_: Exception) { current = current.copy(online = false) }
+                current = current.copy(online = false)
+                delay(retry)
+                retry = (retry * 2).coerceAtMost(30_000L)
+            }
+        }
+    }
+
+    private suspend fun synchronize(full: Boolean) {
+        val user = current.user ?: return
+        val started = epoch
+        if (full) {
+            val conversations = api.conversations(user)
+            if (epoch != started) return
+            current = current.copy(conversations = conversations)
+            if (current.page == Page.Chats && current.active == null) conversations.firstOrNull()?.let(::select)
+            val invitations = try { api.callList() } catch (failure: HttpFailure) {
+                if (failure.status != 404) throw failure
+                emptyList()
+            }
+            if (epoch != started) return
+            current = current.copy(incoming = invitations.firstOrNull {
+                it.state == "ringing" && it.caller != user.id && it.id != handledInvitation
+            })
+            val active = current.call
+            if (active != null) {
+                val remote = invitations.firstOrNull { it.id == active.id }
+                when {
+                    remote?.state == "accepted" && active.state == "ringing" -> join(remote, started)
+                    remote != null && remote.state != "ringing" && remote.state != "accepted" ->
+                        discardCall(active, remoteCallEndTone(active))
+                    remote == null && active.state != "ringing" -> discardCall(active, CallTone.End)
+                }
+            }
+        }
+        val active = current.active ?: return
+        val latest = api.messages(active.id)
+        if (epoch != started || current.active?.id != active.id) return
+        val lowerBound = latest.messages.firstOrNull()?.time.orEmpty()
+        val previous = if (lowerBound.isEmpty()) emptyList() else current.messages.filter { it.time < lowerBound }
+        val updated = (previous + latest.messages).distinctBy(ChatMessage::id)
+        if (updated != current.messages) {
+            current = current.copy(messages = updated, older = if (previous.isEmpty()) latest.cursor else current.older)
+            if (current.page == Page.Chats) markRead(active, updated)
+        }
+    }
+
+    fun signIn(name: String, password: String, remember: Boolean, register: Boolean) {
+        if (current.busy || name.isBlank() || password.isEmpty()) return
+        current = current.copy(busy = true, notice = "")
+        action {
+            try {
+                val user = api.signIn(name, password, remember, register)
+                current = current.copy(user = user, restoring = false)
+                checkConnection()
+            } finally { current = current.copy(busy = false) }
+        }
+    }
+
+    fun signOut() {
+        val oldCall = current.call
+        sounds.stop()
+        handledInvitation = null
+        epoch++
+        events?.cancel()
+        history?.cancel()
+        cancelSearch()
+        friendRefreshJob?.cancel()
+        friendRefreshJob = null
+        mediaJob?.cancel()
+        oldCall?.let { call ->
+            callPoller?.cancel()
+            calls.end(call.id)
+        }
+        drafts.values.flatMap(Draft::files).forEach { it.file.delete() }
+        drafts.clear()
+        previews.evictAll()
+        uploaded.clear()
+        current = current.copy(user = null, busy = true, active = null, call = null, incoming = null, online = false,
+            conversations = emptyList(), messages = emptyList(), media = null, friends = emptyList(),
+            search = emptyList(), contacts = emptyList(), requests = emptyList(), draft = Draft(), page = Page.Home, notice = "",
+            searchCursor = "", searching = false, findingPeople = false, pendingFriends = emptySet(), addingFriends = emptySet(),
+            callStatus = "", connected = false, muted = true, camera = false, sharing = false)
+        action {
+            try { api.signOut() } finally { current = current.copy(busy = false) }
+        }
+    }
+
+    fun page(page: Page) {
+        if (current.page == page) return
+        cancelSearch()
+        current = current.copy(page = page, notice = "", search = emptyList(), searchCursor = "",
+            searching = false, findingPeople = false, friends = emptyList())
+        if (page == Page.Chats && current.active == null) current.conversations.firstOrNull()?.let(::select)
+    }
+    fun clearNotice() { current = current.copy(notice = "") }
+
+    fun select(conversation: Conversation) {
+        if (current.active?.id == conversation.id) return
+        history?.cancel()
+        current = current.copy(active = conversation, messages = emptyList(), older = "", loadingHistory = true,
+            draft = drafts[conversation.id] ?: Draft(), search = emptyList(), searchTarget = "")
+        history = action {
+            try {
+                val result = api.messages(conversation.id)
+                if (current.active?.id != conversation.id) return@action
+                current = current.copy(messages = result.messages, older = result.cursor)
+                markRead(conversation, result.messages)
+            } finally {
+                if (current.active?.id == conversation.id) current = current.copy(loadingHistory = false)
+            }
+        }
+    }
+
+    private suspend fun markRead(conversation: Conversation, messages: List<ChatMessage>) {
+        val id = messages.lastOrNull()?.id ?: return
+        if (lastRead == id) return
+        api.call("PUT", "direct-conversations/${conversation.id}/read-state",
+            JSONObject().put("last_read_message_id", id))
+        lastRead = id
+    }
+
+    fun older() {
+        val conversation = current.active ?: return
+        val cursor = current.older
+        if (cursor.isEmpty() || current.loadingHistory) return
+        current = current.copy(loadingHistory = true)
+        history = action {
+            try {
+                val result = api.messages(conversation.id, cursor)
+                if (current.active?.id != conversation.id) return@action
+                current = current.copy(messages = (result.messages + current.messages).distinctBy(ChatMessage::id), older = result.cursor)
+            } finally {
+                if (current.active?.id == conversation.id) current = current.copy(loadingHistory = false)
+            }
+        }
+    }
+
+    private fun draft(value: Draft) {
+        val active = current.active ?: return
+        drafts[active.id] = value
+        current = current.copy(draft = value)
+    }
+    fun type(text: String) {
+        if (text.length <= 4000 && !current.sending && text != current.draft.text)
+            draft(current.draft.copy(text = text, nonce = UUID.randomUUID().toString()))
+    }
+    fun reply(message: ChatMessage?) {
+        if (!current.sending) draft(current.draft.copy(quote = message, editing = "", nonce = UUID.randomUUID().toString()))
+    }
+    fun edit(message: ChatMessage) {
+        if (!current.sending && current.draft.files.isEmpty()) draft(current.draft.copy(text = message.body, quote = null, editing = message.id))
+    }
+    fun cancelEdit() { if (!current.sending) draft(Draft()) }
+
+    fun microphonePermissionDenied() {
+        current = current.copy(notice = "Allow microphone access to record voice messages.")
+    }
+
+    suspend fun recordVoice(finish: Deferred<Boolean>, onStarted: () -> Unit) {
+        val thread = current.active?.id ?: return
+        val started = epoch
+        if (current.importing || current.sending || current.call != null ||
+            current.draft.editing.isNotBlank() || current.draft.files.isNotEmpty()) return
+        try {
+            captureVoice(context, finish, onStarted) { file ->
+                val sameDraft = epoch == started && current.active?.id == thread && current.page == Page.Chats &&
+                    !current.importing && !current.sending && current.draft.editing.isBlank() && current.draft.files.size < 10
+                if (sameDraft) draft(current.draft.copy(files = current.draft.files + file, nonce = UUID.randomUUID().toString()))
+                sameDraft
+            }
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            if (epoch == started && current.active?.id == thread) {
+                val notice = if (failure is IOException) failure.message else null
+                current = current.copy(notice = notice ?: "Could not record a voice message. Try again.")
+            }
+        }
+    }
+
+    fun stage(uris: List<Uri>) {
+        val active = current.active ?: return
+        if (current.sending || current.importing || current.draft.editing.isNotEmpty()) return
+        val started = epoch
+        current = current.copy(importing = true)
+        action {
+            val pending = ArrayList<StagedFile>()
+            try {
+                for (uri in uris.take(10 - current.draft.files.size)) pending += stageOne(uri)
+                if (epoch != started || current.active?.id != active.id) return@action
+                draft(current.draft.copy(files = current.draft.files + pending, nonce = UUID.randomUUID().toString()))
+                pending.clear()
+            } finally {
+                pending.forEach { it.file.delete() }
+                if (epoch == started) current = current.copy(importing = false)
+            }
+        }
+    }
+
+    private suspend fun stageOne(uri: Uri): StagedFile = withContext(Dispatchers.IO) {
+        val resolver = context.contentResolver
+        val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }?.take(255) ?: "Attachment"
+        val providedType = resolver.getType(uri)
+        val type = if (providedType.isNullOrBlank() || providedType == "application/octet-stream") {
+            MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
+                ?: "application/octet-stream"
+        } else providedType
+        val directory = File(context.cacheDir, "imports").apply { mkdirs() }
+        val file = File.createTempFile("attachment-", ".bin", directory)
+        try {
+            val digest = MessageDigest.getInstance("SHA-256")
+            resolver.openInputStream(uri)?.use { input ->
+                file.outputStream().use { output -> input.copyHashed(output, digest, Long.MAX_VALUE) }
+            } ?: throw IOException("Could not read the file")
+            StagedFile(file, name, type, digest.digest().hex())
+        } catch (failure: Exception) {
+            file.delete()
+            throw failure
+        }
+    }
+
+    fun remove(file: StagedFile) {
+        if (current.sending) return
+        file.file.delete()
+        uploaded.remove(file.file)
+        draft(current.draft.copy(files = current.draft.files - file, nonce = UUID.randomUUID().toString()))
+    }
+
+    fun send() {
+        val active = current.active ?: return
+        val original = current.draft
+        if (current.sending || current.importing || original.text.isBlank() && original.files.isEmpty()) return
+        val started = epoch
+        current = current.copy(sending = true)
+        action {
+            try {
+                val message = if (original.editing.isNotEmpty()) ChatMessage.from(api.call("PATCH", "messages/${original.editing}",
+                    JSONObject().put("content", original.text.trim())))
+                else {
+                    val files = original.files.map { file ->
+                        uploaded[file.file] ?: api.upload(active.id, file).also { uploaded[file.file] = it }
+                    }
+                    api.send(active.id, original.text, original.quote?.id.orEmpty(), files, original.nonce)
+                }
+                if (epoch != started) return@action
+                cacheSentPhotos(message, original.files, started)
+                if (epoch != started) return@action
+                original.files.forEach { uploaded.remove(it.file); it.file.delete() }
+                drafts.remove(active.id)
+                if (current.active?.id == active.id) current = current.copy(draft = Draft(),
+                    messages = (current.messages.filterNot { it.id == message.id } + message).sortedBy(ChatMessage::time))
+            } finally { if (epoch == started) current = current.copy(sending = false) }
+        }
+    }
+
+    fun delete(message: ChatMessage) = action {
+        api.call("DELETE", "messages/${message.id}")
+        current = current.copy(messages = current.messages.filterNot { it.id == message.id })
+    }
+    fun react(message: ChatMessage, emoji: String) = action {
+        val user = current.user ?: return@action
+        val thread = current.active ?: return@action
+        val latest = current.messages.firstOrNull { it.id == message.id && !it.deleted } ?: return@action
+        if (!reactingTo.add(message.id)) return@action
+        val started = epoch
+        try {
+            api.setMessageReaction(message.id, emoji, remove = MessageReaction(emoji, user.id) in latest.reactions)
+            val updated = ChatMessage.from(api.call("GET", "messages/${message.id}"))
+            if (started == epoch && current.active?.id == thread.id) {
+                current = current.copy(messages = current.messages.map {
+                    if (it.id == updated.id && !it.deleted) it.copy(reactions = updated.reactions) else it
+                })
+            }
+        } finally {
+            reactingTo.remove(message.id)
+        }
+    }
+
+    fun pin(message: ChatMessage) = action {
+        val active = current.active?.id ?: return@action
+        api.call(if (message.pinned) "DELETE" else "PUT", "messages/${message.id}/pin")
+        if (current.active?.id == active) current = current.copy(messages = current.messages.map {
+            if (it.id == message.id) it.copy(pinned = !message.pinned) else it
+        })
+    }
+
+    private fun cancelSearch(): Int {
+        searchJob?.cancel()
+        return ++searchRevision
+    }
+
+    fun search(query: String, media: Boolean, more: Boolean = false) {
+        val active = current.active ?: return
+        val page = if (media) Page.SharedMedia else Page.SearchMessages
+        if (current.page != page || more && (current.searchCursor.isEmpty() || current.searching)) return
+        val cursor = if (more) current.searchCursor else ""
+        val revision = cancelSearch()
+        if (!more) current = current.copy(search = emptyList(), searchCursor = "", searching = false)
+        val term = query.trim()
+        if (!media && term.length < 2) return
+        current = current.copy(searching = true)
+        searchJob = action {
+            try {
+                if (!media && !more) delay(180)
+                val params = buildMap {
+                    put("conversation_id", active.id)
+                    if (media) put("has_attachments", "true") else put("q", term)
+                    if (cursor.isNotEmpty()) put("cursor", cursor)
+                }
+                val result = api.call("GET", "messages/search", query = params)
+                if (revision != searchRevision || current.active?.id != active.id) return@action
+                val hits = result.items().map {
+                    SearchHit(it.getString("message_id"), it.string("excerpt").ifBlank { it.string("content") },
+                        it.string("created_at"), it.items("attachment_summaries").map { file -> file.string("filename") })
+                }
+                current = current.copy(search = (current.search + hits).distinctBy(SearchHit::id),
+                    searchCursor = result.string("next_cursor"))
+            } finally {
+                if (revision == searchRevision) current = current.copy(searching = false)
+            }
+        }
+    }
+
+    suspend fun sharedAttachments(messageId: String): List<Attachment> {
+        val conversation = current.active?.id ?: return emptyList()
+        val started = epoch
+        current.messages.firstOrNull { it.id == messageId }?.let {
+            return if (it.deleted) emptyList() else it.attachments
+        }
+        return try {
+            previewSlots.withPermit {
+                val message = api.call("GET", "messages/$messageId")
+                if (epoch != started || current.active?.id != conversation ||
+                    message.string("direct_conversation_id") != conversation) return@withPermit emptyList()
+                val original = ChatMessage.from(message)
+                if (original.deleted) emptyList() else original.attachments
+            }
+        } catch (failure: CancellationException) { throw failure }
+        catch (_: Exception) { emptyList() }
+    }
+
+    fun jump(id: String) {
+        val active = current.active ?: return
+        action {
+            if (current.messages.none { it.id == id }) {
+                val message = ChatMessage.from(api.call("GET", "messages/$id"))
+                if (current.active?.id != active.id) return@action
+                current = current.copy(messages = (current.messages + message).sortedBy(ChatMessage::time))
+            }
+            current = current.copy(searchTarget = id)
+        }
+    }
+
+    fun finishJump(id: String) {
+        if (current.searchTarget == id) current = current.copy(searchTarget = "")
+    }
+
+    fun refreshFriends(report: Boolean = true) {
+        if (friendRefreshJob?.isActive == true || current.user == null) return
+        friendRefreshJob = action(report) {
+            val started = epoch
+            val contacts = api.call("GET", "friends").items().mapNotNull { it.optJSONObject("user")?.let(Person::from) }
+            val pending = api.call("GET", "friends/requests").items().filter { it.string("state") == "pending" }
+            val requests = pending.filter { it.string("direction") == "incoming" }
+                .map { FriendRequest(it.getString("id"), Person.from(it.getJSONObject("sender"))) }
+            val outgoing = pending.filter { it.string("direction") == "outgoing" }
+                .mapNotNull { it.optJSONObject("recipient")?.string("id") }.toSet()
+            if (epoch == started) current = current.copy(contacts = contacts, requests = requests, pendingFriends = outgoing)
+        }
+    }
+
+    fun respondToFriend(request: FriendRequest, accept: Boolean) = action {
+        val started = epoch
+        api.call("POST", "friends/requests/${request.id}/${if (accept) "accept" else "reject"}")
+        if (started != epoch) return@action
+        val contacts = if (accept) (current.contacts + request.sender).distinctBy(Person::id) else current.contacts
+        current = current.copy(contacts = contacts, requests = current.requests.filterNot { it.id == request.id })
+        friendRefreshJob?.cancel()
+        friendRefreshJob = null
+        refreshFriends()
+    }
+
+    fun openConversation(person: Person) = action {
+        val started = epoch
+        val existing = current.conversations.firstOrNull { it.person.id == person.id }
+        val conversation = existing ?: api.call("POST", "direct-conversations",
+            JSONObject().put("participant_id", person.id)).let { Conversation(it.getString("id"), person) }
+        if (started != epoch) return@action
+        if (existing == null) current = current.copy(conversations = (listOf(conversation) + current.conversations).distinctBy(Conversation::id))
+        select(conversation)
+        page(Page.Chats)
+    }
+
+    fun findPeople(value: String) {
+        if (current.page != Page.AddFriend) return
+        val revision = cancelSearch()
+        current = current.copy(friends = emptyList(), findingPeople = false)
+        val term = value.trim()
+        if (term.length < 2) return
+        current = current.copy(findingPeople = true)
+        searchJob = action {
+            try {
+                delay(250)
+                val people = api.call("GET", "users/search", query = mapOf("q" to term)).items().map(Person::from)
+                if (revision == searchRevision) current = current.copy(friends = people.filterNot { it.id == current.user?.id })
+            } finally {
+                if (revision == searchRevision) current = current.copy(findingPeople = false)
+            }
+        }
+    }
+
+    fun addFriend(person: Person) {
+        if (person.id in current.pendingFriends || person.id in current.addingFriends) return
+        val started = epoch
+        current = current.copy(addingFriends = current.addingFriends + person.id)
+        action {
+            try {
+                api.call("POST", "friends/requests", JSONObject().put("recipient_id", person.id))
+                if (started == epoch) current = current.copy(notice = "Friend request sent.", pendingFriends = current.pendingFriends + person.id)
+            } finally {
+                if (started == epoch) current = current.copy(addingFriends = current.addingFriends - person.id)
+            }
+        }
+    }
+
+    private suspend fun cacheSentPhotos(message: ChatMessage, files: List<StagedFile>, started: Int) {
+        val owner = current.user?.id ?: return
+        val originals = files.associateBy { uploaded[it.file] }
+        for (photo in message.attachments) {
+            val original = originals[photo.id] ?: continue
+            if (!photo.image || !photo.sha.equals(original.sha, ignoreCase = true)) continue
+            val bitmap = withContext(Dispatchers.IO) { loadLocalPhoto(original.file, 1280) } ?: continue
+            if (epoch != started) return
+            previews.put("$owner/${photo.id}/local-image", bitmap)
+        }
+    }
+
+    suspend fun attachmentPreview(item: Attachment, pixels: Int): Bitmap? {
+        if (item.bytes <= 0) return null
+        if (item.image) previews.get("${current.user?.id}/${item.id}/local-image")?.let { return it }
+        val edge = ((pixels.coerceIn(128, 1280) + 127) / 128) * 128
+        return when {
+            item.image && item.bytes <= 32_000_000 -> preview(item.id, "image/$edge") { loadPhoto(item, edge) }
+            item.video -> {
+                val videoEdge = minOf(edge, 768)
+                preview(item.id, "video/$videoEdge") {
+                    api.readVideoPreview(item) { read -> decodeVideoPreview(item.bytes, videoEdge, read) }
+                }
+            }
+            else -> null
+        }
+    }
+
+    suspend fun avatar(id: String, edge: Int, square: Boolean = false): Bitmap? {
+        val pixels = ((edge.coerceIn(64, 1280) + 63) / 64) * 64
+        return preview(id, "profile/$pixels/$square") {
+            val item = api.call("GET", "uploads/$id")
+            val attachment = Attachment(id, item.string("filename"), item.string("detected_content_type"),
+                item.optLong("actual_size"), item.string("checksum_sha256"))
+            if (attachment.image && attachment.bytes in 1..16_000_000) loadPhoto(attachment, pixels, square) else null
+        }
+    }
+
+    private suspend fun preview(id: String, kind: String, load: suspend () -> Bitmap?): Bitmap? {
+        val user = current.user?.id ?: return null
+        val key = "$user/$id/$kind"
+        previews.get(key)?.let { return it }
+        return try {
+            if (id.isBlank() || id != UUID.fromString(id).toString()) return null
+            previewSlots.withPermit {
+                previews.get(key)?.let { return it }
+                load()?.takeIf { current.user?.id == user }?.also { previews.put(key, it) }
+            }
+        } catch (failure: CancellationException) { throw failure }
+        catch (_: Exception) { null }
+    }
+
+    private suspend fun loadPhoto(item: Attachment, edge: Int, square: Boolean = false): Bitmap =
+        withContext(Dispatchers.IO) {
+            val destination = File.createTempFile("preview-", ".part", context.cacheDir)
+            try {
+                api.download(item, destination)
+                decodePhoto(destination, edge, square)
+            } finally { destination.delete() }
+        }
+
+    fun open(file: Attachment) {
+        mediaJob?.cancel()
+        mediaJob = action {
+            val owner = current.user?.id ?: return@action
+            val folder = withContext(Dispatchers.IO) { File(context.cacheDir, "media/$owner").apply { mkdirs() } }
+            require(file.id == UUID.fromString(file.id).toString())
+            val destination = File(folder, file.id)
+            api.download(file, destination)
+            if (current.user?.id == owner) current = current.copy(media = MediaFile(file, destination), notice = "")
+        }
+    }
+    fun closeMedia() { mediaJob?.cancel(); current = current.copy(media = null, notice = "") }
+    fun saveMedia(uri: Uri) {
+        val media = current.media ?: return
+        action {
+            writeAttachment(media.file, uri)
+            current = current.copy(notice = "Attachment saved.")
+        }
+    }
+
+    fun saveAttachment(file: Attachment, uri: Uri) = action {
+        val owner = current.user?.id ?: return@action
+        val destination = withContext(Dispatchers.IO) { File.createTempFile("attachment-save-", ".part", context.cacheDir) }
+        try {
+            api.download(file, destination)
+            if (owner == current.user?.id) {
+                writeAttachment(destination, uri)
+                if (owner == current.user?.id) current = current.copy(notice = "Attachment saved.")
+            }
+        } finally {
+            withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { destination.delete() }
+        }
+    }
+
+    private suspend fun writeAttachment(file: File, uri: Uri) = withContext(Dispatchers.IO) {
+        context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+            file.inputStream().use { it.copyTo(out) }
+        } ?: throw IOException("Could not save this file")
+    }
+
+    fun updateProfile(name: String, status: String, visibility: String, style: Int, primary: String, secondary: String) = action {
+        val values = JSONObject().put("display_name", name.trim()).put("status_text", status.trim())
+            .put("presence_preference", visibility).put("pill_style", style)
+        if (primary.isNotBlank()) values.put("accent_color", primary)
+        if (secondary.isNotBlank()) values.put("pill_secondary_color", secondary)
+        val person = Person.from(api.call("PATCH", "users/me", values))
+        current = current.copy(user = person, notice = "Profile saved.")
+    }
+
+    fun updatePhoto(uri: Uri, banner: Boolean) = action {
+        val staged = stageOne(uri)
+        try {
+            val id = api.upload("", staged, "avatar")
+            val field = if (banner) "banner_upload_id" else "avatar_upload_id"
+            val person = Person.from(api.call("PATCH", "users/me", JSONObject().put(field, id)))
+            current = current.copy(user = person, notice = "Profile photo saved.")
+        } finally { staged.file.delete() }
+    }
+
+    fun changeTheme(light: Boolean, swatch: Int) {
+        current = current.copy(light = light, swatches = swatch)
+        prefs.edit().putBoolean("light", light).putInt("swatches", swatch).apply()
+    }
+    fun setAlignment(value: Int) {
+        current = current.copy(messageAlignment = value)
+        prefs.edit().putInt("alignment", value).apply()
+    }
+    fun setBorderless(value: Boolean) {
+        current = current.copy(borderless = value)
+        prefs.edit().putBoolean("borderless", value).apply()
+    }
+    fun setCaptureAudio(value: Boolean) {
+        current = current.copy(captureAudio = value)
+        prefs.edit().putBoolean("captureAudio", value).apply()
+    }
+    fun setCaptureFps(value: Int) {
+        current = current.copy(captureFps = value)
+        prefs.edit().putInt("captureFps", value).apply()
+    }
+    fun setVolume(value: Float, input: Boolean) {
+        if (input) current = current.copy(inputVolume = value) else current = current.copy(volume = value)
+        prefs.edit().putFloat(if (input) "inputVolume" else "volume", value).apply()
+        current.call?.let {
+            if (input) bridge("rtcInputGain", JSONObject().put("id", it.id).put("percent", value))
+            else bridge("rtcVolumes", JSONObject().put("id", it.id).put("screen", value / 100f).put("voice", value / 100f))
+        }
+    }
+    fun stopMicrophoneTest() = Unit
+
+    fun startCall(conversation: Conversation) {
+        if (current.call != null) return
+        val id = UUID.randomUUID().toString()
+        val started = epoch
+        current = current.copy(call = CallInvite(id, conversation.id, current.user?.id.orEmpty(), "ringing"),
+            callStatus = "Calling ${conversation.person.name}…")
+        action {
+            try {
+                val call = api.callAction(conversation.id, id, "start")
+                if (epoch != started || current.call?.id != id) return@action
+                if (call.state == "accepted") join(call, started) else waitForCall(call, started)
+            } catch (failure: Exception) {
+                current.call?.takeIf { it.id == id }?.let {
+                    discardCall(it, if (failure is HttpFailure && failure.status == 409) CallTone.Busy else null)
+                }
+                throw failure
+            }
+        }
+    }
+
+    fun answer(accept: Boolean) {
+        val incoming = current.incoming ?: return
+        val started = epoch
+        handledInvitation = incoming.id
+        current = current.copy(incoming = null, call = if (accept) incoming else current.call)
+        action {
+            try {
+                val answer = api.callAction(incoming.conversation, incoming.id, if (accept) "accept" else "decline")
+                if (accept) join(answer, started)
+            } catch (failure: Exception) {
+                if (current.call?.id == incoming.id) discardCall(incoming)
+                throw failure
+            }
+        }
+    }
+
+    private fun waitForCall(invite: CallInvite, started: Int) {
+        callPoller?.cancel()
+        callPoller = action {
+            repeat(30) {
+                delay(1800)
+                if (current.call?.id != invite.id) return@action
+                val state = api.callList().firstOrNull { it.id == invite.id }
+                if (current.call?.id != invite.id || current.call?.state != "ringing") return@action
+                if (state?.state == "accepted") {
+                    action { join(state, started) }
+                    return@action
+                }
+                if (state == null || state.state != "ringing") {
+                    discardCall(invite, remoteCallEndTone(invite))
+                    return@action
+                }
+            }
+            finishCall(CallTone.Busy)
+        }
+    }
+
+    private suspend fun join(invite: CallInvite, started: Int) {
+        if (current.call?.id != invite.id || epoch != started || callJoining == invite.id || current.connected) return
+        callJoining = invite.id
+        try {
+            current = current.copy(call = invite, callStatus = "Connecting…")
+            val codecs = JSONArray(calls.request("rtcCodecs", ""))
+            val grant = api.mediaToken(invite.conversation, codecs)
+            if (current.call?.id != invite.id || epoch != started) return
+            check(foreground) { "Open Flint to join the call." }
+            val origin = Uri.parse(grant.getString("server_url"))
+            if (origin.scheme != "wss" || origin.host != "ghostdrive.zapto.org" || origin.port != 9447 ||
+                origin.userInfo != null || origin.query != null || origin.fragment != null)
+                throw IOException("Untrusted media server")
+            bridge("rtcConnect", JSONObject().put("id", invite.id).put("url", origin.toString())
+                .put("token", grant.getString("participant_token")).put("microphone", false)
+                .put("inputVolume", current.inputVolume))
+            callPoller?.cancel()
+            callPoller = action {
+                while (current.call?.id == invite.id) {
+                    delay(450)
+                    val value = JSONObject(calls.request("rtcState", invite.id))
+                    if (value.string("error") == "Call ended.") {
+                        endCall()
+                        break
+                    }
+                    val connected = value.optBoolean("connected")
+                    current = current.copy(connected = connected, muted = !value.optBoolean("microphoneEnabled"),
+                        camera = captureActive(value, "camera"), sharing = captureActive(value, "screen"),
+                        callStatus = value.string("error").ifBlank { if (connected) "Connected" else "Connecting…" })
+                }
+            }
+        } catch (failure: Exception) {
+            if (current.call?.id == invite.id) discardCall(invite)
+            throw failure
+        } finally { if (callJoining == invite.id) callJoining = null }
+    }
+
+    private fun captureActive(value: JSONObject, source: String): Boolean =
+        value.optJSONObject(source)?.string("phase") in setOf("active", "starting", "requested")
+
+    private fun bridge(action: String, payload: JSONObject) {
+        val result = calls.request(action, payload.toString())
+        if (result.startsWith("ERROR:")) throw IOException(result.removePrefix("ERROR:"))
+    }
+
+    fun toggleMute() = action {
+        val invite = current.call ?: return@action
+        bridge("rtcMute", JSONObject().put("id", invite.id).put("muted", !current.muted))
+    }
+    fun toggleVideo(camera: Boolean) = action {
+        val invite = current.call ?: return@action
+        val source = if (camera) "camera" else "screen"
+        val value = JSONObject(calls.request("rtcState", invite.id)).optJSONObject(source)
+        if (value?.string("phase") in setOf("active", "starting", "requested")) {
+            bridge("rtcVideoStop", JSONObject().put("id", invite.id).put("source", source)
+                .put("generation", value?.optLong("generation") ?: captureGeneration))
+            return@action
+        }
+        val generation = ++captureGeneration
+        bridge("rtcCaptureRequest", JSONObject().put("id", invite.id).put("source", source).put("generation", generation))
+        bridge("rtcVideo", JSONObject().put("id", invite.id).put("camera", camera).put("generation", generation)
+            .put("codec", "h264").put("resolution", if (camera) "1280x720" else "source")
+            .put("fps", if (camera) 30 else current.captureFps)
+            .put("bitrate", 5_000_000).put("captureAudio", current.captureAudio))
+    }
+    fun endCall() = finishCall(CallTone.End)
+
+    private fun finishCall(tone: CallTone) {
+        val invite = current.call ?: return
+        discardCall(invite, tone)
+        action { api.callAction(invite.conversation, invite.id, "end") }
+    }
+
+    private fun discardCall(invite: CallInvite, tone: CallTone? = null) {
+        if (current.call?.id != invite.id) return
+        callPoller?.cancel()
+        calls.end(invite.id)
+        current = current.copy(call = null, callStatus = "", connected = false, muted = true, camera = false, sharing = false)
+        if (foreground && tone != null) sounds.signal(tone)
+    }
+}

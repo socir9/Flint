@@ -1,0 +1,59 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+android {
+    namespace = "dev.flint"
+    compileSdk = 35
+    buildToolsVersion = "35.0.0"
+    defaultConfig {
+        applicationId = "dev.flint.kotlin"
+        minSdk = 28
+        targetSdk = 35
+        versionCode = 20230
+        versionName = "0.2.30-kotlin"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
+    }
+    buildFeatures { compose = true }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    sourceSets["main"].res.srcDir("../../platform/app/src/main/res")
+}
+val sharedRtc by tasks.registering(Sync::class) {
+    from("../../platform/app/src/main/java") {
+        include("**/*.kt")
+        exclude("**/CallSession.kt")
+    }
+    into(layout.buildDirectory.dir("generated/rtc"))
+}
+kotlin {
+    jvmToolchain(17)
+    sourceSets["main"].kotlin.srcDir(sharedRtc)
+}
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2025.08.01"))
+    implementation("androidx.activity:activity-compose:1.10.1")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-core")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.2")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.2")
+    implementation("io.livekit:livekit-android:2.29.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    androidTestImplementation(platform("androidx.compose:compose-bom:2025.08.01"))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+}
