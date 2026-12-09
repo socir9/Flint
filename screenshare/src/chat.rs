@@ -1500,8 +1500,23 @@ impl ChatController {
             ]
         });
         let contacts = self.backend.contacts();
-        let mut avatar_cache = self.avatar_cache.borrow_mut();
-        avatar_cache.retain_contacts(&contacts);
+        let contact_rows = {
+            let mut avatar_cache = self.avatar_cache.borrow_mut();
+            avatar_cache.retain_contacts(&contacts);
+            contacts.iter().map(|contact| ChatContact {
+                id: contact.id.clone().into(),
+                name: contact.name.clone().into(),
+                presence: contact.presence.label().into(),
+                avatar: contact.avatar_path.as_deref()
+                    .and_then(|path| avatar_cache.get(path))
+                    .unwrap_or_else(|| avatars[contact.avatar.min(3)].clone()),
+                unread: contact.unread as i32,
+            }).collect::<Vec<_>>()
+        };
+        let active_avatar = contact_rows.iter()
+            .find(|contact| contact.id.as_str() == self.active)
+            .map(|contact| contact.avatar.clone())
+            .unwrap_or_default();
         app.set_chat_unread_count(
             contacts
                 .iter()
@@ -1509,22 +1524,7 @@ impl ChatController {
                 .min(i32::MAX as usize) as i32,
         );
         let active = contacts.iter().find(|c| c.id == self.active);
-        app.set_chat_contacts(ModelRc::new(VecModel::from(
-            contacts
-                .iter()
-                .map(|c| ChatContact {
-                    id: c.id.clone().into(),
-                    name: c.name.clone().into(),
-                    presence: c.presence.label().into(),
-                    avatar: c
-                        .avatar_path
-                        .as_ref()
-                        .and_then(|p| self.avatar_cache.borrow_mut().get(p))
-                        .unwrap_or_else(|| avatars[c.avatar.min(3)].clone()),
-                    unread: c.unread as i32,
-                })
-                .collect::<Vec<_>>(),
-        )));
+        app.set_chat_contacts(ModelRc::new(VecModel::from(contact_rows)));
         if !app.get_call_active() {
             if let Some((id, muted, connected)) = self.backend.resumed_call() {
                 let peer = app
@@ -1551,16 +1551,7 @@ impl ChatController {
         }
         app.set_chat_active_id(self.active.clone().into());
         app.set_chat_active_name(active.map(|c| c.name.clone()).unwrap_or_default().into());
-        app.set_chat_active_avatar(
-            active
-                .map(|c| {
-                    c.avatar_path
-                        .as_deref()
-                        .and_then(|path| avatar_cache.get(path))
-                        .unwrap_or_else(|| avatars[c.avatar.min(3)].clone())
-                })
-                .unwrap_or_default(),
-        );
+        app.set_chat_active_avatar(active_avatar);
         let visible_messages = self.visible_messages();
         let latest_outgoing = visible_messages
             .iter()

@@ -49,6 +49,16 @@ The Kotlin client builds from `screenshare/android/kotlin` with JDK 17, Android 
       "artifact": "Local Gradle output: BUILD SUCCESSFUL."
     },
     {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo +1.100.1 rustc --offline --locked --manifest-path screenshare/android/Cargo.toml --target aarch64-linux-android --release --lib -- -C link-arg=-Wl,-z,max-page-size=16384",
+      "environment": "Linux, Rust 1.100.1, Android SDK 35, NDK 27.2.12479018",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "Local ARM64 libflint_android.so."
+    },
+    {
       "platform": "Windows",
       "kind": "automated",
       "area": "client",
@@ -62,6 +72,7 @@ The Kotlin client builds from `screenshare/android/kotlin` with JDK 17, Android 
   ],
   "limitations": [
     "The first voice-draft emulator run checked for the recording button before Android finished releasing the recorder. The passing run waits for cleanup.",
+    "The first offline Rust invocation used a registry cache missing an Android dependency. The compile passed with the project cache.",
     "The phone check verified installation. The voice draft was tested with synthetic emulator audio, without sending to a live conversation.",
     "These are local results. Hosted CI and signed release packaging are outside this evidence."
   ]

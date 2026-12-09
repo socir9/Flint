@@ -65,6 +65,7 @@ public class FlintActivity extends NativeActivity {
     private static final Map<Integer,RtcShareRequest> rtcShares = new ConcurrentHashMap<>();
     private static final AtomicInteger nextRtcShareCode = new AtomicInteger(1000);
     private final AtomicInteger micGeneration = new AtomicInteger();
+    private volatile boolean drawerEdgeEnabled;
 
     @Override public void onCreate(Bundle state) {
         System.loadLibrary("flint_android");
@@ -90,7 +91,31 @@ public class FlintActivity extends NativeActivity {
             attributes.preferredRefreshRate = 120f;
             getWindow().setAttributes(attributes);
         }
+        if (Build.VERSION.SDK_INT >= 29) {
+            View decor = getWindow().getDecorView();
+            decor.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop,
+                    oldRight, oldBottom) -> updateDrawerGestureRegion());
+        }
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,FlintActivity::nativeBack);
+    }
+    private void updateDrawerGestureRegion() {
+        if (Build.VERSION.SDK_INT < 29) return;
+        View decor = getWindow().getDecorView();
+        if (!drawerEdgeEnabled) {
+            getWindow().setSystemGestureExclusionRects(java.util.Collections.emptyList());
+            return;
+        }
+        android.view.WindowInsets insets = decor.getRootWindowInsets();
+        if (insets == null) return;
+        float density = getResources().getDisplayMetrics().density;
+        int top = insets.getSystemWindowInsetTop() + Math.round(56 * density);
+        int right = Math.min(decor.getWidth(), Math.round(64 * density));
+        // Reserve a strip below the toolbar and leave the rest of the edge to Android Back.
+        int bottom = Math.min(decor.getHeight(), top + Math.round(196 * density));
+        if (right > 0 && bottom > top) {
+            getWindow().setSystemGestureExclusionRects(java.util.Collections.singletonList(
+                new android.graphics.Rect(0, top, right, bottom)));
+        }
     }
     @Override public void onBackPressed() { nativeBack(); }
     @Override protected void onStart() { super.onStart(); callSession.visibility(this,true); }
@@ -139,6 +164,13 @@ public class FlintActivity extends NativeActivity {
                 case "updateCheck": return updater.check();
                 case "updateInstall": return updater.install();
                 case "insets": {
+                    boolean drawerEnabled = payload.equals("drawer");
+                    if (drawerEnabled != drawerEdgeEnabled) {
+                        ui(() -> {
+                            drawerEdgeEnabled = drawerEnabled;
+                            updateDrawerGestureRegion();
+                        });
+                    }
                     android.view.View content=findViewById(android.R.id.content);
                     if(content instanceof android.view.ViewGroup && ((android.view.ViewGroup)content).getChildCount()>0)
                         content=((android.view.ViewGroup)content).getChildAt(0);

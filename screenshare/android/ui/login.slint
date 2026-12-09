@@ -8,17 +8,20 @@ component LoginField inherits Rectangle {
     in property <bool> busy;
     in-out property <bool> reveal;
     callback submitted();
+    private property <bool> composing: input.preedit-text != "";
     forward-focus: input;
     background: Theme.surface; border-radius: 13px;
     border-width: 1px; border-color: input.has-focus ? Theme.accent : Theme.line;
     Image { x: 18px; y: (parent.height - 24px) / 2; width: 24px; height: 24px; source: root.icon; colorize: Theme.muted; }
-    Text { x: 58px; y: 0px; width: parent.width - (root.password ? 110px : 76px); height: parent.height; text: root.placeholder; color: Theme.muted; font-size: 16px; vertical-alignment: center; visible: root.value == ""; }
+    Text { x: 58px; y: 0px; width: parent.width - (root.password ? 110px : 76px); height: parent.height; text: root.placeholder; color: Theme.muted; font-size: 16px; vertical-alignment: center; visible: root.value == "" && !root.composing; }
     input := TextInput {
         x: 58px; y: 0px; width: parent.width - (root.password ? 110px : 76px); height: parent.height;
         text <=> root.value; color: Theme.text; font-size: 16px; vertical-alignment: center;
         input-type: root.password && !root.reveal ? InputType.password : InputType.text;
         single-line: true; read-only: root.busy; text-cursor-width: 1.5px;
-        selection-background-color: Theme.accent; selection-foreground-color: Theme.on-accent;
+        // Android can report ordinary IME edits as selected text.
+        selection-background-color: transparent;
+        selection-foreground-color: Theme.text;
         accessible-label: root.placeholder;
         accepted => { root.submitted(); }
     }

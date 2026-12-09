@@ -260,7 +260,8 @@ fn run_authenticated() -> Result<(), slint::PlatformError> {
         move || {
             let Some(app) = weak.upgrade() else { return };
             app.set_media_pixel_ratio(app.window().scale_factor());
-            if let Ok(value) = native::request("insets", "").and_then(|s| {
+            let edge = if app.get_mobile_drawer_edge_enabled() { "drawer" } else { "" };
+            if let Ok(value) = native::request("insets", edge).and_then(|s| {
                 serde_json::from_str::<serde_json::Value>(&s)
                     .map_err(|_| "Invalid Android insets".to_string())
             }) {

@@ -474,7 +474,12 @@ export component ChatPanel inherits Rectangle {
             }
             clicked => { if !self.dragged { root.contacts-open = !root.contacts-open; } }
         }
-        Rectangle { x: (parent.width - 42px) / 2; y: 12px; width: 42px; height: 4px; border-radius: 2px; background: Theme.muted.with-alpha(0.6); }
+        Text {
+            width: parent.width; height: parent.height;
+            text: root.contacts-open ? "Hide conversations" : "Conversations";
+            color: Theme.muted; font-size: 13px;
+            horizontal-alignment: center; vertical-alignment: center;
+        }
     }
     contact-scroller := Flickable {
         visible: root.contacts-open && !root.keyboard-compact;
