@@ -462,7 +462,7 @@ private fun Composer(state: FlintState, model: FlintModel, palette: ChatPalette)
     var attach by remember { mutableStateOf(false) }
     var recording by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
     var startedAt by remember { mutableLongStateOf(0L) }
-    val canRecord = state.call == null && !state.sending && !state.importing && state.draft.editing.isBlank()
+    val canRecord = state.call == null && !state.sendingHere && !state.importing && state.draft.editing.isBlank()
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted && canRecord && state.page == Page.Chats) recording = CompletableDeferred()
         else if (!granted) model.microphonePermissionDenied()
@@ -515,10 +515,10 @@ private fun Composer(state: FlintState, model: FlintModel, palette: ChatPalette)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     if (state.importing) item { Text("Preparing files…", Modifier.padding(12.dp)) }
                     items(draft.files, key = { it.file.path }) { file ->
-                        if (file.type.startsWith("image/")) DraftPhoto(file, state.sending, palette) { model.remove(file) }
+                        if (file.type.startsWith("image/")) DraftPhoto(file, state.sendingHere, palette) { model.remove(file) }
                         else if (file.name == VOICE_MESSAGE_NAME && file.type == "audio/mp4")
-                            DraftVoice(file, state.sending, palette) { model.remove(file) }
-                        else InputChip(true, { model.remove(file) }, enabled = !state.sending,
+                            DraftVoice(file, state.sendingHere, palette) { model.remove(file) }
+                        else InputChip(true, { model.remove(file) }, enabled = !state.sendingHere,
                             label = { Text(file.name, maxLines = 1) }, trailingIcon = { Icon(Icons.Default.Close, "Remove attachment") },
                             modifier = Modifier.widthIn(max = 200.dp))
                     }
@@ -529,10 +529,10 @@ private fun Composer(state: FlintState, model: FlintModel, palette: ChatPalette)
                 RecordingBar(startedAt, palette, cancel = { request.complete(false) }, stop = { request.complete(true) })
             }
             val shape = CircleShape
-            val canSend = !state.sending && !state.importing && (draft.text.isNotBlank() || draft.files.isNotEmpty())
+            val canSend = !state.sendingHere && !state.importing && (draft.text.isNotBlank() || draft.files.isNotEmpty())
             if (request == null) Row(Modifier.fillMaxWidth().height(50.dp), horizontalArrangement = Arrangement.spacedBy(9.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                val canAttach = draft.editing.isBlank() && !state.sending && !state.importing
+                val canAttach = draft.editing.isBlank() && !state.sendingHere && !state.importing
                 Box {
                     FlintAction({ attach = true }, Modifier.size(32.dp), enabled = canAttach, radius = 16,
                         background = palette.foreground.copy(alpha = if (canAttach) 1f else 0.4f)) {
@@ -551,7 +551,7 @@ private fun Composer(state: FlintState, model: FlintModel, palette: ChatPalette)
                     .border(1.dp, fieldBorder, shape).padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     BasicTextField(draft.text, model::type, Modifier.weight(1f).onFocusChanged { focused = it.hasFocus },
-                        readOnly = state.sending, singleLine = true, textStyle = TextStyle(fontSize = 17.sp, color = palette.foreground),
+                        readOnly = state.sendingHere, singleLine = true, textStyle = TextStyle(fontSize = 17.sp, color = palette.foreground),
                         cursorBrush = SolidColor(palette.foreground), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                         keyboardActions = KeyboardActions(onSend = { if (canSend) model.send() }),
                         decorationBox = { input ->

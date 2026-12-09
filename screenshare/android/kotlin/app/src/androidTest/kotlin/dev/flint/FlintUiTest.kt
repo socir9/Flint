@@ -385,10 +385,10 @@ class FlintUiTest {
         val thread = Conversation("thread", other)
         val model = show(FlintState(restoring = false, user = me, page = Page.Chats,
             conversations = listOf(thread), active = thread, messages = listOf(message("a", other.id, "Hello")),
-            sending = true, importing = true, draft = Draft(text = "half typed")))
+            sending = setOf(thread.id), importing = true, draft = Draft(text = "half typed")))
         compose.runOnIdle { model.signOut() }
         compose.waitForIdle()
-        check(!model.state.value.sending) { "sending survived sign out" }
+        check(model.state.value.sending.isEmpty()) { "sending survived sign out" }
         check(!model.state.value.importing) { "importing survived sign out" }
         check(model.state.value.user == null) { "user survived sign out" }
     }
@@ -412,6 +412,17 @@ class FlintUiTest {
         show(FlintState(restoring = false, user = me, contacts = listOf(friend)))
         compose.onNodeWithContentDescription("Open navigation").performClick()
         compose.onAllNodesWithContentDescription("Online").assertCountEquals(1)
+    }
+
+    @Test
+    fun sendingInAnotherConversationKeepsThisComposerUsable() {
+        val me = Person("me", "sam", "Sam", "", "")
+        val first = Conversation("first", Person("ann", "ann", "Ann", "", ""))
+        val second = Conversation("second", Person("bob", "bob", "Bob", "", ""))
+        val model = show(FlintState(restoring = false, user = me, page = Page.Chats,
+            conversations = listOf(first, second), active = second, sending = setOf(first.id)))
+        compose.onNode(hasSetTextAction()).performTextInput("hello")
+        check(model.state.value.draft.text == "hello") { "composer rejected text while another chat was sending" }
     }
 
     private fun show(state: FlintState): FlintModel {
