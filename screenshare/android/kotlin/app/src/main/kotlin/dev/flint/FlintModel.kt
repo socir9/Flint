@@ -199,12 +199,10 @@ internal class FlintModel private constructor(application: Application, initial:
         val active = current.active ?: return
         val latest = api.messages(active.id)
         if (epoch != started || current.active?.id != active.id) return
-        val lowerBound = latest.messages.firstOrNull()?.time.orEmpty()
-        val previous = if (lowerBound.isEmpty()) emptyList() else current.messages.filter { it.time < lowerBound }
-        val updated = (previous + latest.messages).distinctBy(ChatMessage::id)
-        if (updated != current.messages) {
-            current = current.copy(messages = updated, older = if (previous.isEmpty()) latest.cursor else current.older)
-            if (current.page == Page.Chats) markRead(active, updated)
+        val merged = mergeLatestPage(current.messages, latest.messages, latest.cursor, current.older)
+        if (merged.messages !== current.messages) {
+            current = current.copy(messages = merged.messages, older = merged.older)
+            if (current.page == Page.Chats) markRead(active, merged.messages)
         }
     }
 
@@ -292,7 +290,7 @@ internal class FlintModel private constructor(application: Application, initial:
             try {
                 val result = api.messages(conversation.id, cursor)
                 if (current.active?.id != conversation.id) return@action
-                current = current.copy(messages = (result.messages + current.messages).distinctBy(ChatMessage::id), older = result.cursor)
+                current = current.copy(messages = mergeOlderPage(current.messages, result.messages), older = result.cursor)
             } finally {
                 if (current.active?.id == conversation.id) current = current.copy(loadingHistory = false)
             }
