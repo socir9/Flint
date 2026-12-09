@@ -1,0 +1,64 @@
+# Flint Android Kotlin/Compose audit - findings matrix
+
+Date: 2026-12-10. Base: `origin/integration` = `140eb93` (pinned). Working branch:
+`work/android-kotlin-audit-20261209`. New client: `screenshare/android/kotlin` (applicationId
+`dev.flint.kotlin`), shared RTC: `screenshare/android/platform/app/src/main/java/dev/flint`.
+
+Environment: AVD `Flint_DeepDebug_API36_Root`, serial `emulator-5554`, API 36 x86_64 userdebug,
+root confirmed with `adb root` (`uid=0(root) ... context=u:r:su:s0`), GPU `swiftshader_indirect`,
+`simpleperf` and `perfetto` present in `/system/bin`.
+
+Statuses: VERIFIED (criterion + commit + evidence), IMPLEMENTED (not fully validated),
+MEASURED (number recorded, no change needed), OPEN (not addressed), NEEDS-DEVICE.
+
+## New-client findings
+
+| # | Pri | Symptom | Evidence | Cause / hypothesis | Scope | Status |
+|---|-----|---------|----------|--------------------|-------|--------|
+| K1 | P1 | Re-saving a downloaded attachment failed with `Cannot save attachment` (JVM/Windows; `File.renameTo` does not replace an existing destination) | `OrbitApiTest.downloadChecksIntegrityBeforeReplacingFile` failed at `OrbitApi.kt:353` before the change | Non-atomic replace | Media save | **VERIFIED** `0841774`; test now passes |
+| K2 | P1 | `:app:assembleRelease` failed: lint crashed with `IncompatibleClassChangeError` in `NonNullableMutableLiveDataDetector` while analysing `AttachmentMenu.kt` | `lintVitalAnalyzeRelease` stack trace | AGP 8.7.3 lint + Kotlin 2.2 UAST incompatibility in one detector | Build | **VERIFIED** `ebde73d`; `assembleRelease` BUILD SUCCESSFUL; only that detector is disabled |
+| K3 | P3 | Shared `ImportStoreTest.regression` failed on Windows: reads Linux-only `/proc/self/status` | `NoSuchFileException` at `ImportStoreTest.java:37` | Diagnostic line, not an assertion | Shared test | **VERIFIED** `ca6edc6`; shared suite 124/124 |
+| K4 | P2 | Realtime event merge rescanned, re-hashed and deep-compared the whole history per event | benchmark below | `filter` + `distinctBy` + `!=` over n messages | Chat sync | **VERIFIED** `598b18a`; `ChatMergeTest` 9/9; 10k: 605 -> 30 us append, 446 -> 4 us unchanged |
+| K5 | P2 | Material `ColorScheme` rebuilt on every state emission (not `remember`ed), invalidating every theme reader | `FlintApp.kt:59` before | No remember | Whole UI | **IMPLEMENTED** `176580e`; scheme now remembered by `(light, accent)` |
+| K6 | P2 | After signing out during a send/import, the next session could stay with `sending`/`importing` stuck true (read-only composer) | `signOut()` reset omitted the flags while `epoch++` made the job's `finally` skip | Epoch-guarded reset without clearing | Composer | **VERIFIED** `176580e`; `FlintUiTest#signingOutClearsAnInFlightComposerState` on emulator |
+| K7 | P2 | Composer in conversation B was read-only while a send ran in conversation A | single global `sending` boolean | Global flag | Composer | **VERIFIED** `5627d5f`; `sending: Set<String>` + `FlintUiTest#sendingInAnotherConversationKeepsThisComposerUsable` (18-test suite) |
+| K8 | P3 | A corrupt/undecryptable stored session made every launch fail with a generic notice | `SessionStore.read` throws; nothing clears the file | Unrecoverable state never dropped | Session restore | **VERIFIED** `176580e`; `OrbitApiTest.aCorruptStoredSessionIsDiscardedInsteadOfFailingEveryLaunch` |
+| K9 | P3 | A cancelled history request could clear the spinner of a newer one; a failed first page showed the empty-chat greeting with no retry | `select()` finally guarded only by conversation id | No request token, no error state | Chat history | **VERIFIED** `c4fbf47`; `historyRevision` + `historyError` + Retry; `FlintUiTest#failedHistoryShowsAnErrorWithRetryInsteadOfTheGreeting` |
+| K10 | P3 | Presence dot was colour-only for accessibility | `Avatar` drew an unlabelled dot | Missing semantics | A11y | **VERIFIED** `c4fbf47`; `FlintUiTest#presenceIsExposedToAccessibility` |
+| K11 | P2 | Claim: the 960x540 frame copy on the UI thread is a P2 | `FramePreview` tick runs on the main looper | 2 MB copy per frame | Call preview | **MEASURED / downgraded**: `MediaCopyTest` = 0.37 ms per copy on this AVD (debug), ~1.5% of the UI thread at 40 fps; not worth a risky refactor without a real call |
+| K12 | P2 | Claim: allocating a fresh 2 MB `ByteArray` per emitted frame (up to 60 fps) | `AndroidVideoEngine.kt` `GpuFrames.renderLatest` | GC churn | Video receive | **OPEN** - a bounded `FramePool` with consumer recycling exists in the archive (`16f88f9`); porting it needs a verified consumer lifetime and a real call to measure, neither available here. Documented, not ported. |
+| K13 | P3 | Media files opened in the viewer stay in `cacheDir/media/<owner>` forever; orphaned draft imports survive process death | `FlintModel.open/closeMedia`, `stage` | No explicit cache lifecycle | Storage | **OPEN** - OS-managed cache; cleanup plan: delete the previous file on open and on sign out, guard `saveMedia` with a save counter |
+| K14 | P3 | Shared media grid issues one `GET messages/{id}` per visible cell with no cache, sharing the 2-permit preview semaphore | `ChatPages.kt` `produceState`, `FlintModel.sharedAttachments` | No memoisation | Shared media | **OPEN** - plan: bounded LRU keyed by message id and a separate semaphore |
+| K15 | P3 | Messages older than the newest page keep stale edited/deleted content after cross-device changes | `synchronize()` window merge | No per-id reconciliation | Chat sync | **OPEN** - needs server event payloads to reconcile by id; `mergeLatestPage` keeps the existing window semantics |
+| K16 | P3 | Incoming call while the app is in the background is cleared from the UI and has no notification | `setForeground(false)` clears `incoming` | Missing incoming-call notification | Calls | **OPEN** - functional gap vs the old client, not a regression of shared code |
+| K17 | P3 | Touch targets below 48 dp (attach 32 dp, send/mic 39 dp); login error text is not a live region | `ChatScreen.kt`, `Credentials.kt` | Design | A11y | **OPEN** |
+| K18 | P2 | `importing` is still a global flag (a file import in A blocks the composer in B) | same family as K7 | Global flag | Composer | **OPEN** - short-lived window; fix mirrors K7 with `importing: Set<String>` |
+
+## Shared-module ports (from the archived 0.2.30 branch)
+
+The archive ref `refs/archive/release-flint-0.2.30-20261209` (`baefca3`) is preserved in
+`I:\OrbitChat-cache\archives\flint-release-0.2.30-20261209.bundle`. Classification of its 78 unique
+commits: 0 apply to the Compose client, 5 apply to the shared platform RTC module, 57 are Slint-only,
+16 already solved on the new base.
+
+| # | Pri | Port | Commit | Status |
+|---|-----|------|--------|--------|
+| S1 | P2 | Bulk row flip of the GL readback (`FlipRows.kt` + test) | `a3a954e` | **VERIFIED** - `FlipRowsTest` 3/3, shared suite 124/124 |
+| S2 | P2 | High-pass coefficient cache + envelope reuse | `9b47f6e` | **VERIFIED** - `AudioProcessingSettingsTest` 8/8, `MicrophoneGainTest`, `MixedMicrophoneProcessingTest` |
+| S3 | P2 | Local preview frame handed out once under a lock | `176580e` | **IMPLEMENTED** - compiles in both consumers, shared suite green; needs a real call to observe `localVideoFrames` |
+| S4 | P2 | Bounded `FramePool` + consumer recycling | not ported | **OPEN** - see K12 |
+
+## Scale scenarios (emulator, debug build)
+
+`ChatScaleTest` (one cold process per scenario, `emulator-5554`, swiftshader):
+
+| Messages | First frame | Scroll to oldest | Scroll back | 10 keystrokes at oldest | 10 keystrokes at bottom |
+|----------|-------------|------------------|-------------|------------------------|------------------------|
+| 100 | 1449 ms | 425 ms | 151 ms | 2391 ms | 1564 ms |
+| 1000 | 1488 ms | 427 ms | 158 ms | 2361 ms | 1582 ms |
+| 10000 | 1449 ms | 411 ms | 157 ms | 2392 ms | 1531 ms |
+
+Interpretation: the history size does not change the cost (all values within noise). An earlier run
+that measured 10k first suggested a 1.5 s vs 0.25 s regression; isolating one process per scenario
+and a warm-process repeat (`set_content` 1260 -> 271 ms after warm-up) showed it was process
+warm-up, not O(n) in the client. These are debug-build emulator numbers, not release FPS.
