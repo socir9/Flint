@@ -141,7 +141,8 @@ internal class OrbitApi(
             it.name in refreshNames && it.hostOnly && (it.secure || !root.isHttps)
         }?.let { refresh = it }
         if (remember) {
-            refresh?.let { sessions.write(JSONObject().put("refresh", it.toString()).toString()) }
+            // Losing the persisted cookie only costs "remember me"; it must not fail the login.
+            refresh?.let { cookie -> runCatching { sessions.write(JSONObject().put("refresh", cookie.toString()).toString()) } }
         }
         return Access(payload.getString("access_token"), Instant.now().epochSecond + payload.getLong("expires_in"))
             .also { access = it }

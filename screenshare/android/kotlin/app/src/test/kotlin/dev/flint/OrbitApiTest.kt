@@ -139,6 +139,23 @@ class OrbitApiTest {
     }
 
     @Test
+    fun aFailedSessionWriteDoesNotFailTheLogin() = runBlocking {
+        MockWebServer().use { server ->
+            val saved = object : SessionPersistence {
+                var value = ""
+                override fun read() = value
+                override fun write(value: String) { throw IllegalStateException("keystore unavailable") }
+                override fun clear() { value = "" }
+            }
+            server.json(grant("access"), cookie = "secret")
+            server.json(user)
+            val client = OrbitApi(saved, server.url("/api/v1/"))
+            assertEquals("sam", client.signIn("sam", "sample-password", true, false).username)
+        }
+        Unit
+    }
+
+    @Test
     fun aCorruptStoredSessionIsDiscardedInsteadOfFailingEveryLaunch() = runBlocking {
         val saved = object : SessionPersistence {
             var value = "unreadable"
