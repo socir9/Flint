@@ -88,7 +88,7 @@ private class GpuFrames(name: String, shared: EglBase.Context, private val width
                 framePainter.drawFrame(frame, painter, null, (width-w)/2, (height-h)/2, w, h)
                 bytes.clear(); GLES20.glReadPixels(0, 0, width, height, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, bytes)
                 val output = ByteArray(width*height*4)
-                for (y in 0 until height) { bytes.position((height-1-y)*width*4); bytes.get(output,y*width*4,width*4) }
+                copyFlippedRows(bytes, output, width, height)
                 emit(output)
                 GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
             }
