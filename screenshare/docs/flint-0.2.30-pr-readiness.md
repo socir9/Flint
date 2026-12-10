@@ -45,6 +45,12 @@ Pierwszy przebieg Windows CI wykazał brak dwóch modułów zapisu Androida przy
 
 Na GitHub Actions Ubuntu 24.04 istniejący test FFmpeg wykrył próbę otwarcia zewnętrznego wejścia mimo ograniczenia protokołów. Lokalny podgląd i odtwarzanie ograniczają także demuksery wejściowe. Zachowano kontenery obsługiwanych załączników oraz wejście PCM dla odtwarzacza. [Log Linux CI](https://github.com/socir9/OrbitChat/actions/runs/48656690735/job/149547009264)
 
+Hosted Windows zaliczył pełny zestaw workspace. Następny krok ujawnił, że headless updates-preview klikał przed końcem animacji zmiany układu po resize. Przykład przewija teraz zegar testowy do końca animacji, zachowuje kliknięcie i wszystkie asercje aktualizatora. [Log hosted Windows](https://github.com/socir9/OrbitChat/actions/runs/48656690735/job/149547009837)
+
+Podpisane ZIP i instalator Windows oraz pakiety Arch przebudowano z wejść tego PR. Ponownie potwierdzono przypięty Authenticode, podpis Ed25519 i sumy lokalnych artefaktów. Kod Kotlin odpowiada podpisanym APK z c34410f. Lokalny manifest pozostaje kandydacki.
+
+Kontrolowany przebieg Windows odtworzył błąd przed przesunięciem zegara i przeszedł po poprawce.
+
 ## Test Evidence
 
 ```json
@@ -179,8 +185,49 @@ Na GitHub Actions Ubuntu 24.04 istniejący test FFmpeg wykrył próbę otwarcia 
       "platform": "Windows",
       "kind": "automated",
       "area": "client",
-      "command": "cargo test --locked --offline --manifest-path screenshare/Cargo.toml --bin screenshare process::tests::",
-      "environment": "Windows x86_64, FFmpeg 8.1 i bezpośrednia weryfikacja ustawień procesu",
+      "command": "cargo test --offline --locked --manifest-path screenshare/Cargo.toml --features synthetic-media-tests --bin screenshare process::tests -- --nocapture --test-threads=1",
+      "environment": "Windows x86_64, FFmpeg 8.1.0, dwa testy modułu procesu",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/flint-0.2.30-pr-readiness.md"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --offline --manifest-path /tmp/flint-policy/Cargo.toml -- --nocapture --test-threads=1",
+      "environment": "Cztery istniejące testy process.rs w izolowanym kontenerze Arch bez sieci, FFmpeg n9.1",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/flint-0.2.30-pr-readiness.md"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "orbitchat-release verify-windows-file i verify-manifest, ponowny SHA-256 lokalnych artefaktów",
+      "environment": "Pakiety Windows i Arch po zmianie demukserów, weryfikowane pod przypiętą polityką wydania",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/flint-0.2.30-pr-readiness.md"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo +1.98.0 run --locked --manifest-path screenshare/Cargo.toml --example updates-preview",
+      "environment": "GitHub Actions Windows 2022 przed synchronizacją animacji układu headless",
+      "result": "FAIL",
+      "reason": "Kliknięcie w wąskie okno następowało przed ukończeniem animacji układu.",
+      "source": "self-reported",
+      "artifact": "https://github.com/socir9/OrbitChat/actions/runs/48656690735/job/149547009837"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo run --offline --locked --manifest-path screenshare/Cargo.toml --example updates-preview",
+      "environment": "Lokalny Windows x86_64, rzeczywisty komponent Slint, syntetyczny checker",
       "result": "PASS",
       "source": "self-reported",
       "artifact": "screenshare/docs/flint-0.2.30-pr-readiness.md"
