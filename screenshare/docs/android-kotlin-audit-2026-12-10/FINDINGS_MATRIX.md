@@ -123,7 +123,8 @@ pointed at it (`-PflintLocalStack=true`; production origins stay the default). T
 
 ## Video path end to end (2026-12-10, later round)
 
-The screen-share refusal was a codec-capability bug, not an emulator dead end:
+The screen-share refusal was a codec-capability bug, not an emulator dead end (fixed in
+`50250eb`, together with the frame pool):
 
 - `nativeEncoderCodecs` listed codecs from a hardware-only factory while the publish path
   uses `DefaultVideoEncoderFactory` (hardware preferred, software fallback).
