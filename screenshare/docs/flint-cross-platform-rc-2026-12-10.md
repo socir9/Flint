@@ -1,6 +1,6 @@
 # Flint 0.2.30 — lokalna integracja i walidacja RC
 
-Kod aktualnych artefaktów `776c4495bb262227bba23712955e265c28d20715`. Bazowy RC `826da5a80e119e38dabff9a7556202f6cadbe847`. Gałąź `work/flint-cross-platform-integration-20261210` i worktree `I:/OrbitChat-worktrees/flint-cross-platform-integration-20261210`.
+Kod wyjściowego RC `776c4495bb262227bba23712955e265c28d20715`. Bazowy RC `826da5a80e119e38dabff9a7556202f6cadbe847`. Gałąź `work/flint-cross-platform-integration-20261210` i worktree `I:/OrbitChat-worktrees/flint-cross-platform-integration-20261210`.
 
 ## Preflight PR #249
 
@@ -10,11 +10,21 @@ Końcowy przegląd wskazał regresję importu A → B → A. Test instrumentacyj
 
 Ponownie zbudowane i podpisane APK trzech ABI odpowiadają kodowi `c34410f101291b52f8688b3a969b9bc898830163`. Ich manifest jest w `I:/OrbitChat-worktrees/flint-rc-closure-artifacts/release-c34410f10129-android-r1/artifact.json`. Nagłówki produkcyjne Windows i Linux pozostały w źródłach takie same, więc zachowano ich podpisaną referencję `776c4495bb262227bba23712955e265c28d20715`.
 
-Pierwsze CI na Ubuntu zwróciło 101 ze względu na wymaganie Clang 21 w przypiętym WebRTC, a Windows zwrócił 101, ponieważ konfiguracja testowa przykładu `backend-preview` nie importowała dwóch modułów zapisu Androida. Workflow Linux wybiera Clang 21 i ogranicza klucz APT do zaufanego repozytorium LLVM. Po dołączeniu tych samych modułów testowych co w aplikacji lokalna próba przykładu Windows dała 100/100 PASS. Obie zmiany są niezależnie sprawdzone i nie zmieniają aplikacji produkcyjnych. [Pierwszy przebieg ScreenShare](https://github.com/socir9/OrbitChat/actions/runs/48653258769) · [Końcowy przebieg ScreenShare](https://github.com/socir9/OrbitChat/actions/runs/48656690735)
+Pierwsze CI na Ubuntu zwróciło 101 ze względu na wymaganie Clang 21 w przypiętym WebRTC, a Windows zwrócił 101, ponieważ konfiguracja testowa przykładu `backend-preview` nie importowała dwóch modułów zapisu Androida. Workflow Linux wybiera Clang 21 i ogranicza klucz APT do zaufanego repozytorium LLVM. Po dołączeniu tych samych modułów testowych co w aplikacji lokalna próba przykładu Windows dała 100/100 PASS. Obie zmiany są niezależnie sprawdzone i nie zmieniają aplikacji produkcyjnych. [Pierwszy przebieg ScreenShare](https://github.com/socir9/OrbitChat/actions/runs/48653258769) · [Przebieg po poprawkach kompilacji](https://github.com/socir9/OrbitChat/actions/runs/48656690735)
 
 Publiczny kanał natywny już zawiera inne 0.2.30 pod tym samym URL Windows. Porównanie żywego pliku wykonywalnego i RC wykazało zgodny przypięty certyfikat Authenticode. Zweryfikowano rzeczywiste publiczne pakiety przejściowe Arch 0.2.29-21 i 0.2.30-22, każdy z podpisanym manifestem Ed25519 i pasującymi SHA-256/SHA-512. Lokalny 0.2.30-21 ma niższy `pkgrel`. Publikacja natywna wymaga nowego wolnego SemVer, ponownego zbudowania i oddzielnego testu instalacji oraz rollbacku. [Native stable](https://ghostdrive.zapto.org/native/native-update-manifest.json) · [Manifest 0.2.30](https://ghostdrive.zapto.org/native/releases/0.2.30/native-update-manifest.json)
 
 Odczyt rzeczywistego APK `dev.flint` 0.2.29 potwierdził ten sam odcisk certyfikatu co w nowym Kotlin APK, ale `dev.flint.kotlin` jest inną aplikacją. Obecny użytkownik wymaga odrębnego wydania `dev.flint` lub zatwierdzonej i zweryfikowanej migracji. [Manifest mobilny](https://ghostdrive.zapto.org/native/android/mobile-update-manifest.json)
+
+## Aktualny snapshot PR i przebudowa
+
+Zdalny HEAD PR #249 to `3992cda12325295881432e80422b44542a784acb`, a lokalny kod i testy odpowiadają `571f6a6bcb3cb6de6d058d4083f224288a5624f5`. Porównanie całych drzew wykazało różnice tylko w dokumentacji. Wcześniejszy stan `4dd15d9` opisany powyżej zachowano jako checkpoint diagnozy.
+
+- Ubuntu po włączeniu Clang 21 zgłosiło próbę użycia zewnętrznego wejścia przez lokalny demukser. `61ae224` ogranicza lokalne demuksery oraz protokoły. Windows 2/2, próbki dekodowania Windows 35/35, FFplay PCM przez stdin i Arch 4/4 przeszły. Arch użył izolowanego harnessu z tym samym modułem. [Dowód hosted](https://github.com/socir9/OrbitChat/actions/runs/48656690735/job/149547009264)
+- Windows hosted zaliczył pełny workspace, a osobny headless test aktualizatora nie trafiał w przycisk podczas animacji zwężania. Lokalny test z kontrolowanym zegarem odtworzył asercję kodem 101. `571f6a6` doprowadza animację do końca przed kliknięciem. GREEN i trzy powtórki dały kod 0. Zmiana dotyczy wyłącznie przykładu testowego. [Dowód hosted](https://github.com/socir9/OrbitChat/actions/runs/48656690735/job/149547009837)
+- Niezależne review objęło nowy kod, test aktualizatora i zgodność podpisanych artefaktów z produkcyjnymi wejściami. [Bieżące natywne CI dla 3992cda](https://github.com/socir9/OrbitChat/actions/runs/48664255288)
+
+Pakiety Windows i Arch, weryfikowane pod przypiętą polityką, przebudowano z `61ae224954363361637c4ad82a714d8e122f6ac5`. Trzy produkcyjnie podpisane ABI APK odpowiadają `c34410f101291b52f8688b3a969b9bc898830163`. W `I:/OrbitChat-worktrees/flint-rc-closure-artifacts/pr-artifact-source-binding.json` znajdują się sumy, przypięty kod dla każdej platformy i ponowny readback podpisów. Manifest 0.2.30 jest lokalny. Instalacja aktualizacji na kopii dotychczasowego klienta stanowi osobną bramę zgodnie z `PLAN-wydania-po-PR-249.md`.
 
 ## Integracja
 
