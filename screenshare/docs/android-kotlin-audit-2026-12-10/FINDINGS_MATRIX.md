@@ -90,9 +90,9 @@ under `localFrameLock` -> `localFrame()` handed out once.
 | F11 | P3 | "Fullscreen" only hides the overlay | `CallScreen` | **OPEN** |
 | F12 | P3 | A stale frame can be published after close | `RealtimeBridge.close` clears after workers can emit | **OPEN** |
 | F13 | P3 | GPU objects leak when the cleanup post is rejected | `AndroidVideoEngine.close` | **OPEN** (acknowledged in code) |
-| F14 | P3 | Invitation expiry not tracked locally | `CallInvite` has no `expires_at` | **OPEN** |
+| F14 | P3 | Invitation expiry was not tracked locally | `CallInvite` had no `expires_at` | **VERIFIED FIX** `06ed61a` - expires_at parsed, stale invites filtered and the dialog dropped at its deadline (`CallInviteTest` 2/2) |
 | F15 | P3 | FGS notification starts as "Microphone muted" | `CallForegroundService` | **OPEN** (cosmetic) |
-| F16 | P3 | Back on the call screen ends the call while Home keeps it | `FlintApp` BackHandler | **OPEN** (behaviour to decide) |
+| F16 | P3 | Back on the call screen ended the call while Home kept it | `FlintApp` BackHandler | **VERIFIED FIX** `06ed61a` - Back is consumed during a call (`FlintUiTest#backKeepsAConnectedCallInsteadOfFinishingTheActivity`) |
 | F17 | P3 | Dead input-route integration; `stopMicrophoneTest` no-op | `CallSession.audioRoute`, `FlintActivity` | **OPEN** |
 | F18 | P3 | 5 s FGS acknowledgement timeout ends the call | `CallSession.requireForeground` | **OPEN** (pre-existing) |
 | F19 | P3 | Capturer can be released while its audio callback is in flight (hypothesis) | `StreamAudio` | **OPEN** - shared, unchanged |
