@@ -29,6 +29,7 @@ class MediaIsolationTest {
         val participant=mock(LocalParticipant::class.java)
         val module=mock(livekit.org.webrtc.audio.JavaAudioDeviceModule::class.java)
         val microphone=mock(LocalAudioTrack::class.java)
+        val cameraTrack=mock(LocalVideoTrack::class.java)
         val bridge: RealtimeBridge
         var cameraPublished=false
         var screenPublished=false
@@ -53,7 +54,7 @@ class MediaIsolationTest {
         suspend fun publications() {
             val camera=mock(LocalTrackPublication::class.java)
             val screen=mock(LocalTrackPublication::class.java)
-            `when`(camera.track).thenReturn(mock(LocalVideoTrack::class.java))
+            `when`(camera.track).thenReturn(cameraTrack)
             `when`(screen.track).thenReturn(mock(VideoTrack::class.java))
             `when`(participant.getTrackPublication(any(Track.Source::class.java) ?: Track.Source.CAMERA)).thenAnswer {
                 when(it.getArgument<Track.Source>(0)) {
@@ -100,6 +101,26 @@ class MediaIsolationTest {
     @Test fun inputGainCommandReachesNativeAudioControl()=runTest {
         val f=Fixture(this);f.publications();f.gain(25)
         assertEquals(25.0,f.state().getDouble("inputGainPercent"),0.0)
+        f.bridge.destroy()
+    }
+    @Test fun switchingUsesThePublishedCameraAndRejectsAnOldGeneration()=runTest {
+        val f = Fixture(this)
+        f.publications()
+        `when`(f.activity.isRtcPreviewVisible()).thenReturn(true)
+        `when`(f.cameraTrack.options).thenReturn(LocalVideoTrackOptions(position = CameraPosition.FRONT))
+        f.start("camera", 7)
+        advanceUntilIdle()
+        assertTrue(f.cameraPublished)
+        clearInvocations(f.participant, f.cameraTrack)
+
+        assertEquals("OK", f.bridge.request("rtcCameraSwitch", """{"id":"fixture","generation":6}"""))
+        advanceUntilIdle()
+        verifyNoInteractions(f.cameraTrack)
+        assertEquals("OK", f.bridge.request("rtcCameraSwitch", """{"id":"fixture","generation":7}"""))
+        advanceUntilIdle()
+        verify(f.cameraTrack).switchCamera(null, CameraPosition.BACK)
+        verify(f.participant, never()).setCameraEnabled(anyBoolean())
+        assertEquals("active", f.state().getJSONObject("camera").getString("phase"))
         f.bridge.destroy()
     }
     @Test fun cameraStopDoesNotDisableScreenPublication()=runTest {

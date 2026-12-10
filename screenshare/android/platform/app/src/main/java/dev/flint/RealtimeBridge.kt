@@ -10,6 +10,8 @@ import io.livekit.android.AudioOptions
 import io.livekit.android.RoomOptions
 import io.livekit.android.room.participant.AudioTrackPublishDefaults
 import io.livekit.android.room.participant.VideoTrackPublishDefaults
+import io.livekit.android.room.track.CameraPosition
+import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.LocalVideoTrackOptions
 import io.livekit.android.room.track.VideoCaptureParameter
 import io.livekit.android.room.track.VideoEncoding
@@ -584,6 +586,17 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                                 microphoneGain.processing = settings
                             }
                         }
+                        "rtcCameraSwitch" -> {
+                            if (!connected || commandTransport != transportEpoch.get() ||
+                                !activity.isRtcPreviewVisible() ||
+                                !captures.owns("camera", requestGeneration) ||
+                                captures.state("camera").phase != "active") return@withLock
+                            val track = current.localParticipant.getTrackPublication(Track.Source.CAMERA)
+                                ?.track as? LocalVideoTrack ?: return@withLock
+                            val position = if (track.options.position == CameraPosition.FRONT)
+                                CameraPosition.BACK else CameraPosition.FRONT
+                            track.switchCamera(position = position)
+                        }
                         "rtcVideo" -> {
                             if (!captures.starting(source, requestGeneration)) return@withLock
                             // Replacement is explicit and limited to this source; the other source stays published.
@@ -662,6 +675,7 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
         }
         val control = when (action) {
             "rtcVideo", "rtcVideoStop" -> source
+            "rtcCameraSwitch" -> "camera"
             "rtcMute" -> "microphone"
             "rtcVolumes" -> "volumes"
             "rtcProcessing" -> "processing"
