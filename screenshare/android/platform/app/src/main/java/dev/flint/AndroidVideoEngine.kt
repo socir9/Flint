@@ -28,10 +28,12 @@ internal class AndroidVideoEngine @JvmOverloads constructor(remote: (ByteArray) 
         }
     }
     private val workers = AtomicInteger(2)
+    private val framePool = FramePool()
     private fun workerClosed() { if (workers.decrementAndGet() == 0) root.release() }
-    private val remoteWorker = GpuFrames("flint-video-receive", context, 960, 540, 16, remote, ::workerClosed, diagnostics)
+    private val remoteWorker = GpuFrames("flint-video-receive", context, 960, 540, 16, remote, ::workerClosed, diagnostics, framePool)
     private val localWorker = GpuFrames("flint-video-preview", context, 480, 270, 100, local, ::workerClosed, diagnostics)
     fun receive(frame: VideoFrame) = remoteWorker.offer(frame)
+    fun recycleFrame(buffer: ByteArray) = framePool.recycle(buffer)
     fun preview(frame: VideoFrame) = localWorker.offer(frame)
     private var closed = false
     @Synchronized fun close() {
@@ -45,7 +47,8 @@ internal class AndroidVideoEngine @JvmOverloads constructor(remote: (ByteArray) 
 /** Only the latest retained frame survives; no conversion or allocation on SDK callbacks. */
 private class GpuFrames(name: String, shared: EglBase.Context, private val width: Int,
     private val height: Int, private val intervalMs: Long, private val emit: (ByteArray) -> Unit,
-    private val finished: () -> Unit, private val diagnostics: CleanupDiagnostics) {
+    private val finished: () -> Unit, private val diagnostics: CleanupDiagnostics,
+    private val pool: FramePool? = null) {
     private val lock = Any()
     private var pending: VideoFrame? = null
     private var scheduled = false
@@ -87,7 +90,7 @@ private class GpuFrames(name: String, shared: EglBase.Context, private val width
                 val w = maxOf(1,(frame.rotatedWidth*scale).toInt()); val h = maxOf(1,(frame.rotatedHeight*scale).toInt())
                 framePainter.drawFrame(frame, painter, null, (width-w)/2, (height-h)/2, w, h)
                 bytes.clear(); GLES20.glReadPixels(0, 0, width, height, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, bytes)
-                val output = ByteArray(width*height*4)
+                val output = pool?.acquire(width*height*4) ?: ByteArray(width*height*4)
                 copyFlippedRows(bytes, output, width, height)
                 emit(output)
                 GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)

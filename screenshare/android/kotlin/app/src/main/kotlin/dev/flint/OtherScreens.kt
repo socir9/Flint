@@ -159,7 +159,8 @@ private fun CallScreen(state: FlintState, model: FlintModel) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (state.connected) {
                 Box(Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp))) {
-                    FramePreview({ session.bridge.frame() }, Modifier.fillMaxSize())
+                    FramePreview({ session.bridge.frame() }, Modifier.fillMaxSize(),
+                        recycle = { session.bridge.recycleFrame(it) })
                     if (state.camera || state.sharing) FramePreview({ session.bridge.localFrame() },
                         Modifier.align(Alignment.BottomEnd).padding(10.dp).size(120.dp, 72.dp).clip(RoundedCornerShape(9.dp)),
                         width = 480, height = 270)
@@ -218,23 +219,26 @@ private fun CallControl(icon: Int, label: String, modifier: Modifier, selected: 
 }
 
 @Composable
-private fun FramePreview(frame: () -> ByteArray?, modifier: Modifier, width: Int = 960, height: Int = 540) {
+private fun FramePreview(frame: () -> ByteArray?, modifier: Modifier, width: Int = 960, height: Int = 540,
+    recycle: ((ByteArray) -> Unit)? = null) {
     val nextFrame by rememberUpdatedState(frame)
+    val nextRecycle by rememberUpdatedState(recycle)
     AndroidView(factory = { context ->
         object : ImageView(context) {
             private var bitmap: Bitmap? = null
-            private var previous: ByteArray? = null
             private val tick = object : Runnable {
                 override fun run() {
                     // isShown covers window visibility: a stopped activity keeps the
                     // view attached, and polling there would only wake the UI thread.
                     if (!isAttachedToWindow || !isShown) return
                     val pixels = nextFrame()
-                    if (pixels != null && pixels !== previous && pixels.size == width * height * 4) {
+                    if (pixels != null && pixels.size == width * height * 4) {
                         val target = bitmap ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap = it }
                         target.copyPixelsFromBuffer(ByteBuffer.wrap(pixels))
+                        // The producer hands each buffer out once; returning it after the
+                        // copy lets the bounded pool reuse it instead of the GC.
+                        nextRecycle?.invoke(pixels)
                         if (drawable == null) setImageBitmap(target) else invalidate()
-                        previous = pixels
                     }
                     postDelayed(this, 24)
                 }
@@ -245,7 +249,6 @@ private fun FramePreview(frame: () -> ByteArray?, modifier: Modifier, width: Int
                 removeCallbacks(tick)
                 setImageDrawable(null)
                 bitmap = null
-                previous = null
                 super.onDetachedFromWindow()
             }
             override fun onWindowVisibilityChanged(visibility: Int) {

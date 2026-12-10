@@ -35,11 +35,14 @@ import livekit.org.webrtc.DefaultVideoEncoderFactory
 import livekit.org.webrtc.EglBase
 import livekit.org.webrtc.audio.JavaAudioDeviceModule
 
-private fun nativeEncoderCodecs(camera: Boolean): List<String> {
+private fun nativeEncoderCodecs(@Suppress("UNUSED_PARAMETER") camera: Boolean): List<String> {
     val egl = EglBase.create()
     return try {
-        (if(camera) DefaultVideoEncoderFactory(egl.eglBaseContext,true,true)
-         else livekit.org.webrtc.HardwareVideoEncoderFactory(egl.eglBaseContext,true,true))
+        // Report what the publish path can actually encode: the Room is created with
+        // DefaultVideoEncoderFactory, which prefers hardware codecs and falls back to
+        // software ones. Listing hardware-only codecs refused screen sharing on devices
+        // without a hardware H.264 encoder even though software encoding was available.
+        DefaultVideoEncoderFactory(egl.eglBaseContext,true,true)
             .supportedCodecs.map { it.name.lowercase() }
     } finally { egl.release() }
 }
@@ -484,11 +487,13 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                 peer.attributes["orbitchat_video_receive_codecs"]?.split(',') ?: if(requested=="h264") listOf("h264") else emptyList()
             }
             fun common(codec:String)=receivers.isNotEmpty() && codec in send && receivers.all{codec in it}
-            val selected=if(common(requested)) requested else if(common("h264")) "h264" else {
+            // Prefer the requested codec, then the remaining widely supported ones. Devices
+            // without a hardware H.264 encoder (emulators) can still publish VP8/VP9.
+            val selected=listOf(requested,"h264","vp8","vp9").distinct().firstOrNull(::common) ?: run {
                 captures.complete(source, requestGeneration, "failed")
                 return "ERROR:No confirmed common codec. Select H.264 or update the receiver."
             }
-            fallback=if(selected!=requested) "Requested codec has no common Android hardware encoder; using H.264." else ""
+            fallback=if(selected!=requested) "Requested codec is unavailable; using ${selected.uppercase()}." else ""
             data.put("selectedCodec",selected)
         }
         val operation: suspend () -> Unit = operation@ {
@@ -821,6 +826,7 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
     @Synchronized internal fun reconnected() { if (room != null && id.isNotEmpty()) { connected = true; activity.transportChanged(id, false) } }
     fun isConnected(): Boolean = connected
     fun frame(): ByteArray? = frame.getAndSet(null)
+    fun recycleFrame(buffer: ByteArray) { videoEngine?.recycleFrame(buffer) }
     fun localFrame(): ByteArray? {
         if (!activity.isRtcPreviewVisible()) return null
         // The same camera frame stays in the field until the next one arrives:
