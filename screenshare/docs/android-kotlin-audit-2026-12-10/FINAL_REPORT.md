@@ -90,8 +90,8 @@ Wyniki końcowe (stan kodu `69112bd`):
 
 | Wariant | Ścieżka | SHA-256 |
 |---------|---------|---------|
-| debug x86_64 | `screenshare/android/kotlin/app/build/outputs/apk/debug/app-x86_64-debug.apk` | `EBE8315CF4ECF1A7068973EA20D8DE46338B202433265E0B0FF3F353AD792FD0` |
-| release x86_64, podpisany lokalnie kluczem debug (nieopublikowany) | `E:\Temp\opencode\flint-release-x86_64-signed.apk` | `415325CE35D3C3F7090C2AEAD0F4E356FE2333F97E5254DFD8EECC96CAFE56A6` |
+| debug x86_64 | `screenshare/android/kotlin/app/build/outputs/apk/debug/app-x86_64-debug.apk` | `9CC942499C1395A242AEC561400935C86E3FF8D2930B9840C78EB224453959F4` |
+| release x86_64, podpisany lokalnie kluczem debug (nieopublikowany) | `E:\Temp\opencode\flint-release-x86_64-signed.apk` | `C0CD81F80947F4CBF4EA969203B28F91B55F7332AF6259F0932683E28A28ED94` |
 
 Pakiet `dev.flint.kotlin`, versionCode 20230, versionName `0.2.30-kotlin`, native-code x86_64,
 minSdk 28, targetSdk 35. Oba warianty zainstalowano na `emulator-5554` i uruchomiono do ekranu
@@ -130,11 +130,12 @@ AVD nie wystartowała. To pozostaje pozycją NEEDS-DEVICE dla ścieżki klatek.
 
 ## Otwarte pozycje i ograniczenia
 
-- **Wideo w rozmowie**: udostępnianie ekranu na tym AVD jest odrzucane przez aplikację
-  („No confirmed common codec…" - emulator nie ma sprzętowego H.264 wymaganego przez ścieżkę
-  screen-share), a kamera nie wystartowała. Ścieżka klatek (GpuFrames → ByteArray → FramePreview)
-  pozostaje zweryfikowana tylko statycznie i testami jednostkowymi; potrzebne fizyczne urządzenie
-  z kamerą. Audio i połączenie/reconnect/zamknięcie zostały zweryfikowane w realnej rozmowie.
+- **Wideo w rozmowie**: zweryfikowane na emulatorze po naprawie negocjacji kodeka (fallback
+  h264 -> vp8 -> vp9; emulator nie ma żadnego enkodera H.264). A udostępnił ekran, B odebrał:
+  `encoder codec=VP8`, `decoder codec=VP8`, a obszar podglądu u B zmienił się z czerni
+  (max kanału 23) na jasną treść (max 255). Kamera na tym AVD nadal nie startuje - to ograniczenie
+  emulatora, nie ścieżki ekranu. Pula klatek (`50250eb`) zmierzona w tej samej rozmowie:
+  14 zdarzeń GC / 20 s -> 0.
 - **P2/P3 otwarte** (szczegóły i plany w macierzy): pula klatek `FramePool` + recykling (K12/F4),
   tożsamość `ByteArray` jako ukryta zależność (F5), teardown LiveKit na wątku głównym (F9),
   enumeracja kodeków na głównym wątku (F10), pełny ekran w rozmowie (F11), wyciek obiektów GPU przy
@@ -156,5 +157,5 @@ Zrealizowano i zweryfikowano: przygotowanie repozytorium i archiwizację, usuni�
 świeży audyt nowego klienta, listę ustaleń, naprawy P1/P2 z testami, build release, APK z finalnego
 commita, pełne suite'y na wskazanym AVD oraz realny scenariusz rozmowy dwóch klientów (połączenie,
 reconnect, zamknięcie, przełączenie na inne zaproszenie) na lokalnym, kontrolowanym backendzie.
-Pozostają: obraz wideo w rozmowie (ograniczenie emulatora - brak sprzętowego H.264/kamery) i
+Pozostają: kamera na emulatorze (AVD nie ma działającej kamery) oraz
 pozycje P2/P3 wyliczone powyżej z planami domknięcia.
