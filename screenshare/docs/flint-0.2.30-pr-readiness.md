@@ -53,6 +53,8 @@ Kontrolowany przebieg Windows odtworzył błąd przed przesunięciem zegara i pr
 
 Końcowy Ubuntu host potwierdził test FFmpeg i wszystkie 117 aktywnych testów biblioteki. Testy binarne trafiły następnie na brak ekranu podczas inicjalizacji Qt xcb. Workflow używa teraz dostępnego pluginu offscreen przez całe zadanie Linux. Nie zmieniono poleceń, asercji ani binariów. Syntetyczny proces Qt potwierdził tryb offscreen w kontenerze Arch bez sieci. [Log Ubuntu CI](https://github.com/socir9/OrbitChat/actions/runs/48664255288/job/149573569633)
 
+Windows hosted zaliczył workspace, poprawiony test aktualizatora i politykę pakowania. Ostatni test Pythona dostał katalog tymczasowy zapisany krótkim aliasem Windows. Test porównuje teraz z tą samą kanoniczną ścieżką, której oczekuje od runnera. Lokalny alias katalogu odtworzył błąd przed zmianą, a pełny zestaw po zmianie przeszedł 9/9. Pozostałe asercje i kod produkcyjny zachowano. [Log Windows CI](https://github.com/socir9/OrbitChat/actions/runs/48664255288/job/149573570062)
+
 ## Test Evidence
 
 ```json
@@ -244,6 +246,27 @@ Końcowy Ubuntu host potwierdził test FFmpeg i wszystkie 117 aktywnych testów 
       "reason": "Wykonano 117 testów biblioteki. Binarny zestaw testów zatrzymał się przy uruchomieniu xcb bez dostępnego ekranu.",
       "source": "self-reported",
       "artifact": "https://github.com/socir9/OrbitChat/actions/runs/48664255288/job/149573569633"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "python -B -m unittest discover -s screenshare/scripts -p test_task_workflow.py -v",
+      "environment": "GitHub Actions Windows 2022, przed poprawką testu z krótką ścieżką",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "https://github.com/socir9/OrbitChat/actions/runs/48664255288/job/149573570062",
+      "reason": "Przed zmianą test porównywał krótki alias TEMP z kanonicznym wynikiem runnera."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "python -B -m unittest discover -s screenshare/scripts -p test_task_workflow.py -v",
+      "environment": "Lokalny Windows x86_64, proces z TEMP przez izolowany alias katalogu",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/flint-0.2.30-pr-readiness.md"
     }
   ],
   "limitations": [
