@@ -89,7 +89,7 @@ class FlintActivity : ComponentActivity() {
 
     override fun onStart() { super.onStart(); calls.visibility(this, true); model.setForeground(true) }
     override fun onStop() { model.setForeground(false); calls.visibility(this, false); super.onStop() }
-    override fun onDestroy() { calls.detach(this, isFinishing); super.onDestroy() }
+    override fun onDestroy() { tone?.release(); tone = null; calls.detach(this, isFinishing); super.onDestroy() }
 
     fun stopMicrophoneForCall() { model.stopMicrophoneTest() }
 
