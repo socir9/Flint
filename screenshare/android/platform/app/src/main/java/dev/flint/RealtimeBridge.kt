@@ -50,6 +50,8 @@ private fun nativeEncoderCodecs(@Suppress("UNUSED_PARAMETER") camera: Boolean): 
 /** Credentials remain in memory, and every command is scoped to one Rust call id. */
 class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
     private val encoderCodecs: (Boolean) -> List<String> = ::nativeEncoderCodecs) : VideoSink {
+    // The encoder codec list only depends on the capture kind: cache it per bridge.
+    private val encoderCodecCache = HashMap<Boolean, List<String>>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     // Room disconnect/release can block the caller for tens of milliseconds. They run on
     // this single worker when close() is called from the main thread; state detach and the
@@ -492,7 +494,8 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
         }
         if(action == "rtcVideo") {
             val current=room ?: return "ERROR:Wait for the media connection."
-            val send = encoderCodecs(data.optBoolean("camera"))
+            val camera = data.optBoolean("camera")
+            val send = encoderCodecCache.getOrPut(camera) { encoderCodecs(camera) }
             val requested=data.getString("codec")
             val receivers=current.remoteParticipants.values.map { peer ->
                 peer.attributes["orbitchat_video_receive_codecs"]?.split(',') ?: if(requested=="h264") listOf("h264") else emptyList()
