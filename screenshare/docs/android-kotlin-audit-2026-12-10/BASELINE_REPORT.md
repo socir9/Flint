@@ -48,6 +48,8 @@ cost is identical for all three sizes.
 
 All values are within noise of each other (+/-3%). The client therefore has **no history-size
 dependent cost** in these scenarios: the keyed `reverseLayout` `LazyColumn` virtualises rows.
+A second cold run reproduced this (`E:\Temp\opencode\evidence\chat-scale-cold.log`): first frame
+1518 / 1529 / 1551 ms and typing at the oldest 2128 / 2175 / 2145 ms for 100 / 1000 / 10000.
 
 A first, naive run measured 10k at 1537 ms first frame vs 254 ms for 100. Isolating the phases
 (`model_ms`, `set_content_ms`, `wait_idle_ms`) and repeating the 10k composition in a warm process
