@@ -385,11 +385,11 @@ class FlintUiTest {
         val thread = Conversation("thread", other)
         val model = show(FlintState(restoring = false, user = me, page = Page.Chats,
             conversations = listOf(thread), active = thread, messages = listOf(message("a", other.id, "Hello")),
-            sending = setOf(thread.id), importing = true, draft = Draft(text = "half typed")))
+            sending = setOf(thread.id), importing = thread.id, draft = Draft(text = "half typed")))
         compose.runOnIdle { model.signOut() }
         compose.waitForIdle()
         check(model.state.value.sending.isEmpty()) { "sending survived sign out" }
-        check(!model.state.value.importing) { "importing survived sign out" }
+        check(model.state.value.importing.isEmpty()) { "importing survived sign out" }
         check(model.state.value.user == null) { "user survived sign out" }
     }
 
@@ -423,6 +423,16 @@ class FlintUiTest {
             conversations = listOf(first, second), active = second, sending = setOf(first.id)))
         compose.onNode(hasSetTextAction()).performTextInput("hello")
         check(model.state.value.draft.text == "hello") { "composer rejected text while another chat was sending" }
+    }
+
+    @Test
+    fun importingInAnotherConversationKeepsThisComposerUsable() {
+        val me = Person("me", "sam", "Sam", "", "")
+        val first = Conversation("first", Person("ann", "ann", "Ann", "", ""))
+        val second = Conversation("second", Person("bob", "bob", "Bob", "", ""))
+        show(FlintState(restoring = false, user = me, page = Page.Chats,
+            conversations = listOf(first, second), active = second, importing = first.id))
+        compose.onNodeWithContentDescription("Attach files").assertIsEnabled()
     }
 
     private fun show(state: FlintState): FlintModel {
