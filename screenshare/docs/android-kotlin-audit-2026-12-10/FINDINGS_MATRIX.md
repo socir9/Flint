@@ -269,3 +269,16 @@ no `am start -W` figures, so the phone is the first real startup baseline.
 
 Same conclusion as the emulator: no history-size dependent cost. Evidence:
 `E:\Temp\opencode\evidence\phone-chat-scale.md`.
+
+## Physical camera - verified (2026-12-10)
+
+Diagnosis: the codec gate required a non-empty receiver list, so camera capture in a room
+without a media peer was rejected before `setCameraEnabled` (no HAL client, no encoder).
+Fix `8b6ccce` treats an empty room as no codec constraint; regression
+`MediaIsolationTest#cameraStartsWhenNoRemoteParticipantHasJoinedYet` is red without it and green
+with it (shared 129/129).
+
+On the phone after the fix: control "Turn camera off", Camera HAL client `dev.flint.kotlin`
+(Camera ID 1), and `encoder codec=H264 implementation=HardwareVideoEncoder` - the real hardware
+encoder. Only the default (back) camera could be exercised: the client has no front/back switch.
+Evidence: `E:\Temp\opencode\evidence\phone-camera.md`.
