@@ -89,6 +89,44 @@ class OrbitApiTest {
     }
 
     @Test
+    fun preparesRecordingsAsScopedVoiceUploadsAndRecognizesOldRecordings() = runBlocking {
+        MockWebServer().use { server ->
+            server.json(grant("access"))
+            server.json(user)
+            val client = OrbitApi(MemorySessions(), server.url("/api/v1/"))
+            client.signIn("sam", "sample-password", false, false)
+            server.takeRequest()
+            server.takeRequest()
+            val file = File.createTempFile("recorded-voice", ".wav")
+            try {
+                server.json("{}", status = 422)
+                try {
+                    client.upload("chat", StagedFile(file, VOICE_MESSAGE_NAME, VOICE_MIME, "a".repeat(64), recordedVoice = true))
+                    fail("The fixture rejects the upload after recording the prepare request")
+                } catch (failure: HttpFailure) {
+                    assertEquals(422, failure.status)
+                }
+                val request = server.takeRequest()
+                assertEquals("/api/v1/uploads/prepare", request.path)
+                val payload = JSONObject(request.body.readUtf8())
+                assertEquals("voice_message", payload.getString("purpose"))
+                assertEquals("chat", payload.getString("conversation_id"))
+                assertEquals("audio/wav", payload.getString("content_type"))
+            } finally { file.delete() }
+        }
+        val sent = Attachment.from(JSONObject("""
+            {"upload_id":"voice","filename":"Recording.wav","content_type":"audio/wav","size":55,
+             "voice":{"duration_ms":900}}
+        """.trimIndent()))
+        assertTrue(sent.voiceMessage)
+        assertEquals(900, sent.voiceDurationMs)
+        val legacy = Attachment("old", LEGACY_VOICE_MESSAGE_NAME, "application/octet-stream", 55, "")
+        assertTrue(legacy.audio)
+        assertFalse(legacy.copy(name = "Other data.m4a").audio)
+        Unit
+    }
+
+    @Test
     fun addsAndRemovesAMessageReaction() = runBlocking {
         MockWebServer().use { server ->
             server.json(grant("access"))
@@ -156,6 +194,12 @@ class OrbitApiTest {
             assertEquals("Bearer access", request.getHeader("Authorization"))
 
             server.enqueue(MockResponse().setBody("whole file"))
+            assertThrows(java.io.IOException::class.java) {
+                runBlocking { client.readVideoPreview(clip) { read -> read(5, 3) } }
+            }
+            server.takeRequest()
+            server.enqueue(MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes 5-7/40")
+                .setHeader("ETag", "\"sha256:${"b".repeat(64)}\"").setBody("abc"))
             assertThrows(java.io.IOException::class.java) {
                 runBlocking { client.readVideoPreview(clip) { read -> read(5, 3) } }
             }

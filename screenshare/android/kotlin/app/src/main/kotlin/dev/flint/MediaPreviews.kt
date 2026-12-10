@@ -36,7 +36,7 @@ internal fun loadLocalPhoto(file: File, edge: Int): Bitmap? =
     catch (_: RuntimeException) { null }
 
 internal fun decodeVideoPreview(size: Long, edge: Int, read: (Long, Int) -> ByteArray): Bitmap? =
-    VideoPreviewSource(size, read).use { source ->
+    VideoRangeSource(size, blockSize = 128 * 1024, byteBudget = 6 * 1024 * 1024, read = read).use { source ->
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(source)
@@ -46,35 +46,46 @@ internal fun decodeVideoPreview(size: Long, edge: Int, read: (Long, Int) -> Byte
         }
     }
 
-private class VideoPreviewSource(private val length: Long, private val read: (Long, Int) -> ByteArray) : MediaDataSource() {
+internal class VideoRangeSource(
+    private val length: Long, private val blockSize: Int, private val byteBudget: Long = Long.MAX_VALUE,
+    private val onClose: () -> Unit = {}, private val read: (Long, Int) -> ByteArray
+) : MediaDataSource() {
     private val blocks = LruCache<Long, ByteArray>(4)
-    private var remaining = 6 * 1024 * 1024
-    private var closed = false
+    private var remaining = byteBudget
+    @Volatile private var closed = false
 
     override fun getSize(): Long = length
 
     @Synchronized
     override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
-        if (closed) throw IOException("Preview source is closed")
-        if (position < 0 || position >= length) return -1
         if (size == 0) return 0
-        val blockSize = 256 * 1024
-        val blockStart = position / blockSize * blockSize
-        val block = blocks.get(blockStart) ?: run {
-            val count = minOf(blockSize.toLong(), length - blockStart).toInt()
-            if (count > remaining) throw IOException("Video preview limit reached")
-            remaining -= count
-            read(blockStart, count).also { blocks.put(blockStart, it) }
+        if (position < 0 || position >= length) return -1
+        val requested = minOf(size.toLong(), length - position).toInt()
+        var copied = 0
+        while (copied < requested) {
+            if (closed) throw IOException("Video source is closed")
+            val cursor = position + copied
+            val blockStart = cursor / blockSize * blockSize
+            val block = blocks.get(blockStart) ?: run {
+                val count = minOf(blockSize.toLong(), length - blockStart).toInt()
+                if (count > remaining) throw IOException("Video preview limit reached")
+                remaining -= count
+                val bytes = read(blockStart, count)
+                if (closed || bytes.size != count) throw IOException("Video range could not be read")
+                blocks.put(blockStart, bytes)
+                bytes
+            }
+            val start = (cursor - blockStart).toInt()
+            val count = minOf(requested - copied, block.size - start)
+            block.copyInto(buffer, offset + copied, start, start + count)
+            copied += count
         }
-        val start = (position - blockStart).toInt()
-        val count = minOf(size, block.size - start)
-        block.copyInto(buffer, offset, start, start + count)
-        return count
+        return copied
     }
 
-    @Synchronized
     override fun close() {
         closed = true
+        onClose()
         blocks.evictAll()
     }
 }

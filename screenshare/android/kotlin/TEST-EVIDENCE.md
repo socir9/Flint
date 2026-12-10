@@ -16,7 +16,7 @@ The Kotlin client builds from `screenshare/android/kotlin` with JDK 17, Android 
       "environment": "Linux, Gradle 8.11.1, JDK 17, Android SDK 35",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "Local Gradle unit-test XML and debug APK outputs. Eight unit tests passed."
+      "artifact": "Local Gradle unit-test XML and debug APK outputs. Ten unit tests passed."
     },
     {
       "platform": "Linux",
@@ -26,24 +26,24 @@ The Kotlin client builds from `screenshare/android/kotlin` with JDK 17, Android 
       "environment": "Headless Android API 35 x86_64 emulator with host audio disabled",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "AndroidJUnitRunner output: OK (11 tests). Checks include gestures, authentication fields, reactions, search highlights, reply previews, and a playable AAC voice draft."
+      "artifact": "AndroidJUnitRunner output: OK (17 tests). Checks include streamed video playback, inline audio controls, playable WAV recording, history pull-to-load, the growing composer, and shared-media layout."
     },
     {
       "platform": "Linux",
       "kind": "manual",
       "area": "client",
-      "command": "1. Install the ARM64 debug APK with adb install -r. 2. Verify that Android reports a successful package update.",
+      "command": "1. Install the ARM64 debug APK with adb install -r. 2. Launch FlintActivity with adb shell am start -W. 3. Verify that Android reports a successful package update and launch.",
       "environment": "USB-connected Vivo ARM64 Android phone",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "ADB install output: Success."
+      "artifact": "ADB reported Success for installation and Status: ok for the cold launch."
     },
     {
       "platform": "Linux",
       "kind": "automated",
       "area": "client",
       "command": "gradle -p screenshare/android/platform --offline --no-daemon --max-workers=2 :app:compileReleaseJavaWithJavac",
-      "environment": "Linux, Gradle 8.11.1, JDK 17, Android SDK 35",
+      "environment": "Previous integration baseline, Linux, Gradle 8.11.1, JDK 17, Android SDK 35",
       "result": "PASS",
       "source": "self-reported",
       "artifact": "Local Gradle output: BUILD SUCCESSFUL."
@@ -53,7 +53,7 @@ The Kotlin client builds from `screenshare/android/kotlin` with JDK 17, Android 
       "kind": "automated",
       "area": "client",
       "command": "cargo +1.100.1 rustc --offline --locked --manifest-path screenshare/android/Cargo.toml --target aarch64-linux-android --release --lib -- -C link-arg=-Wl,-z,max-page-size=16384",
-      "environment": "Linux, Rust 1.100.1, Android SDK 35, NDK 27.2.12479018",
+      "environment": "Previous integration baseline, Linux, Rust 1.100.1, Android SDK 35, NDK 27.2.12479018",
       "result": "PASS",
       "source": "self-reported",
       "artifact": "Local ARM64 libflint_android.so."
@@ -71,9 +71,8 @@ The Kotlin client builds from `screenshare/android/kotlin` with JDK 17, Android 
     }
   ],
   "limitations": [
-    "The first voice-draft emulator run checked for the recording button before Android finished releasing the recorder. The passing run waits for cleanup.",
-    "The first offline Rust invocation used a registry cache missing an Android dependency. The compile passed with the project cache.",
-    "The phone check verified installation. The voice draft was tested with synthetic emulator audio, without sending to a live conversation.",
+    "The first streaming build failed at compilation because its cancellation callback could receive a null call. The corrected build and tests passed.",
+    "The phone check verified installation and launch. Video rendering and WAV recording used synthetic emulator media, and upload and download contracts used a test server.",
     "These are local results. Hosted CI and signed release packaging are outside this evidence."
   ]
 }

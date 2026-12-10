@@ -6,17 +6,21 @@ import java.io.InputStream
 import java.security.MessageDigest
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.Cookie
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -54,14 +58,20 @@ internal data class Person(
     }
 }
 internal data class Conversation(val id: String, val person: Person)
-internal data class Attachment(val id: String, val name: String, val type: String, val bytes: Long, val sha: String) {
+internal data class Attachment(
+    val id: String, val name: String, val type: String, val bytes: Long, val sha: String, val voiceDurationMs: Int? = null
+) {
     val image get() = type.startsWith("image/")
-    val voiceMessage get() = name == VOICE_MESSAGE_NAME && (type.startsWith("audio/") || type == "video/mp4")
+    val legacyVoice get() = name.equals(LEGACY_VOICE_MESSAGE_NAME, ignoreCase = true) &&
+        (type == "application/octet-stream" || type == "video/mp4" || type.startsWith("audio/"))
+    val voiceMessage get() = voiceDurationMs != null || legacyVoice || name == VOICE_MESSAGE_NAME && type == VOICE_MIME
     val video get() = type.startsWith("video/") && !voiceMessage
-    val playable get() = video || type.startsWith("audio/") || voiceMessage
+    val audio get() = type.startsWith("audio/") || voiceMessage
+    val playable get() = video || audio
     companion object {
         fun from(json: JSONObject) = Attachment(json.getString("upload_id"), json.getString("filename"),
-            json.string("content_type"), json.optLong("size"), json.string("checksum_sha256"))
+            json.string("content_type"), json.optLong("size"), json.string("checksum_sha256"),
+            json.optJSONObject("voice")?.optInt("duration_ms")?.takeIf { it > 0 })
     }
 }
 internal data class MessageReaction(val emoji: String, val userId: String)
@@ -85,7 +95,7 @@ internal data class ChatMessage(
     }
 }
 internal data class MessagePage(val messages: List<ChatMessage>, val cursor: String)
-internal data class StagedFile(val file: File, val name: String, val type: String, val sha: String)
+internal data class StagedFile(val file: File, val name: String, val type: String, val sha: String, val recordedVoice: Boolean = false)
 internal data class CallInvite(val id: String, val conversation: String, val caller: String, val state: String) {
     companion object {
         fun from(json: JSONObject) = CallInvite(json.getString("call_id"), json.getString("conversation_id"),
@@ -272,11 +282,11 @@ internal class OrbitApi(
         return ChatMessage.from(call("POST", "direct-conversations/$id/messages", payload, idempotencyKey = nonce))
     }
 
-    suspend fun upload(conversation: String, staged: StagedFile, purpose: String = "attachment"): String {
+    suspend fun upload(conversation: String, staged: StagedFile, purpose: String = if (staged.recordedVoice) "voice_message" else "attachment"): String {
         val payload = JSONObject().put("purpose", purpose)
             .put("filename", staged.name).put("content_type", staged.type)
             .put("size", staged.file.length()).put("checksum_sha256", staged.sha)
-        if (purpose == "attachment") payload.put("conversation_id", conversation)
+        if (purpose != "avatar") payload.put("conversation_id", conversation)
         val prepared = call("POST", "uploads/prepare", payload)
         val id = prepared.getString("id")
         try {
@@ -311,30 +321,61 @@ internal class OrbitApi(
     suspend fun <T> readVideoPreview(file: Attachment, decode: ((Long, Int) -> ByteArray) -> T): T {
         val context = currentCoroutineContext()
         return authenticated { credential ->
-            val url = endpoint("uploads/${file.id}/content")
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(12)
             decode { start, length ->
                 if (!context.isActive || System.nanoTime() >= deadline) throw IOException("Video preview timed out")
-                val end = start + length - 1
-                val request = request(url, credential).header("Range", "bytes=$start-$end")
-                    .header("Accept-Encoding", "identity").apply {
-                        if (file.sha.matches(Regex("[a-fA-F0-9]{64}"))) {
-                            header("If-Range", "\"sha256:${file.sha.lowercase()}\"")
-                        }
-                    }.build()
-                val call = http.newCall(request)
-                call.timeout().timeout(5, TimeUnit.SECONDS)
-                call.execute().use { response ->
-                    if (!response.isSuccessful) responseJson(response)
-                    if (response.code != 206 || response.header("Content-Range") != "bytes $start-$end/${file.bytes}") {
-                        throw IOException("Video preview range was unavailable")
+                videoRange(file, credential, start, length, timeoutSeconds = 5)
+            }
+        }
+    }
+
+    fun videoSource(file: Attachment): VideoRangeSource {
+        val closed = AtomicBoolean()
+        val inFlight = AtomicReference<Call?>()
+        return VideoRangeSource(file.bytes, blockSize = 256 * 1024, onClose = {
+            closed.set(true)
+            inFlight.getAndSet(null)?.cancel()
+        }) { start, length ->
+            runBlocking {
+                authenticated { credential ->
+                    videoRange(file, credential, start, length, timeoutSeconds = 15) { call ->
+                        inFlight.set(call)
+                        if (closed.get()) call?.cancel()
                     }
-                    val source = response.body?.source() ?: throw IOException("Empty video preview response")
-                    val bytes = source.readByteArray(length.toLong())
-                    if (!source.exhausted()) throw IOException("Unexpected video preview response length")
-                    bytes
                 }
             }
+        }
+    }
+
+    private fun videoRange(
+        file: Attachment, credential: String, start: Long, length: Int, timeoutSeconds: Long,
+        onCall: (Call?) -> Unit = {}
+    ): ByteArray {
+        val end = start + length - 1
+        val url = endpoint("uploads/${file.id}/content")
+        val tag = file.sha.takeIf { it.matches(Regex("[a-fA-F0-9]{64}")) }
+            ?.let { "\"sha256:${it.lowercase()}\"" }
+        val request = request(url, credential).header("Range", "bytes=$start-$end")
+            .header("Accept-Encoding", "identity").apply {
+                if (tag != null) header("If-Range", tag)
+            }.build()
+        val call = http.newCall(request)
+        call.timeout().timeout(timeoutSeconds, TimeUnit.SECONDS)
+        onCall(call)
+        try {
+            return call.execute().use { response ->
+                if (!response.isSuccessful) responseJson(response)
+                if (response.code != 206 || response.header("Content-Range") != "bytes $start-$end/${file.bytes}" ||
+                    (tag != null && response.header("ETag")?.let { it != tag } == true)) {
+                    throw IOException("Video byte range was unavailable")
+                }
+                val source = response.body?.source() ?: throw IOException("Empty video range")
+                val bytes = source.readByteArray(length.toLong())
+                if (!source.exhausted()) throw IOException("Unexpected video range length")
+                bytes
+            }
+        } finally {
+            onCall(null)
         }
     }
 

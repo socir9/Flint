@@ -18,6 +18,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -31,6 +33,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.foundation.text.KeyboardOptions
@@ -273,8 +276,7 @@ internal fun SettingsScreen(state: FlintState, model: FlintModel) {
         Text("Customize the appearance and devices for Flint.", color = colors.onSurfaceVariant, fontSize = 16.sp)
         Spacer(Modifier.height(14.dp))
         Text("Appearance", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-        ThemeChoice("Dark theme", R.drawable.flint_moon, !state.light && state.swatches == 0) { model.changeTheme(false, 0) }
-        ThemeChoice("Light theme", R.drawable.flint_sun, state.light && state.swatches == 0) { model.changeTheme(true, 0) }
+        SettingSegments(ThemeMode.entries.map { it.name }, state.theme.ordinal) { model.changeTheme(ThemeMode.entries[it]) }
         FlintPanel(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -285,21 +287,13 @@ internal fun SettingsScreen(state: FlintState, model: FlintModel) {
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     accents.forEachIndexed { index, color ->
-                        FlintAction({ model.changeTheme(state.light, index) }, Modifier.size(34.dp)
+                        FlintAction({ model.changeAccent(index) }, Modifier.size(34.dp)
                             .border(1.dp, if (state.swatches == index) colors.onSurface else colors.outlineVariant, CircleShape),
                             radius = 17, background = color) {
                             if (state.swatches == index) FlintIcon(R.drawable.flint_check, "Selected accent", Modifier.size(17.dp), Color.White)
                         }
                     }
                 }
-            }
-        }
-        Toggle("Borderless messages", "No borders or bubble backgrounds.", R.drawable.flint_meetings,
-            state.borderless, model::setBorderless)
-        FlintPanel(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                PanelHeading("Message alignment", "Choose where messages appear in your chats.")
-                SettingSegments(listOf("Left", "Split", "Right"), state.messageAlignment, model::setAlignment)
             }
         }
         Text("Screen sharing", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
@@ -321,32 +315,19 @@ internal fun SettingsScreen(state: FlintState, model: FlintModel) {
 }
 
 @Composable
-private fun ThemeChoice(label: String, icon: Int, selected: Boolean, change: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val border by animateColorAsState(if (selected) colors.primary.copy(alpha = 0.55f) else colors.outlineVariant,
-        tween(130), label = "theme border")
-    FlintAction(change, Modifier.fillMaxWidth().height(68.dp).border(1.dp, border, RoundedCornerShape(9.dp)),
-        background = colors.surface) {
-        Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-            FlintIcon(icon, modifier = Modifier.size(26.dp), tint = colors.onSurfaceVariant)
-            Text(label, Modifier.weight(1f).padding(start = 26.dp), fontSize = 16.sp)
-            Box(Modifier.size(22.dp).border(2.dp, if (selected) colors.primary else colors.onSurfaceVariant, CircleShape),
-                contentAlignment = Alignment.Center) {
-                if (selected) Box(Modifier.size(12.dp).background(colors.primary, CircleShape))
-            }
-        }
-    }
-}
-
-@Composable
 private fun SettingSegments(options: List<String>, selected: Int, choose: (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().background(colors.onSurface.copy(alpha = 0.04f), RoundedCornerShape(9.dp))) {
+    val shape = RoundedCornerShape(9.dp)
+    Row(Modifier.fillMaxWidth().background(colors.surfaceVariant, shape).padding(3.dp).selectableGroup()) {
         options.forEachIndexed { index, label ->
             val active = index == selected
-            FlintAction({ choose(index) }, Modifier.weight(1f).height(36.dp),
-                background = if (active) colors.primary else Color.Transparent) {
-                Text(label, fontSize = 12.sp, color = if (active) colors.onPrimary else colors.onSurfaceVariant)
+            val background by animateColorAsState(if (active) colors.primary else Color.Transparent,
+                tween(130), label = "segment selection")
+            Box(Modifier.weight(1f).height(41.dp).clip(shape).background(background)
+                .selectable(active, role = Role.RadioButton, onClick = { choose(index) }),
+                contentAlignment = Alignment.Center) {
+                Text(label, fontSize = 13.sp, color = if (active) colors.onPrimary else colors.onSurfaceVariant,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
             }
         }
     }

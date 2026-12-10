@@ -8,6 +8,18 @@ import java.io.File
 import android.view.KeyEvent
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
@@ -47,8 +59,7 @@ class FlintUiTest {
         val model = show(FlintState(restoring = false, user = me, page = Page.Chats,
             conversations = listOf(thread), active = thread, messages = listOf(received, sent)))
         compose.onNodeWithContentDescription("Open navigation").assertIsDisplayed()
-        compose.onNodeWithText("Chats").assertIsDisplayed()
-        compose.onNodeWithText("Lee").assertIsNotDisplayed()
+        compose.onNodeWithText("Lee").assertIsDisplayed()
         compose.onNodeWithContentDescription("Attach files").performClick()
         compose.onNodeWithText("Photo or video").assertIsDisplayed()
         compose.onNodeWithText("Other file").assertIsDisplayed()
@@ -164,19 +175,44 @@ class FlintUiTest {
     }
 
     @Test
+    fun nativeVideoPlayerStartsFromTheRangeSource() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val bytes = instrumentation.context.assets.open("preview-test.mp4").use { it.readBytes() }
+        val requests = java.util.concurrent.atomic.AtomicInteger()
+        compose.setContent {
+            VideoSurface(Modifier.fillMaxSize(), local = null, sourceFactory = {
+                VideoRangeSource(bytes.size.toLong(), blockSize = 1024) { start, length ->
+                    requests.incrementAndGet()
+                    bytes.copyOfRange(start.toInt(), start.toInt() + length)
+                }
+            }, downloading = false, downloadError = false, onDownload = null)
+        }
+        compose.waitUntil(10000) {
+            compose.onAllNodesWithTag("video-ready").fetchSemanticsNodes().isNotEmpty()
+        }
+        check(requests.get() > 0)
+        compose.onNodeWithText("This video couldn’t stream.").assertDoesNotExist()
+    }
+
+    @Test
     fun chatShowsVideoAndSeparateFileDownloadControls() {
         val me = Person("me", "sam", "Sam", "", "")
         val other = Person("peer", "lee", "Lee", "", "")
         val thread = Conversation("thread", other)
         val video = Attachment("video-test", "Sample clip.mp4", "video/mp4", 1, "")
         val file = Attachment("file-test", "Sample document.pdf", "application/pdf", 1, "")
+        val mp3 = Attachment("mp3-test", "Test sound.mp3", "audio/mpeg", 1, "")
+        val voice = Attachment("voice-test", LEGACY_VOICE_MESSAGE_NAME, "application/octet-stream", 1, "")
         show(FlintState(restoring = false, user = me, page = Page.Chats,
             conversations = listOf(thread), active = thread, messages = listOf(
                 message("video", other.id, "").copy(attachments = listOf(video)),
-                message("file", other.id, "").copy(attachments = listOf(file))
+                message("file", other.id, "").copy(attachments = listOf(file)),
+                message("audio", other.id, "").copy(attachments = listOf(mp3, voice))
             )))
         compose.onNodeWithContentDescription("Play Sample clip.mp4").assertIsDisplayed()
         compose.onNodeWithContentDescription("Download Sample document.pdf").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Play Test sound.mp3").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Play Voice message").assertIsDisplayed()
         compose.onNodeWithContentDescription("Attach files").performClick()
         val menuItem = compose.onNodeWithText("Photo or video")
         menuItem.assertIsDisplayed()
@@ -357,11 +393,12 @@ class FlintUiTest {
         compose.waitUntil(8000) { model.state.value.draft.files.isNotEmpty() }
         val voice = model.state.value.draft.files.single()
         assertEquals(VOICE_MESSAGE_NAME, voice.name)
-        assertEquals("audio/mp4", voice.type)
+        assertEquals("audio/wav", voice.type)
+        check(voice.recordedVoice)
         val extractor = MediaExtractor()
         try {
             extractor.setDataSource(voice.file.path)
-            assertEquals("audio/mp4a-latm", extractor.getTrackFormat(0).getString(MediaFormat.KEY_MIME))
+            assertEquals("audio/raw", extractor.getTrackFormat(0).getString(MediaFormat.KEY_MIME))
             check(extractor.getTrackFormat(0).getLong(MediaFormat.KEY_DURATION) > 0)
         } finally { extractor.release() }
         compose.onNodeWithText("Voice message").assertIsDisplayed()
@@ -376,6 +413,126 @@ class FlintUiTest {
         }
         microphone.assertIsDisplayed()
         check(model.state.value.draft.files.isEmpty())
+    }
+
+    @Test
+    fun composerStaysEditableWhileSendingWrapsAndLosesFocusOnlyWhenOpeningDrawer() {
+        val me = Person("me", "sam", "Sam", "", "")
+        val other = Person("peer", "lee", "Lee", "", "")
+        val thread = Conversation("thread", other)
+        val removed = message("a", other.id, "Deleted body").copy(deleted = true)
+        val model = show(FlintState(restoring = false, user = me, page = Page.Chats,
+            active = thread, messages = listOf(removed), sending = true))
+        compose.onNodeWithText("Message deleted").assertIsDisplayed()
+        compose.onNodeWithText("Deleted body").assertDoesNotExist()
+        val composer = compose.onNode(hasSetTextAction()).performClick().assertIsFocused()
+        val initialHeight = composer.fetchSemanticsNode().boundsInRoot.height
+        val text = "A longer message that wraps onto several lines on a phone. ".repeat(5)
+        composer.performTextInput(text)
+        composer.assertIsFocused()
+        check(composer.fetchSemanticsNode().boundsInRoot.height > initialHeight)
+        assertEquals(text, model.state.value.draft.text)
+        compose.onRoot().performTouchInput {
+            val start = Offset(24.dp.toPx(), 99.dp.toPx())
+            swipe(start, start + Offset(155.dp.toPx(), 0f), durationMillis = 200)
+        }
+        compose.onNodeWithContentDescription("Close navigation").assertIsDisplayed()
+        composer.assertIsNotFocused()
+        compose.onNodeWithContentDescription("Close navigation").performClick()
+        composer.assertTextContains(text)
+    }
+
+    @Test
+    fun settingsOfferSystemLightAndDarkWithoutChatLayoutOptions() {
+        val me = Person("me", "sam", "Sam", "", "")
+        val model = show(FlintState(restoring = false, user = me, page = Page.Settings))
+        compose.onNodeWithText("System").assertIsDisplayed().assertIsSelected()
+        compose.onNodeWithText("Light").performClick().assertIsSelected()
+        assertEquals(ThemeMode.Light, model.state.value.theme)
+        compose.onNodeWithText("Dark").performClick().assertIsSelected()
+        compose.onNodeWithText("System").performClick().assertIsSelected()
+        assertEquals(ThemeMode.System, model.state.value.theme)
+        compose.onNodeWithText("Message alignment").assertDoesNotExist()
+        compose.onNodeWithText("Borderless messages").assertDoesNotExist()
+    }
+
+    @Test
+    fun sharedMediaHasOneSquarePerAttachmentAndNewestDayFirst() {
+        val other = Person("peer", "lee", "Lee", "", "")
+        val thread = Conversation("thread", other)
+        val old = SearchHit("old", "", "2026-01-08T12:00:00Z", listOf("old.jpg"))
+        val newest = SearchHit("new", "", "2026-01-09T12:00:00Z", listOf("new.jpg"), attachmentCount = 2)
+        val state = FlintState(restoring = false, page = Page.SharedMedia, active = thread, search = listOf(old, newest),
+            messages = listOf(
+                message(old.id, other.id, "").copy(attachments = listOf(Attachment("o", "old.jpg", "image/jpeg", 0, ""))),
+                message(newest.id, other.id, "").copy(attachments = listOf(
+                    Attachment("n", "new.jpg", "image/jpeg", 0, ""), Attachment("v", "new.mp4", "video/mp4", 0, "")))
+            ))
+        val model = FlintModel(ApplicationProvider.getApplicationContext<Application>(), state)
+        compose.setContent { CompositionLocalProvider(LocalFlintModel provides model) { SharedMediaGrid(state, model) } }
+        val tiles = compose.onAllNodesWithTag("shared-media-tile").assertCountEquals(3)
+        tiles.fetchSemanticsNodes().forEach { tile ->
+            val bounds = tile.boundsInRoot
+            check(kotlin.math.abs(bounds.width - bounds.height) <= 1f)
+        }
+        val newPhoto = compose.onNodeWithText("new.jpg").fetchSemanticsNode().boundsInRoot
+        val oldPhoto = compose.onNodeWithText("old.jpg").fetchSemanticsNode().boundsInRoot
+        check(newPhoto.top < oldPhoto.top)
+        compose.onNodeWithText("new.mp4").assertIsDisplayed()
+    }
+
+    @Test
+    fun audioCardPlaysPausesAndSeeksWithoutLeavingChat() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val source = File.createTempFile("player-test", ".mp3", context.cacheDir)
+        instrumentation.context.assets.open("audio-player-test.mp3").use { input ->
+            source.outputStream().use { input.copyTo(it) }
+        }
+        try {
+            val file = Attachment("audio", "Clip.mp3", "audio/mpeg", source.length(), "")
+            compose.setContent {
+                val scope = rememberCoroutineScope()
+                val player = remember { ChatAudioPlayer(context, scope) { source } }
+                DisposableEffect(player) { onDispose(player::close) }
+                MaterialTheme {
+                    InlineAudio(file, player, chatPalette(), Modifier.width(250.dp), onInteract = {}) {}
+                }
+            }
+            val play = compose.onNodeWithContentDescription("Play Clip.mp3").performClick()
+            compose.waitUntil(8000) {
+                compose.onAllNodesWithContentDescription("Pause Clip.mp3").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithContentDescription("Pause Clip.mp3").performClick()
+            play.assertIsDisplayed()
+            compose.onNodeWithContentDescription("Playback position").performSemanticsAction(SemanticsActions.SetProgress) {
+                check(it(0.7f))
+            }
+            compose.onNodeWithText("0:03").assertIsDisplayed()
+            compose.onNode(isDialog()).assertDoesNotExist()
+        } finally { source.delete() }
+    }
+
+    @Test
+    fun pullDownLoadsHistoryOnlyAtTheOldestEdge() {
+        var loads = 0
+        val refreshing = mutableStateOf(false)
+        compose.setContent {
+            HistoryPullBox(enabled = true, refreshing = refreshing.value,
+                loadEarlier = { loads++; refreshing.value = true }, modifier = Modifier.fillMaxSize()) {
+                LazyColumn(Modifier.fillMaxSize().testTag("pull-history-list"), reverseLayout = true) {
+                    items(40) { Text("History message $it", Modifier.height(48.dp)) }
+                }
+            }
+        }
+        val list = compose.onNodeWithTag("pull-history-list")
+        list.performTouchInput { swipeDown(startY = 120.dp.toPx(), endY = 410.dp.toPx()) }
+        compose.runOnIdle { assertEquals(0, loads) }
+        list.performScrollToIndex(39)
+        list.performTouchInput { swipeDown(startY = 120.dp.toPx(), endY = 410.dp.toPx()) }
+        compose.runOnIdle { assertEquals(1, loads) }
+        list.performTouchInput { swipeDown(startY = 120.dp.toPx(), endY = 410.dp.toPx()) }
+        compose.runOnIdle { assertEquals(1, loads) }
     }
 
     private fun show(state: FlintState): FlintModel {

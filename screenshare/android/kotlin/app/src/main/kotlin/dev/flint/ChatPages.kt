@@ -1,9 +1,12 @@
 package dev.flint
 
+import android.graphics.Bitmap
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -21,12 +24,35 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import kotlinx.coroutines.launch
+
+internal fun searchDays(hits: List<SearchHit>, zone: ZoneId = ZoneId.systemDefault()): Map<LocalDate?, List<SearchHit>> =
+    hits.map { hit -> hit to runCatching { OffsetDateTime.parse(hit.time).toInstant() }.getOrNull() }
+        .sortedByDescending { it.second }
+        .groupBy({ it.second?.atZone(zone)?.toLocalDate() }, { it.first })
+
+@Composable
+private fun DateHeading(date: LocalDate?) {
+    val label = date?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) ?: "Date unavailable"
+    Text(label, Modifier.padding(top = 8.dp, bottom = 2.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+        fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+}
 
 @Composable
 internal fun AddFriendScreen(state: FlintState, model: FlintModel) {
@@ -106,6 +132,7 @@ private fun PersonCard(person: Person, actions: @Composable RowScope.() -> Unit)
 internal fun MessageSearchScreen(state: FlintState, model: FlintModel) {
     var query by rememberSaveable(state.active?.id) { mutableStateOf("") }
     val colors = MaterialTheme.colorScheme
+    val days = remember(state.search) { searchDays(state.search) }
     LaunchedEffect(query, state.active?.id) { model.search(query, media = false) }
 
     Column(Modifier.fillMaxSize()) {
@@ -122,18 +149,21 @@ internal fun MessageSearchScreen(state: FlintState, model: FlintModel) {
                     else -> "No matching messages."
                 })
             }
-            items(state.search, key = SearchHit::id) { hit ->
-                val shape = RoundedCornerShape(11.dp)
-                Row(Modifier.fillMaxWidth().clip(shape).background(colors.surface)
-                    .border(1.dp, colors.outlineVariant, shape)
-                    .clickable(onClickLabel = "Jump to message") { model.page(Page.Chats); model.jump(hit.id) }
-                    .padding(14.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(hit.body.ifBlank { hit.files.joinToString().ifBlank { "Attachment" } }, Modifier.weight(1f),
-                        fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(timeLabel(hit.time), color = colors.onSurfaceVariant, fontSize = 12.sp)
-                        FlintIcon(R.drawable.flint_arrow_right, modifier = Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+            days.forEach { (date, hits) ->
+                item(key = "date/$date") { DateHeading(date) }
+                items(hits, key = SearchHit::id) { hit ->
+                    val shape = RoundedCornerShape(11.dp)
+                    Row(Modifier.fillMaxWidth().clip(shape).background(colors.surface)
+                        .border(1.dp, colors.outlineVariant, shape)
+                        .clickable(onClickLabel = "Jump to message") { model.page(Page.Chats); model.jump(hit.id) }
+                        .padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(hit.body.ifBlank { hit.files.joinToString().ifBlank { "Attachment" } }, Modifier.weight(1f),
+                            fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(timeLabel(hit.time), color = colors.onSurfaceVariant, fontSize = 12.sp)
+                            FlintIcon(R.drawable.flint_arrow_right, modifier = Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+                        }
                     }
                 }
             }
@@ -146,10 +176,27 @@ internal fun MessageSearchScreen(state: FlintState, model: FlintModel) {
 
 @Composable
 internal fun SharedMediaScreen(state: FlintState, model: FlintModel) {
-    val palette = chatPalette()
     LaunchedEffect(state.active?.id) { model.search("", media = true) }
+    SharedMediaGrid(state, model)
+}
 
-    LazyVerticalGrid(GridCells.Adaptive(minSize = 150.dp), Modifier.fillMaxSize(),
+@Composable
+internal fun SharedMediaGrid(state: FlintState, model: FlintModel) {
+    val palette = chatPalette()
+    val days = remember(state.search) {
+        searchDays(state.search).mapValues { (_, hits) ->
+            hits.flatMap { hit ->
+                List(maxOf(1, hit.attachmentCount, hit.files.size)) { index ->
+                    MediaEntry(hit.id, index, hit.files.getOrNull(index).orEmpty().ifBlank { "Attachment" })
+                }
+            }
+        }
+    }
+    val scope = rememberCoroutineScope()
+    val files = remember(state.active?.id) { mutableStateMapOf<String, List<Attachment>>() }
+    val loading = remember(state.active?.id) { mutableSetOf<String>() }
+
+    LazyVerticalGrid(GridCells.Adaptive(minSize = 100.dp), Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item(span = { GridItemSpan(maxLineSpan) }) { ConversationLabel(state.active?.person) }
@@ -157,32 +204,63 @@ internal fun SharedMediaScreen(state: FlintState, model: FlintModel) {
             if (state.searching) PageLoading()
             else PageEmpty(R.drawable.flint_picture, "Photos, videos, and files shared in this chat appear here.")
         }
-        items(state.search, key = SearchHit::id) { hit ->
-            val shape = RoundedCornerShape(11.dp)
-            val files by produceState(emptyList<Attachment>(), hit.id, state.active?.id) {
-                value = model.sharedAttachments(hit.id)
-            }
-            Column(Modifier.fillMaxWidth().background(palette.field, shape)
-                .border(1.dp, palette.line, shape).padding(7.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (files.isEmpty()) {
-                    FlintAction({ model.page(Page.Chats); model.jump(hit.id) }, Modifier.fillMaxWidth().heightIn(min = 60.dp)) {
-                        Text(hit.files.joinToString().ifBlank { "Open attachment" }, Modifier.padding(8.dp),
-                            fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
-                } else BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val width = maxWidth
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        files.forEach { InlineChatAttachment(it, model, width, palette) }
+        days.forEach { (date, entries) ->
+            item(key = "date/$date", span = { GridItemSpan(maxLineSpan) }) { DateHeading(date) }
+            items(entries, key = { "${it.messageId}/${it.index}" }) { entry ->
+                LaunchedEffect(entry.messageId, files) {
+                    if (entry.messageId !in files && loading.add(entry.messageId)) scope.launch {
+                        try {
+                            files[entry.messageId] = model.sharedAttachments(entry.messageId)
+                        } finally {
+                            loading.remove(entry.messageId)
+                        }
                     }
                 }
-                TextButton({ model.page(Page.Chats); model.jump(hit.id) }, Modifier.align(Alignment.End)) {
-                    Text("View in chat", fontSize = 12.sp)
-                }
+                val file = files[entry.messageId]?.getOrNull(entry.index)
+                MediaSquare(file?.name ?: entry.name, file, model, palette, jump = {
+                    model.page(Page.Chats)
+                    model.jump(entry.messageId)
+                })
             }
         }
         if (state.searchCursor.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
             PageMore(state.searching) { model.search("", media = true, more = true) }
+        }
+    }
+}
+
+private data class MediaEntry(val messageId: String, val index: Int, val name: String)
+
+@Composable
+private fun MediaSquare(name: String, file: Attachment?, model: FlintModel, palette: ChatPalette, jump: () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(1f).testTag("shared-media-tile").clip(shape).background(palette.field)
+        .combinedClickable(onClickLabel = "Open $name", onLongClickLabel = "View in chat", onLongClick = jump,
+            onClick = { if (file != null) model.open(file) else jump() }),
+        contentAlignment = Alignment.Center) {
+        val pixels = with(LocalDensity.current) { maxWidth.roundToPx() }
+        val preview = key(file, pixels) {
+            produceState<Bitmap?>(null) {
+                if (file != null && (file.image || file.video)) value = model.attachmentPreview(file, pixels)
+            }.value
+        }
+        if (preview != null) Image(preview.asImageBitmap(), name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else Column(Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            val icon = when {
+                file?.video == true -> R.drawable.flint_play
+                file?.image == true -> R.drawable.flint_picture
+                file?.playable == true -> R.drawable.flint_audio
+                else -> R.drawable.flint_file
+            }
+            FlintIcon(icon, modifier = Modifier.size(22.dp), tint = palette.muted)
+            Text(name, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, color = palette.foreground)
+        }
+        if (preview != null && file?.video == true) {
+            Box(Modifier.size(34.dp).background(Color.Black.copy(alpha = 0.6f), CircleShape),
+                contentAlignment = Alignment.Center) {
+                FlintIcon(R.drawable.flint_play, modifier = Modifier.size(17.dp), tint = Color.White)
+            }
         }
     }
 }

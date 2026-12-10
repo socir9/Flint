@@ -64,8 +64,8 @@ internal class FlintDrawerState(private val scope: CoroutineScope) {
     }
 }
 
-internal fun Modifier.drawerSwipe(state: FlintDrawerState, widthPx: Float): Modifier =
-    pointerInput(state, widthPx) {
+internal fun Modifier.drawerSwipe(state: FlintDrawerState, widthPx: Float, onOpening: () -> Unit): Modifier =
+    pointerInput(state, widthPx, onOpening) {
         if (widthPx <= 0f) return@pointerInput
         val slop = viewConfiguration.touchSlop
         val flingSpeed = 520.dp.toPx()
@@ -105,6 +105,7 @@ internal fun Modifier.drawerSwipe(state: FlintDrawerState, widthPx: Float): Modi
                         if (horizontal <= slop || horizontal < vertical * 1.2f) continue
                         dragging = true
                         initial = state.progress
+                        if (!wasOpen) onOpening()
                     }
                     change.consume()
                     state.dragTo(initial + delta.x / widthPx)

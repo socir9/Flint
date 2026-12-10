@@ -2,6 +2,8 @@ package dev.flint
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.util.LruCache
 import android.webkit.MimeTypeMap
 import android.net.Uri
@@ -33,10 +35,14 @@ internal enum class Page(val title: String) {
 
     val isChatDetail get() = this == AddFriend || this == SearchMessages || this == SharedMedia
 }
+internal enum class ThemeMode { System, Light, Dark }
 internal data class Draft(val text: String = "", val quote: ChatMessage? = null, val editing: String = "",
                           val files: List<StagedFile> = emptyList(), val nonce: String = UUID.randomUUID().toString())
-internal data class MediaFile(val attachment: Attachment, val file: File)
-internal data class SearchHit(val id: String, val body: String, val time: String, val files: List<String> = emptyList())
+internal data class MediaFile(val attachment: Attachment, val file: File? = null)
+internal data class SearchHit(
+    val id: String, val body: String, val time: String, val files: List<String> = emptyList(),
+    val attachmentCount: Int = files.size
+)
 internal data class FriendRequest(val id: String, val sender: Person)
 
 internal data class FlintState(
@@ -52,8 +58,8 @@ internal data class FlintState(
     val requests: List<FriendRequest> = emptyList(), val incoming: CallInvite? = null, val call: CallInvite? = null,
     val callStatus: String = "", val connected: Boolean = false, val muted: Boolean = true,
     val camera: Boolean = false, val sharing: Boolean = false, val media: MediaFile? = null,
-    val swatches: Int = 0, val light: Boolean = false, val borderless: Boolean = false,
-    val messageAlignment: Int = 1, val captureAudio: Boolean = false, val captureFps: Int = 30,
+    val swatches: Int = 0, val theme: ThemeMode = ThemeMode.System,
+    val captureAudio: Boolean = false, val captureFps: Int = 30,
     val volume: Float = 100f, val inputVolume: Float = 100f
 )
 
@@ -67,8 +73,10 @@ internal class FlintModel private constructor(application: Application, initial:
     private val calls by lazy { CallSession.get(application) }
     private val prefs = application.getSharedPreferences("appearance", 0)
     private val mutable = MutableStateFlow(initial ?: FlintState(
-        light = prefs.getBoolean("light", false), swatches = prefs.getInt("swatches", 0),
-        borderless = prefs.getBoolean("borderless", false), messageAlignment = prefs.getInt("alignment", 1),
+        theme = ThemeMode.entries.firstOrNull { it.name == prefs.getString("theme", null) }
+            ?: if (!prefs.contains("light")) ThemeMode.System
+            else if (prefs.getBoolean("light", false)) ThemeMode.Light else ThemeMode.Dark,
+        swatches = prefs.getInt("swatches", 0),
         captureAudio = prefs.getBoolean("captureAudio", false), captureFps = prefs.getInt("captureFps", 30),
         volume = prefs.getFloat("volume", 100f), inputVolume = prefs.getFloat("inputVolume", 100f)
     ))
@@ -305,7 +313,7 @@ internal class FlintModel private constructor(application: Application, initial:
         current = current.copy(draft = value)
     }
     fun type(text: String) {
-        if (text.length <= 4000 && !current.sending && text != current.draft.text)
+        if (text.length <= 4000 && text != current.draft.text)
             draft(current.draft.copy(text = text, nonce = UUID.randomUUID().toString()))
     }
     fun reply(message: ChatMessage?) {
@@ -344,7 +352,8 @@ internal class FlintModel private constructor(application: Application, initial:
 
     fun stage(uris: List<Uri>) {
         val active = current.active ?: return
-        if (current.sending || current.importing || current.draft.editing.isNotEmpty()) return
+        if (current.sending || current.importing || current.draft.editing.isNotEmpty() ||
+            current.draft.files.any(StagedFile::recordedVoice)) return
         val started = epoch
         current = current.copy(importing = true)
         action {
@@ -411,16 +420,25 @@ internal class FlintModel private constructor(application: Application, initial:
                 cacheSentPhotos(message, original.files, started)
                 if (epoch != started) return@action
                 original.files.forEach { uploaded.remove(it.file); it.file.delete() }
-                drafts.remove(active.id)
-                if (current.active?.id == active.id) current = current.copy(draft = Draft(),
+                val latest = drafts.remove(active.id) ?: original
+                val next = if (latest.nonce == original.nonce) Draft() else Draft(text = latest.text)
+                if (next.text.isNotEmpty()) drafts[active.id] = next
+                if (current.active?.id == active.id) current = current.copy(draft = next,
                     messages = (current.messages.filterNot { it.id == message.id } + message).sortedBy(ChatMessage::time))
             } finally { if (epoch == started) current = current.copy(sending = false) }
         }
     }
 
     fun delete(message: ChatMessage) = action {
+        val started = epoch
+        val thread = current.active?.id
         api.call("DELETE", "messages/${message.id}")
-        current = current.copy(messages = current.messages.filterNot { it.id == message.id })
+        if (started == epoch && current.active?.id == thread) {
+            current = current.copy(messages = current.messages.map {
+                if (it.id == message.id) it.copy(deleted = true, body = "", attachments = emptyList(),
+                    reactions = emptyList(), quote = "", pinned = false) else it
+            })
+        }
     }
     fun react(message: ChatMessage, emoji: String) = action {
         val user = current.user ?: return@action
@@ -475,8 +493,9 @@ internal class FlintModel private constructor(application: Application, initial:
                 val result = api.call("GET", "messages/search", query = params)
                 if (revision != searchRevision || current.active?.id != active.id) return@action
                 val hits = result.items().map {
+                    val files = it.items("attachment_summaries").map { file -> file.string("filename") }
                     SearchHit(it.getString("message_id"), it.string("excerpt").ifBlank { it.string("content") },
-                        it.string("created_at"), it.items("attachment_summaries").map { file -> file.string("filename") })
+                        it.string("created_at"), files, it.optInt("attachment_count", files.size))
                 }
                 current = current.copy(search = (current.search + hits).distinctBy(SearchHit::id),
                     searchCursor = result.string("next_cursor"))
@@ -607,7 +626,7 @@ internal class FlintModel private constructor(application: Application, initial:
         return when {
             item.image && item.bytes <= 32_000_000 -> preview(item.id, "image/$edge") { loadPhoto(item, edge) }
             item.video -> {
-                val videoEdge = minOf(edge, 768)
+                val videoEdge = minOf(edge, 384)
                 preview(item.id, "video/$videoEdge") {
                     api.readVideoPreview(item) { read -> decodeVideoPreview(item.bytes, videoEdge, read) }
                 }
@@ -651,20 +670,68 @@ internal class FlintModel private constructor(application: Application, initial:
 
     fun open(file: Attachment) {
         mediaJob?.cancel()
+        if (file.video && current.user != null) {
+            current = current.copy(media = MediaFile(file), notice = "")
+            return
+        }
         mediaJob = action {
             val owner = current.user?.id ?: return@action
-            val folder = withContext(Dispatchers.IO) { File(context.cacheDir, "media/$owner").apply { mkdirs() } }
-            require(file.id == UUID.fromString(file.id).toString())
-            val destination = File(folder, file.id)
-            api.download(file, destination)
+            val destination = if (file.audio) audioFile(file) else {
+                val folder = withContext(Dispatchers.IO) { File(context.cacheDir, "media/$owner").apply { mkdirs() } }
+                require(file.id == UUID.fromString(file.id).toString())
+                File(folder, file.id).also { api.download(file, it) }
+            }
             if (current.user?.id == owner) current = current.copy(media = MediaFile(file, destination), notice = "")
         }
+    }
+
+    fun videoSource(file: Attachment): VideoRangeSource {
+        require(current.user != null && file.video && file.bytes > 0 && file.id == UUID.fromString(file.id).toString())
+        return api.videoSource(file)
+    }
+
+    suspend fun videoFile(file: Attachment): File {
+        val owner = current.user?.id ?: throw IOException("Sign in to play the video.")
+        require(file.video && file.id == UUID.fromString(file.id).toString())
+        val target = withContext(Dispatchers.IO) {
+            File(File(context.cacheDir, "media/$owner").apply { mkdirs() }, file.id)
+        }
+        api.download(file, target)
+        return target
+    }
+
+    suspend fun audioFile(file: Attachment): File {
+        val owner = current.user?.id ?: throw IOException("Sign in to play this recording.")
+        require(file.audio && file.id == UUID.fromString(file.id).toString())
+        val checksum = file.sha.lowercase()
+        require(checksum.length == 64 && checksum.all { it in '0'..'9' || it in 'a'..'f' })
+        val cached = withContext(Dispatchers.IO) {
+            val directory = File(context.cacheDir, "media/$owner").apply { mkdirs() }
+            val target = File(directory, "${file.id}-$checksum")
+            target to (target.isFile && target.length() == file.bytes && file.bytes > 0)
+        }
+        val (target, available) = cached
+        if (!available) api.download(file, target)
+        if (file.legacyVoice) withContext(Dispatchers.IO) {
+            val extractor = MediaExtractor()
+            try {
+                extractor.setDataSource(target.path)
+                if (extractor.trackCount != 1 || extractor.getTrackFormat(0).getString(MediaFormat.KEY_MIME) != "audio/mp4a-latm")
+                    throw IOException("This older voice message is not a supported recording.")
+            } finally { extractor.release() }
+        }
+        return target
     }
     fun closeMedia() { mediaJob?.cancel(); current = current.copy(media = null, notice = "") }
     fun saveMedia(uri: Uri) {
         val media = current.media ?: return
+        val file = media.file
+        if (file == null) {
+            saveAttachment(media.attachment, uri)
+            return
+        }
         action {
-            writeAttachment(media.file, uri)
+            writeAttachment(file, uri)
             current = current.copy(notice = "Attachment saved.")
         }
     }
@@ -708,17 +775,13 @@ internal class FlintModel private constructor(application: Application, initial:
         } finally { staged.file.delete() }
     }
 
-    fun changeTheme(light: Boolean, swatch: Int) {
-        current = current.copy(light = light, swatches = swatch)
-        prefs.edit().putBoolean("light", light).putInt("swatches", swatch).apply()
+    fun changeTheme(theme: ThemeMode) {
+        current = current.copy(theme = theme)
+        prefs.edit().putString("theme", theme.name).apply()
     }
-    fun setAlignment(value: Int) {
-        current = current.copy(messageAlignment = value)
-        prefs.edit().putInt("alignment", value).apply()
-    }
-    fun setBorderless(value: Boolean) {
-        current = current.copy(borderless = value)
-        prefs.edit().putBoolean("borderless", value).apply()
+    fun changeAccent(swatch: Int) {
+        current = current.copy(swatches = swatch)
+        prefs.edit().putInt("swatches", swatch).apply()
     }
     fun setCaptureAudio(value: Boolean) {
         current = current.copy(captureAudio = value)

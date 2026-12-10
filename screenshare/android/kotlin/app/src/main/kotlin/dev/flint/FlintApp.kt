@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,6 +18,8 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,6 +32,8 @@ import androidx.compose.ui.unit.sp
 import androidx.annotation.DrawableRes
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -52,24 +57,48 @@ private val night = darkColorScheme(
     secondaryContainer = Color(0xff263853), onSecondaryContainer = Color(0xffd9e7ff)
 )
 
+private fun contrast(first: Color, second: Color): Float {
+    val a = first.luminance()
+    val b = second.luminance()
+    return (maxOf(a, b) + 0.05f) / (minOf(a, b) + 0.05f)
+}
+
+private fun readableAccent(accent: Color, surface: Color, light: Boolean): Color {
+    val target = if (light) Color.Black else Color.White
+    for (step in 0..10) {
+        val candidate = lerp(accent, target, step / 10f)
+        if (contrast(candidate, surface) >= 4.5f) return candidate
+    }
+    return target
+}
+
 @Composable
 internal fun FlintApp(model: FlintModel, setDrawerEdge: (Boolean) -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
-    val accent = accents[state.swatches.coerceIn(accents.indices)]
-    val scheme = if (state.light) lightColorScheme(primary = accent, onPrimary = Color.White, primaryContainer = accent.copy(alpha = 0.26f),
+    val light = when (state.theme) {
+        ThemeMode.System -> !isSystemInDarkTheme()
+        ThemeMode.Light -> true
+        ThemeMode.Dark -> false
+    }
+    val scheme = remember(light, state.swatches) {
+        val accent = readableAccent(accents[state.swatches.coerceIn(accents.indices)],
+            if (light) Color(0xfff5f6f8) else Color(0xff252931), light)
+        val onAccent = if (contrast(accent, Color.White) >= 4.5f) Color.White else Color.Black
+        if (light) lightColorScheme(primary = accent, onPrimary = onAccent, primaryContainer = accent.copy(alpha = 0.26f),
         background = Color(0xfff5f6f8), surface = Color.White, onBackground = Color(0xff202733),
         onSurface = Color(0xff202733), onSurfaceVariant = Color(0xff606c7d),
         surfaceContainerLowest = Color.White, surfaceContainerLow = Color.White,
         surfaceContainer = Color.White, surfaceContainerHigh = Color(0xfff5f6f8),
         surfaceContainerHighest = Color(0xffe9edf3),
         outline = Color(0xffe0e4ea), outlineVariant = Color(0xffe0e4ea))
-        else night.copy(primary = accent)
+        else night.copy(primary = accent, onPrimary = onAccent, primaryContainer = accent.copy(alpha = 0.26f))
+    }
     val activity = LocalContext.current as? FlintActivity
     SideEffect {
         activity?.window?.let { window ->
             WindowCompat.getInsetsController(window, window.decorView).apply {
-                isAppearanceLightStatusBars = state.light
-                isAppearanceLightNavigationBars = state.light
+                isAppearanceLightStatusBars = light
+                isAppearanceLightNavigationBars = light
             }
         }
     }
@@ -115,7 +144,7 @@ private fun Toolbar(
 ) {
     val page = state.page
     val colors = MaterialTheme.colorScheme
-    val chatActions = page == Page.Chats && state.active != null && !drawerOpen
+    val chatPerson = state.active?.person?.takeIf { page == Page.Chats && !drawerOpen }
     val returnToCall = state.call != null && page != Page.Home && !drawerOpen
     Box(Modifier.fillMaxWidth().height(56.dp).background(colors.surface)) {
         Row(Modifier.fillMaxSize().padding(start = 4.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -125,14 +154,18 @@ private fun Toolbar(
                 else FlintIcon(if (drawerOpen) R.drawable.flint_close else R.drawable.flint_menu,
                     if (drawerOpen) "Close navigation" else "Open navigation", Modifier.size(24.dp), colors.onSurface)
             }
-            Text(page.title, Modifier.weight(1f).padding(start = 10.dp), color = colors.onSurface,
-                fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (chatActions) {
+            Row(Modifier.weight(1f).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                if (chatPerson != null) Avatar(chatPerson, 34)
+                Text(chatPerson?.name ?: page.title, color = colors.onSurface,
+                    fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (chatPerson != null) {
                 FlintAction({ navigate(Page.SearchMessages) }, Modifier.size(44.dp)) {
-                    FlintIcon(R.drawable.flint_search, "Search messages", Modifier.size(22.dp), colors.onSurfaceVariant)
+                    FlintIcon(R.drawable.flint_search, "Search messages", Modifier.size(22.dp), colors.primary)
                 }
                 FlintAction({ navigate(Page.SharedMedia) }, Modifier.size(44.dp)) {
-                    FlintIcon(R.drawable.flint_picture, "Shared media", Modifier.size(22.dp), colors.onSurfaceVariant)
+                    FlintIcon(R.drawable.flint_picture, "Shared media", Modifier.size(22.dp), colors.primary)
                 }
             }
             if (returnToCall) FlintAction({ navigate(Page.Home) }, Modifier.size(46.dp),
@@ -177,7 +210,7 @@ private fun DrawerSheet(state: FlintState, width: Dp, navigate: (Page) -> Unit, 
                                 item(key = "add-friend") {
                                     FlintAction({ navigate(Page.AddFriend) }, Modifier.fillMaxWidth()
                                         .padding(start = 40.dp, top = 4.dp, bottom = 5.dp).height(44.dp),
-                                        background = colors.primary.copy(alpha = if (state.page == Page.AddFriend) 0.32f else 0.18f)) {
+                                        background = if (state.page == Page.AddFriend) colors.surfaceVariant else Color.Transparent) {
                                         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -231,6 +264,15 @@ private fun DrawerFriend(friend: Person, selected: Boolean, open: () -> Unit) {
 private fun SignedIn(state: FlintState, model: FlintModel, setDrawerEdge: (Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
     val drawer = remember(scope) { FlintDrawerState(scope) }
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val hideKeyboard = remember(focus, keyboard) {
+        {
+            focus.clearFocus()
+            keyboard?.hide()
+            Unit
+        }
+    }
     var start by rememberSaveable { mutableStateOf(false) }
     val pageState = rememberSaveableStateHolder()
     val snackbar = remember { SnackbarHostState() }
@@ -253,8 +295,11 @@ private fun SignedIn(state: FlintState, model: FlintModel, setDrawerEdge: (Boole
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val drawerWidth = minOf(288.dp, (maxWidth - 48.dp).coerceAtLeast(0.dp))
         val drawerPixels = with(LocalDensity.current) { drawerWidth.toPx() }
-        Column(Modifier.fillMaxSize().drawerSwipe(drawer, drawerPixels)) {
-            Toolbar(state, drawer.open, toggle = { drawer.settle(!drawer.open) }, navigate = model::page)
+        Column(Modifier.fillMaxSize().drawerSwipe(drawer, drawerPixels, hideKeyboard)) {
+            Toolbar(state, drawer.open, toggle = {
+                if (!drawer.open) hideKeyboard()
+                drawer.settle(!drawer.open)
+            }, navigate = model::page)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 FlintDrawer(drawer, drawerPixels, drawer = {
                     DrawerSheet(state, drawerWidth, navigate = { page ->
