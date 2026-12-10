@@ -64,3 +64,38 @@ Interpretation: the history size does not change the cost (all values within noi
 that measured 10k first suggested a 1.5 s vs 0.25 s regression; isolating one process per scenario
 and a warm-process repeat (`set_content` 1260 -> 271 ms after warm-up) showed it was process
 warm-up, not O(n) in the client. These are debug-build emulator numbers, not release FPS.
+
+## RTC / media / concurrency review (independent subagent, reconciled 2026-12-10)
+
+Full frame path (remote): `RealtimeBridge.onFrame` -> `GpuFrames.offer` (retain/latest) ->
+`renderLatest` (GL draw + `glReadPixels` + flip + `emit`) -> `AtomicReference frame` ->
+`frame()` (`getAndSet(null)`) -> `FramePreview` (Bitmap copy). Local: `localFrame` + counter pair
+under `localFrameLock` -> `localFrame()` handed out once.
+
+| # | Pri | Finding | Evidence | Status |
+|---|-----|---------|----------|--------|
+| F1 | P1 | Answering invitation B while call A is connected orphaned A's room/mic/FGS; controls targeted B and failed | `FlintModel.answer`/`join` guard `current.connected`, `discardCall` owner check | **VERIFIED FIX** `c1f51c3` - A is discarded and ended before B connects |
+| F2 | P2 | Outgoing call started while an invitation rang: double ring/dialog | `startCall` did not touch `incoming` | **VERIFIED FIX** `c1f51c3` - invitation hidden and declined |
+| F6 | P2 | `FramePreview` polled forever while the window was invisible; a tick during transient invisibility never re-posted | `OtherScreens.kt` tick guard | **VERIFIED FIX** `106a382` - `isShown` guard + window/visibility restart |
+| F7 | P2 | Any permission result (camera 74, notifications 76) resolved the pending microphone wait | `FlintActivity.onRequestPermissionsResult` ignored the code | **VERIFIED FIX** `c1f51c3` - only code 75 |
+| F8 | P2 | Bridge error from the volume slider threw out of a Compose callback | `FlintModel.setVolume` called `bridge` outside `action` | **VERIFIED FIX** `106a382` - guarded `action(report=false)` |
+| F4/K12 | P2 | 2 MB `ByteArray` allocated per emitted remote frame (~130 MB/s at 60 fps) | `AndroidVideoEngine.renderLatest` | **OPEN** - needs pool + consumer recycling + a real call to measure |
+| F5 | P2 | Identity-based newness (`pixels !== previous`) is correct only while buffers are never reused | `OtherScreens.kt` | **OPEN/latent** - documented; sequence token recommended with any pooling |
+| F9 | P2 | Full LiveKit teardown runs synchronously on Main under the bridge monitor | `RealtimeBridge.close/releaseResources` | **OPEN** - needs off-main teardown and a measured Main-thread budget |
+| F10 | P3 | Codec enumeration/encoder factory creation on Main | `rtcCodecs`, `encoderCodecs` | **OPEN** |
+| F11 | P3 | "Fullscreen" only hides the overlay | `CallScreen` | **OPEN** |
+| F12 | P3 | A stale frame can be published after close | `RealtimeBridge.close` clears after workers can emit | **OPEN** |
+| F13 | P3 | GPU objects leak when the cleanup post is rejected | `AndroidVideoEngine.close` | **OPEN** (acknowledged in code) |
+| F14 | P3 | Invitation expiry not tracked locally | `CallInvite` has no `expires_at` | **OPEN** |
+| F15 | P3 | FGS notification starts as "Microphone muted" | `CallForegroundService` | **OPEN** (cosmetic) |
+| F16 | P3 | Back on the call screen ends the call while Home keeps it | `FlintApp` BackHandler | **OPEN** (behaviour to decide) |
+| F17 | P3 | Dead input-route integration; `stopMicrophoneTest` no-op | `CallSession.audioRoute`, `FlintActivity` | **OPEN** |
+| F18 | P3 | 5 s FGS acknowledgement timeout ends the call | `CallSession.requireForeground` | **OPEN** (pre-existing) |
+| F19 | P3 | Capturer can be released while its audio callback is in flight (hypothesis) | `StreamAudio` | **OPEN** - shared, unchanged |
+| F20 | P3 | Render thread reads `CallSession.ownership` 60x/s | `isRtcPreviewVisible` | **OPEN** - contention on a call-path lock |
+
+Ruled out by the review (with reasons): missing mediaProjection FGS (LiveKit AAR provides it),
+wrong colour order/flip/stride, `VideoFrame` leaks on normal paths, lock-order deadlocks,
+`ConcurrentModificationException` on `remoteSound`, `AtomicReference` ABA today, suspend calls
+under a JVM monitor, identity checks hidden in `derivedStateOf`, frames dropped by the identity
+check today.
