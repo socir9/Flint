@@ -153,3 +153,25 @@ UI after the realtime event: `k15 E2E EDITED` visible, `k15 seed 008` gone, neig
 `k15 seed 009` still visible (no scroll jump). Before the fix the same procedure left the old
 text on screen (reproduced earlier by the K15 subagent). The fix reconciles the loaded row by
 the `message_id` from the event payload.
+
+## Audio automated check - environment-limited (2026-12-10)
+
+Researched with evidence, not executed. What is verified today: JVM audio tests
+(MicrophoneGainTest, AudioProcessingSettingsTest, MixedMicrophoneProcessingTest,
+StreamAudioDisposalTest including the new drain test), LiveKit publication of MICROPHONE tracks
+in the two-client call, and ICE connectivity. The emulator gRPC `injectAudio` is accepted but
+delivers silence on this build; the host-microphone path delivers real audio but is not
+deterministic. The recommended objective check - two-client screen-audio with an in-app tone and
+FFT analysis of the receiver playout captured via gRPC `streamAudio` - needs an in-app tone
+trigger and a gRPC client, which were not built in this session.
+
+Minimal manual test and acceptance criteria:
+1. Two clients (A, B) in a call on the local stack; A unmutes and speaks, B listens.
+   PASS: B hears A; muting A silences it; B hears A after a reconnect.
+2. Screen-audio: A shares the screen with "Capture device audio" while a tone/music plays on A.
+   PASS: B hears the tone; `rtcState.screenAudioNonzero` grows on B.
+3. Objective variant (when tooling exists): capture B playout with gRPC `streamAudio`, FFT must
+   show the dominant tone peak (e.g. 1 kHz) - proves transmission, not subjective quality.
+
+Limits: emulator speaker is virtual, the gRPC tap reads digital output, and speech quality,
+echo or AGC behaviour still need a human.
