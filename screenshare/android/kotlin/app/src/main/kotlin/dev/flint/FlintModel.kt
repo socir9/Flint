@@ -239,7 +239,9 @@ internal class FlintModel private constructor(application: Application, initial:
             val invite = invitations.firstOrNull {
                 it.state == "ringing" && it.caller != user.id && it.id != handledInvitation && !it.expired()
             }
-            runCatching { android.util.Log.d("FlintEvents", "sync user=${user.id} ringing=${invitations.firstOrNull()?.let { it.id + "/caller=" + it.caller + "/handled=" + (it.id == handledInvitation) + "/expired=" + it.expired() }} incoming=${invite?.id}") }
+            if (BuildConfig.DEBUG) runCatching {
+                android.util.Log.d("FlintEvents", "invitations=${invitations.size} incoming=${invite != null}")
+            }
             current = current.copy(incoming = invite)
             val active = current.call
             if (active != null) {

@@ -93,14 +93,15 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
     private var localVideo: VideoTrack? = null
     @Volatile private var localFrame: ByteArray? = null
     private val localFrames = AtomicLong(0)
-    private val localFrameLock = Any()
+    // Keep ownership validation and frame publication atomic with engine detachment.
+    private val frameLock = Any()
     private val lastLocalFrame = AtomicLong(0)
     private var localSink: VideoSink? = null
     private val previewEpoch = AtomicLong(0)
     private fun detachLocalPreview() {
         previewEpoch.incrementAndGet()
         localSink?.let { sink -> localVideo?.removeRenderer(sink) }; localSink = null; localVideo = null
-        synchronized(localFrameLock) { localFrame = null; localFrames.set(0); lastLocalFrame.set(0) }
+        synchronized(frameLock) { localFrame = null; localFrames.set(0); lastLocalFrame.set(0) }
     }
     private fun attachLocalPreview(track: VideoTrack) {
         detachLocalPreview()
@@ -394,8 +395,16 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                 activity.stopMicrophoneForCall()
                 LiveKit.init(activity.applicationContext)
                 lateinit var engine: AndroidVideoEngine
-                engine = AndroidVideoEngine(remote = { pixels -> if (videoEngine === engine) frame.set(pixels) },
-                    local = { pixels -> if (videoEngine === engine) { localFrame = pixels; localFrames.incrementAndGet() } },
+                engine = AndroidVideoEngine(remote = { pixels ->
+                    synchronized(frameLock) { if (videoEngine === engine) frame.set(pixels) }
+                }, local = { pixels ->
+                    synchronized(frameLock) {
+                        if (videoEngine === engine) {
+                            localFrame = pixels
+                            localFrames.incrementAndGet()
+                        }
+                    }
+                },
                     diagnostics = cleanupDiagnostics)
                 val next = try { LiveKit.create(activity.applicationContext, overrides = LiveKitOverrides(
                     eglBase = engine.rootEgl(),
@@ -421,7 +430,8 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                         next.release(); engine.close(); return@launch
                     }
                     (next.lkObjects.audioDeviceModule as? JavaAudioDeviceModule)?.setAudioRecordEnabled(false)
-                    room = next; videoEngine = engine
+                    room = next
+                    synchronized(frameLock) { videoEngine = engine }
                 }
                 eventJob = scope.launch {
                     next.events.collect { event ->
@@ -864,7 +874,7 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
         // The same camera frame stays in the field until the next one arrives:
         // hand it out once so the caller does not re-copy identical pixels.
         // The counter pair is reset from other threads, so read it under a lock.
-        synchronized(localFrameLock) {
+        synchronized(frameLock) {
             val current = localFrames.get()
             if (current == lastLocalFrame.get()) return null
             lastLocalFrame.set(current)
@@ -929,11 +939,19 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
         val audio = streamAudio; streamAudio = null
         val sound = remoteSound.keys.toList(); remoteSound.clear()
         val previousRoom = room; room = null
-        val engine = videoEngine; videoEngine = null
-        remoteVideos.clear(); synchronized(localFrameLock) { localFrame = null; localFrames.set(0); lastLocalFrame.set(0) }
+        val engine = synchronized(frameLock) {
+            val retired = videoEngine
+            videoEngine = null
+            frame.set(null)
+            localFrame = null
+            localFrames.set(0)
+            lastLocalFrame.set(0)
+            retired
+        }
+        remoteVideos.clear()
         receivedScreenFrames.set(0); receivedScreenNonzero.set(0)
         microphoneWanted = false; microphoneFailureRequest = 0L; appliedInputId = ""
-        connected = false; remoteVideo = false; remoteAudioTracks = 0; frame.set(null)
+        connected = false; remoteVideo = false; remoteAudioTracks = 0
         id = ""; cameraOwner = 0; screenOwner = 0
         senderStats = "{}"; receiverStats = "{}"; fallback = ""
         var admDisabled = false
