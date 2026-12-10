@@ -325,3 +325,12 @@ Phone A (SM-S938B) and emulator B in the same call, both "Connected" in the UI.
 A turned its camera on: A logged `encoder codec=H264 implementation=HardwareVideoEncoder`
 (real Snapdragon encoder) and B logged `decoder codec=H264 implementation=VideoDecoderFallback`,
 i.e. the camera video was published by A and received/decoded by B.
+
+## PASS 2 - two-way media (2026-12-10, continuation)
+
+In the same phone A / emulator B call:
+- Reverse video: B turned its camera on, A logged `decoder codec=VP8` (B encodes software VP8,
+  A the hardware phone decodes it).
+- Audio: both participants unmuted; the LiveKit SFU logged MICROPHONE audio tracks from both
+  identities (A ...6555..., B ...65a4...) plus B's CAMERA video track.
+So audio and video are published by both sides and decoded by the peer.
