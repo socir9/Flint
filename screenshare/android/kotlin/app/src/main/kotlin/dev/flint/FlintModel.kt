@@ -96,7 +96,7 @@ internal class FlintModel private constructor(application: Application, initial:
     private var epoch = 0
     private var historyRevision = 0
     private var captureGeneration = 0L
-    private var cameraDevice = ""
+    private var cameraFront = true
     private var lastRead: String? = null
     private var current get() = mutable.value
         set(value) {
@@ -947,7 +947,7 @@ internal class FlintModel private constructor(application: Application, initial:
     }
     fun switchCamera() {
         if (!current.camera) return
-        cameraDevice = if (cameraDevice == "1") "0" else "1"
+        cameraFront = !cameraFront
         toggleVideo(true, force = true)
     }
     fun toggleVideo(camera: Boolean, force: Boolean = false) = action {
@@ -959,12 +959,13 @@ internal class FlintModel private constructor(application: Application, initial:
                 .put("generation", value?.optLong("generation") ?: captureGeneration))
             return@action
         }
+        captureGeneration = maxOf(captureGeneration, value?.optLong("generation") ?: 0L)
         val generation = ++captureGeneration
         bridge("rtcCaptureRequest", JSONObject().put("id", invite.id).put("source", source).put("generation", generation))
         bridge("rtcVideo", JSONObject().put("id", invite.id).put("camera", camera).put("generation", generation)
             .put("codec", "h264").put("resolution", if (camera) "1280x720" else "source")
             .put("fps", if (camera) 30 else current.captureFps)
-            .put("bitrate", 5_000_000).put("captureAudio", current.captureAudio).put("device", if (camera) cameraDevice else ""))
+            .put("bitrate", 5_000_000).put("captureAudio", current.captureAudio).put("position", if (camera && !cameraFront) "back" else "front"))
     }
     fun endCall() = finishCall(CallTone.End)
 

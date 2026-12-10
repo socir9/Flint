@@ -601,6 +601,7 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                             val height=dimensions.getOrNull(1) ?: if(camera)720 else 0
                             val capture=LocalVideoTrackOptions(isScreencast=!camera,
                                 deviceId=data.optString("device").takeIf{camera&&it.isNotEmpty()},
+                                position=if(data.optString("position")=="back") io.livekit.android.room.track.CameraPosition.BACK else io.livekit.android.room.track.CameraPosition.FRONT,
                                 captureParams=VideoCaptureParameter(width,height,if(camera)fps else minOf(fps,15),width!=0))
                             val publish=VideoTrackPublishDefaults(videoCodec=data.getString("selectedCodec"),simulcast=false,
                                 videoEncoding=VideoEncoding(data.optInt("bitrate").takeIf{it>0} ?: 5000000,fps))
