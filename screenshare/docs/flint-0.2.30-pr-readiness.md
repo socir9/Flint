@@ -39,6 +39,8 @@ Pobrany publiczny APK `dev.flint` 0.2.29 i lokalne APK Kotlin przechodzą `apksi
 4. Po osobnej zgodzie operatora umieścić zweryfikowane artefakty pod nowymi niezmiennymi URL, odczytać publiczne sumy i podpisy, a na końcu atomowo przełączyć odpowiedni stabilny manifest. Mobilny manifest pozostaje osobnym krokiem. Sprawdzić klienta przed i po aktualizacji przez jego rzeczywistą ścieżkę.
 5. Jeśli pojawi się regresja, wstrzymać kolejne instalacje przez przywrócenie poprzedniego, wciąż ważnego manifestu stable. Dla stanowisk już po aktualizacji użyć potwierdzonego odzyskania lokalnego lub podpisać znany dobry kod pod kolejnym rosnącym numerem. Na Androidzie plan odzyskania musi zachować ID i podpis oraz zgodne `versionCode`. Zachować wadliwe artefakty pod dotychczasowym URL do analizy.
 
+Pierwszy przebieg Linux CI zatrzymał się na Clang 18, ponieważ przypięty WebRTC wymaga Clang 21+. Workflow Ubuntu wybiera teraz Clang 21 z podpisanego repozytorium LLVM. Zmiana dotyczy środowiska CI, a bajty aplikacji pozostają bez zmian. [Log infrastruktury](https://github.com/socir9/OrbitChat/actions/runs/48653258769/job/149534077871)
+
 ## Test Evidence
 
 ```json
@@ -125,6 +127,17 @@ Pobrany publiczny APK `dev.flint` 0.2.29 i lokalne APK Kotlin przechodzą `apksi
       "result": "PASS",
       "source": "self-reported",
       "artifact": "screenshare/docs/flint-0.2.30-pr-readiness.md"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "cargo +1.98.0 test --workspace --locked --manifest-path screenshare/Cargo.toml --all-targets",
+      "environment": "GitHub Actions Ubuntu 24.04, Clang 18 przed poprawką workflow",
+      "result": "FAIL",
+      "source": "self-reported",
+      "reason": "Pinned webrtc-sys requires Clang 21 or later for the bundled libc++ headers.",
+      "artifact": "https://github.com/socir9/OrbitChat/actions/runs/48653258769/job/149534077871"
     }
   ],
   "limitations": [
