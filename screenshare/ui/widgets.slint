@@ -183,6 +183,7 @@ export component ThemedScroll inherits MotionEntrance {
     in-out property <length> max-scroll: max(0px, content-height - self.height);
     // Keep the wheel target immediate for every nested control; only the viewport
     // eases toward it, so scrolling has one speed and one animation throughout Settings.
+    out property <length> viewport-width: viewport.width;
     out property <length> visual-content-y: root.content-y;
     animate visual-content-y { duration: root.smooth && !drag.pressed ? 80ms : 0ms; easing: ease-out; }
     callback visual-scroll-changed(length);

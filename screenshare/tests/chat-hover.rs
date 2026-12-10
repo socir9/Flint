@@ -8,6 +8,8 @@ use slint::{
 };
 use std::{cell::{Cell, RefCell}, rc::Rc};
 slint::include_modules!();
+#[path = "../src/chat/history_window.rs"]
+mod history_window;
 
 struct Headless(Rc<MinimalSoftwareWindow>, Rc<RefCell<String>>, Rc<Cell<u64>>);
 impl Platform for Headless {
@@ -187,4 +189,52 @@ fn message_and_file_content_activate_the_whole_row() {
     app.window().dispatch_event(WindowEvent::KeyReleased { text: slint::platform::Key::Control.into() });
     assert_eq!(paste_calls.get(), 1);
     assert_eq!(app.get_chat_draft(), "ordinary text");
+}
+
+#[test]
+fn replacing_a_virtual_row_cannot_retarget_a_held_download() {
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    let clock = Rc::new(Cell::new(1_000));
+    slint::platform::set_platform(Box::new(Headless(
+        window.clone(), Rc::new(RefCell::new(String::new())), clock.clone(),
+    ))).unwrap();
+    let app = AppWindow::new().unwrap();
+    history_window::setup(&app);
+    window.set_size(slint::LogicalSize::new(1100.0, 740.0));
+    app.set_login_visible(false);
+    app.set_page(1);
+    app.set_chat_active_id("fixture".into());
+    let actions = Rc::new(RefCell::new(Vec::new()));
+    let recorded = actions.clone();
+    app.on_chat_download_attachment_at(move |id, _| recorded.borrow_mut().push(id));
+    let model = |id| ModelRc::new(VecModel::from(vec![ChatMessage {
+        id,
+        author: "Peer".into(),
+        attachment: "notes.txt".into(),
+        attachment_kind: "file".into(),
+        attachment_size: "2.4 KB".into(),
+        ..Default::default()
+    }]));
+    let settle = || {
+        for _ in 0..5 {
+            clock.set(clock.get() + 40);
+            slint::platform::update_timers_and_animations();
+            row_background(&window);
+        }
+    };
+    app.set_chat_messages(model(17));
+    app.show().unwrap();
+    settle();
+    let position = slint::LogicalPosition::new(355.0, 170.0);
+    let button = slint::platform::PointerEventButton::Left;
+    let press = || app.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+    let release = || app.window().dispatch_event(WindowEvent::PointerReleased { position, button });
+    press();
+    app.set_chat_messages(model(23));
+    release();
+    assert!(actions.borrow().is_empty(), "a press on the old model must cancel");
+    settle();
+    press();
+    release();
+    assert_eq!(&*actions.borrow(), &[23]);
 }

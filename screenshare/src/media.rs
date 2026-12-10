@@ -760,7 +760,16 @@ pub fn setup(app: &AppWindow) -> Runtime {
         }
     });
 
-    let thumbnails = crate::chat::thumbnail_ui::setup(app, thumbnail);
+    let thumbnails = crate::chat::thumbnail_ui::setup_projected(
+        app,
+        thumbnail,
+        crate::chat::thumbnail_ui::HistoryProjection {
+            enabled: AppWindow::get_chat_history_virtual,
+            rows: AppWindow::get_chat_history_rows,
+            index: AppWindow::invoke_chat_history_index,
+            changed: AppWindow::invoke_chat_history_changed,
+        },
+    );
     let weak = app.as_weak();
     let state = player.clone();
     let previous = fullscreen_previous.clone();

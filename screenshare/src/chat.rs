@@ -41,6 +41,9 @@ mod conversation;
 #[path = "chat/avatar_cache.rs"]
 mod avatar_cache;
 #[cfg(not(target_os = "android"))]
+#[path = "chat/history_window.rs"]
+mod history_window;
+#[cfg(not(target_os = "android"))]
 #[path = "chat/browse.rs"]
 pub mod browse;
 pub use capture_settings::{AudioSettings, CameraSettings};
@@ -476,6 +479,9 @@ pub trait ChatBackend {
             .into_iter()
             .collect()
     }
+    fn additional_attachments(&self, conversation: &str, id: i32) -> Vec<Attachment> {
+        self.attachments(conversation, id).into_iter().skip(1).collect()
+    }
     /// A streaming source is separate from attachment paths used by Save.
     fn play_attachment(&mut self, _conversation: &str, _id: i32, _index: i32) -> Result<Option<String>, String> {
         Ok(None)
@@ -715,6 +721,10 @@ impl DemoBackend {
     }
 }
 impl ChatBackend for DemoBackend {
+    fn additional_attachments(&self, _conversation: &str, _id: i32) -> Vec<Attachment> {
+        // Demo messages carry at most the primary attachment.
+        Vec::new()
+    }
     fn reactions(&self, conversation: &str, id: i32) -> Vec<Reaction> {
         self.reactions.get(&(conversation.into(), id)).cloned().unwrap_or_default()
     }
@@ -1442,6 +1452,11 @@ impl ChatController {
     fn publish(&self, app: &AppWindow) {
         app.set_chat_media_revision(app.get_chat_media_revision().wrapping_add(1));
         let same_conversation = app.get_chat_active_id().as_str() == self.active;
+        #[cfg(not(target_os = "android"))]
+        let windowed = app.get_chat_history_virtual();
+        #[cfg(target_os = "android")]
+        let windowed = false;
+        let history_visible = app.get_page() == 1 && !app.get_login_visible();
         let current_messages = app.get_chat_messages();
         let previous_messages: HashMap<_, _> = if same_conversation {
             current_messages.iter().map(|m| (m.id, m)).collect()
@@ -1634,11 +1649,21 @@ impl ChatController {
                     extra_attachments: stable_rows(
                         &old.map(|row| row.extra_attachments.clone()).unwrap_or_default(),
                         self.backend
-                            .attachments(&m.conversation, m.id)
+                            .additional_attachments(&m.conversation, m.id)
                             .into_iter()
                             .enumerate()
-                            .skip(1)
-                            .map(|(index, a)| attachment_model(index, &a))
+                            .map(|(index, a)| {
+                                let mut file = attachment_model(index + 1, &a);
+                                if windowed {
+                                    file.preview = old
+                                        .filter(|_| history_visible)
+                                        .and_then(|row| row.extra_attachments.iter().find(|extra|
+                                            extra.index == file.index && extra.path == file.path))
+                                        .map(|extra| extra.preview)
+                                        .unwrap_or_default();
+                                }
+                                file
+                            })
                             .collect::<Vec<_>>(),
                         false,
                     ),
@@ -1689,12 +1714,15 @@ impl ChatController {
                         .map(Attachment::preview_kind)
                         .unwrap_or("file")
                         .into(),
-                    attachment_preview: m
-                        .attachment
-                        .as_ref()
-                        .and_then(|a| previews.get(a.path.to_string_lossy().as_ref()))
-                        .cloned()
-                        .unwrap_or_default(),
+                    attachment_preview: m.attachment.as_ref().and_then(|attachment| {
+                        let path = attachment.path.to_string_lossy();
+                        if windowed {
+                            old.filter(|row| history_visible && row.attachment_path.as_str() == path)
+                                .map(|row| &row.attachment_preview)
+                        } else {
+                            previews.get(path.as_ref())
+                        }
+                    }).cloned().unwrap_or_default(),
                 }
             })
             .collect::<Vec<_>>();
@@ -1897,6 +1925,8 @@ pub fn setup(app: &AppWindow) -> ChatRuntime {
 }
 pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> ChatRuntime {
     emoji::setup(app);
+    #[cfg(not(target_os = "android"))]
+    history_window::setup(app);
 
     let state = Rc::new(RefCell::new(ChatController::new(backend)));
     state.borrow().publish(app);
@@ -2904,6 +2934,13 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
             );
             if app.get_page() == 1 && preload_revision != media_revision {
                 preload_revision = media_revision;
+                #[cfg(not(target_os = "android"))]
+                let model = if app.get_chat_history_virtual() {
+                    app.get_chat_history_rows()
+                } else {
+                    app.get_chat_messages()
+                };
+                #[cfg(target_os = "android")]
                 let model = app.get_chat_messages();
                 let mut messages: Vec<_> = model
                     .iter()
