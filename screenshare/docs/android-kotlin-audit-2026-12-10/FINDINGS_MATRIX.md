@@ -318,3 +318,10 @@ running as the caller's own account):
 - WebSocket traced: handshake accepted, events delivered with increasing sequence (FlintEvents).
 A previous ambiguous tap was proven to have hit Answer (record "accepted") and was ended before
 the successful Decline run.
+
+## PASS 2 - two-participant media on the phone (2026-12-10)
+
+Phone A (SM-S938B) and emulator B in the same call, both "Connected" in the UI.
+A turned its camera on: A logged `encoder codec=H264 implementation=HardwareVideoEncoder`
+(real Snapdragon encoder) and B logged `decoder codec=H264 implementation=VideoDecoderFallback`,
+i.e. the camera video was published by A and received/decoded by B.
