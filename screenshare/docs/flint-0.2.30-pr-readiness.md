@@ -1,6 +1,6 @@
 # Flint — weryfikacja kandydata z audytu 0.2.30
 
-Kod PR odpowiada lokalnemu commitowi `c34410f101291b52f8688b3a969b9bc898830163`. Zaktualizowane podpisane APK pochodzą z tego commita. Windows i Linux zachowują artefakty bazowego RC `776c4495bb262227bba23712955e265c28d20715`, ponieważ ich źródła się nie zmieniły. Historia źródłowa i surowy materiał z urządzeń pozostają w archiwum operatora. Ten raport zawiera zagregowane wyniki i plan wydania.
+Kod produkcyjny PR odpowiada lokalnemu commitowi `c34410f101291b52f8688b3a969b9bc898830163`. Zaktualizowane podpisane APK pochodzą z tego commita. Windows i Linux zachowują artefakty bazowego RC `776c4495bb262227bba23712955e265c28d20715`, ponieważ ich źródła się nie zmieniły. Historia źródłowa i surowy materiał z urządzeń pozostają w archiwum operatora. Ten raport zawiera zagregowane wyniki i plan wydania.
 
 ## Zakres zmian
 
@@ -40,6 +40,8 @@ Pobrany publiczny APK `dev.flint` 0.2.29 i lokalne APK Kotlin przechodzą `apksi
 5. Jeśli pojawi się regresja, wstrzymać kolejne instalacje przez przywrócenie poprzedniego, wciąż ważnego manifestu stable. Dla stanowisk już po aktualizacji użyć potwierdzonego odzyskania lokalnego lub podpisać znany dobry kod pod kolejnym rosnącym numerem. Na Androidzie plan odzyskania musi zachować ID i podpis oraz zgodne `versionCode`. Zachować wadliwe artefakty pod dotychczasowym URL do analizy.
 
 Pierwszy przebieg Linux CI zatrzymał się na Clang 18, ponieważ przypięty WebRTC wymaga Clang 21+. Workflow Ubuntu wybiera teraz Clang 21 z podpisanego repozytorium LLVM. Zmiana dotyczy środowiska CI, a bajty aplikacji pozostają bez zmian. [Log infrastruktury](https://github.com/socir9/OrbitChat/actions/runs/48653258769/job/149534077871)
+
+Pierwszy przebieg Windows CI wykazał brak dwóch modułów zapisu Androida przy kompilacji przykładu backend-preview w trybie --all-targets. Przykład importuje teraz te same moduły międzyplatformowe co aplikacja główna w konfiguracji testowej. Lokalny test przykładu dał 100/100 PASS. [Log Windows CI](https://github.com/socir9/OrbitChat/actions/runs/48653258769/job/149534078493)
 
 ## Test Evidence
 
@@ -138,6 +140,27 @@ Pierwszy przebieg Linux CI zatrzymał się na Clang 18, ponieważ przypięty Web
       "source": "self-reported",
       "reason": "Pinned webrtc-sys requires Clang 21 or later for the bundled libc++ headers.",
       "artifact": "https://github.com/socir9/OrbitChat/actions/runs/48653258769/job/149534077871"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo +1.98.0 test --workspace --locked --manifest-path screenshare/Cargo.toml --all-targets",
+      "environment": "GitHub Actions Windows 2022 przed poprawką celu testowego",
+      "result": "FAIL",
+      "source": "self-reported",
+      "reason": "The backend-preview test crate was not importing the two Android save-fixture modules.",
+      "artifact": "https://github.com/socir9/OrbitChat/actions/runs/48653258769/job/149534078493"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --offline --locked --manifest-path screenshare/Cargo.toml --example backend-preview",
+      "environment": "Windows, 100 testów przykładu po poprawce obu modułów",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/flint-0.2.30-pr-readiness.md"
     }
   ],
   "limitations": [

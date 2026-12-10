@@ -25,12 +25,18 @@ use std::{
 };
 use uuid::Uuid;
 slint::include_modules!();
+#[cfg(all(test, not(target_os = "android")))]
+#[path = "../android/src/mobile_downloads.rs"]
+mod android_downloads;
 #[path = "../src/backend.rs"]
 mod backend;
 #[path = "../src/chat.rs"]
 pub mod chat;
 #[path = "../src/login.rs"]
 pub mod login;
+#[cfg(all(test, not(target_os = "android")))]
+#[path = "../tests/support/android_save_boundary.rs"]
+mod native;
 #[path = "../src/profile.rs"]
 pub mod profile;
 
