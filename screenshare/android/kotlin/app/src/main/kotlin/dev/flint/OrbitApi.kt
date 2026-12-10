@@ -194,7 +194,11 @@ internal class OrbitApi(
                     return@withLock false
                 }
                 if (raw.isBlank()) return@withLock false
-                val value = JSONObject(raw)
+                val value = runCatching { JSONObject(raw) }.getOrElse {
+                    // Readable but corrupt JSON is just as unrecoverable as an unreadable file.
+                    sessions.clear()
+                    return@withLock false
+                }
                 val old = value.optJSONObject("cookies")
                 val header = value.string("refresh").ifBlank {
                     refreshNames.firstNotNullOfOrNull { name -> old?.string(name)?.takeIf(String::isNotBlank) }.orEmpty()

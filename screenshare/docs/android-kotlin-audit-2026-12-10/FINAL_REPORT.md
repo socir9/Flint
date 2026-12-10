@@ -81,7 +81,7 @@ Wyniki końcowe (stan kodu `69112bd`):
 
 | Zestaw | Wynik |
 |--------|-------|
-| Unit testy klienta Kotlin (`CallSoundsTest`, `ChatMergeTest`, `OrbitApiTest`) | 19/19 PASS |
+| Unit testy klienta Kotlin (`CallSoundsTest`, `ChatMergeTest`, `OrbitApiTest`) | 20/20 PASS |
 | Instrumentacja na `emulator-5554` (`FlintUiTest`, `ChatScaleTest`, `MediaCopyTest`, `MediaAndLifecycleTest`, `ActivityRecreationTest`) | 25/25 PASS (`OK (25 tests)`) |
 | Unit testy współdzielonego modułu | 124/124 PASS |
 | `assembleRelease` klienta Kotlin | BUILD SUCCESSFUL |

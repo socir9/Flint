@@ -139,6 +139,16 @@ class OrbitApiTest {
     }
 
     @Test
+    fun corruptStoredJsonIsDiscardedToo() = runBlocking {
+        val saved = MemorySessions()
+        saved.value = "not-json"
+        val client = OrbitApi(saved, "http://127.0.0.1:1/api/v1/".toHttpUrl())
+        assertNull(client.restore())
+        assertEquals("", saved.value)
+        Unit
+    }
+
+    @Test
     fun aFailedSessionWriteDoesNotFailTheLogin() = runBlocking {
         MockWebServer().use { server ->
             val saved = object : SessionPersistence {
