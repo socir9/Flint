@@ -382,7 +382,7 @@ internal class OrbitApi(
             .put("publish_sources", JSONArray(listOf("microphone", "camera", "screen_share", "screen_share_audio"))))
     }
 
-    fun events(): Flow<String> = callbackFlow {
+    fun events(): Flow<RealtimeEvent> = callbackFlow {
         val connection = socketEpoch.incrementAndGet()
         val credential = token()
         val path = endpoint("realtime", mapOf("after" to lastEvent.get().toString()))
@@ -395,7 +395,7 @@ internal class OrbitApi(
                 val event = runCatching { JSONObject(text) }.getOrNull() ?: return
                 val type = event.string("type")
                 when (type) {
-                    "connection.ready" -> trySend("connected")
+                    "connection.ready" -> trySend(RealtimeEvent("connected"))
                     "connection.resync_required" -> lastEvent.set(event.optJSONObject("data")?.optLong("current_sequence") ?: 0)
                     "connection.heartbeat" -> webSocket.send(JSONObject().put("op", "heartbeat").toString())
                 }
@@ -404,9 +404,12 @@ internal class OrbitApi(
                     lastEvent.accumulateAndGet(sequence, ::maxOf)
                     webSocket.send(JSONObject().put("op", "ack").put("sequence", sequence).toString())
                 }
+                val messageId = event.optJSONObject("data")?.let { data ->
+                    data.string("message_id").ifBlank { data.optJSONObject("message")?.string("id").orEmpty() }
+                }.orEmpty()
                 if (type.startsWith("message.") || type.startsWith("reaction.") || type.startsWith("call.") ||
                     type.startsWith("conversation.") || type.startsWith("friend.") || type == "user.profile_updated") {
-                    trySend(type)
+                    trySend(RealtimeEvent(type, messageId))
                 }
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { close(t) }
@@ -438,3 +441,6 @@ internal fun InputStream.copyHashed(output: java.io.OutputStream, digest: Messag
         output.write(buffer, 0, read)
     }
 }
+
+/** A realtime event type plus the message it refers to, when the payload carries it. */
+internal data class RealtimeEvent(val type: String, val messageId: String = "")

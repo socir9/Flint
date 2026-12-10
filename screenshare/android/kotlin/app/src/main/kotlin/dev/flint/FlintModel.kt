@@ -194,13 +194,14 @@ internal class FlintModel private constructor(application: Application, initial:
                 try {
                     synchronize(full = true)
                     api.events().conflate().collect { event ->
-                        if (event == "connected") {
+                        if (event.type == "connected") {
                             retry = 1000L
                             current = current.copy(online = true)
                         }
-                        if (event.startsWith("friend.") || event == "connected") refreshFriends(report = false)
+                        if (event.type.startsWith("friend.") || event.type == "connected") refreshFriends(report = false)
                         delay(120)
-                        synchronize(full = !event.startsWith("message.") && !event.startsWith("reaction."))
+                        synchronize(full = !event.type.startsWith("message.") && !event.type.startsWith("reaction."))
+                        reconcile(event.messageId)
                     }
                 } catch (failure: CancellationException) { throw failure }
                 catch (_: Exception) { current = current.copy(online = false) }
@@ -209,6 +210,13 @@ internal class FlintModel private constructor(application: Application, initial:
                 retry = (retry * 2).coerceAtMost(30_000L)
             }
         }
+    }
+
+    /** Applies an event payload to an already loaded row instead of refetching the page. */
+    private suspend fun reconcile(messageId: String) {
+        if (messageId.isEmpty() || current.active == null || current.messages.none { it.id == messageId }) return
+        val updated = runCatching { ChatMessage.from(api.call("GET", "messages/$messageId")) }.getOrNull() ?: return
+        current = current.copy(messages = reconcileMessage(current.messages, updated))
     }
 
     private suspend fun synchronize(full: Boolean) {
