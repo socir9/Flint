@@ -1,5 +1,9 @@
 # Flint Android Kotlin/Compose audit - findings matrix
 
+> Streszczenie po polsku: pełna macierz ustaleń nowego klienta Kotlin/Compose wraz z portami
+> poprzednich poprawek i statusami (VERIFIED / IMPLEMENTED / MEASURED / OPEN). Raport końcowy po
+> polsku: `FINAL_REPORT.md`; środowisko i pomiary: `BASELINE_REPORT.md`.
+
 Date: 2026-12-10. Base: `origin/integration` = `140eb93` (pinned). Working branch:
 `work/android-kotlin-audit-20261209`. New client: `screenshare/android/kotlin` (applicationId
 `dev.flint.kotlin`), shared RTC: `screenshare/android/platform/app/src/main/java/dev/flint`.

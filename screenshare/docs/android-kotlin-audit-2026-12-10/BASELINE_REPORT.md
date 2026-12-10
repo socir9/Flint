@@ -1,5 +1,10 @@
 # Flint Android Kotlin client - baseline and environment report
 
+> Streszczenie po polsku: środowisko AVD (utworzony `Flint_DeepDebug_API36_Root`, root przez
+> `adb root`), baseline na `140eb93` (czerwony pobór pliku, crash lintu release, test procfs) oraz
+> pomiary skali czatu 100/1000/10000 (brak zależności od rozmiaru historii po odjęciu rozgrzewania
+> procesu). Raport końcowy po polsku: `FINAL_REPORT.md`.
+
 Date: 2026-12-10. Branch `work/android-kotlin-audit-20261209`, base `origin/integration` = `140eb93`
 (pinned for the whole audit). All numbers below are from this environment only.
 
