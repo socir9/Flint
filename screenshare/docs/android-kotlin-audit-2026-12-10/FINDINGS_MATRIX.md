@@ -175,3 +175,21 @@ Minimal manual test and acceptance criteria:
 
 Limits: emulator speaker is virtual, the gRPC tap reads digital output, and speech quality,
 echo or AGC behaviour still need a human.
+
+## Slint consumer - native x86_64 build plan (not attempted to completion)
+
+The ARM-translation run was attempted and panicked in the `jni` crate (see
+`E:\Temp\opencode\evidence\slint-consumer-run.md`). The native x86_64 path is possible in
+principle but was not completed in this session:
+1. `rustup target add x86_64-linux-android` (target absent today; rustup can fetch it).
+2. Install Android NDK 27.2.12479018 into `E:\Android\SDK` (no NDK, no cmdline-tools/sdkmanager
+   present; the repo script `scripts/build-native.ps1` expects `$SDK/ndk/27.2.12479018`).
+3. `CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER=<ndk>/toolchains/llvm/prebuilt/windows-x86_64/bin/x86_64-linux-android28-clang.cmd`,
+   `ANDROID_NDK`, `ANDROID_JAR`; then `cargo build --offline --locked --target x86_64-linux-android --release --lib`
+   in `screenshare/android`.
+4. Copy the `.so` to `platform/app/src/main/jniLibs/x86_64/`, widen `abiFilters`, rebuild the APK.
+
+Why not done: step 3 builds Skia from source through `skia-bindings` for the new target
+(`i-slint-renderer-skia`), which is a multi-hour build even on strong hardware, and this session had
+already run out of budget. Acceptance: the Slint UI renders on the x86_64 emulator and a call
+from its UI reaches the local SFU.
