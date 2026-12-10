@@ -307,3 +307,14 @@ was accepted, events were delivered, and the phone client completed an invite/an
 
 Action for the two-participant test: sign the emulator out and in as flint_test_b. The
 FlintEvents diagnostics (event type/sequence and the sync decision) stay as debug-level logs.
+
+## PASS 1 closed through real clients (2026-12-10)
+
+After signing the emulator client in as flint_test_b (the earlier failure was that client
+running as the caller's own account):
+- Invitation delivered in B's UI (dialog "flint_test_a / Voice or video call / Decline / Answer").
+- Decline tapped at the dialog's exact bounds -> server record state "declined".
+- On the phone: Answer -> "Connected" -> End -> server "ended".
+- WebSocket traced: handshake accepted, events delivered with increasing sequence (FlintEvents).
+A previous ambiguous tap was proven to have hit Answer (record "accepted") and was ended before
+the successful Decline run.
