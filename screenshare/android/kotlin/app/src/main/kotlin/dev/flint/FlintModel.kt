@@ -96,6 +96,7 @@ internal class FlintModel private constructor(application: Application, initial:
     private var epoch = 0
     private var historyRevision = 0
     private var captureGeneration = 0L
+    private var cameraDevice = ""
     private var lastRead: String? = null
     private var current get() = mutable.value
         set(value) {
@@ -944,11 +945,16 @@ internal class FlintModel private constructor(application: Application, initial:
         val invite = current.call ?: return@action
         bridge("rtcMute", JSONObject().put("id", invite.id).put("muted", !current.muted))
     }
-    fun toggleVideo(camera: Boolean) = action {
+    fun switchCamera() {
+        if (!current.camera) return
+        cameraDevice = if (cameraDevice == "1") "0" else "1"
+        toggleVideo(true, force = true)
+    }
+    fun toggleVideo(camera: Boolean, force: Boolean = false) = action {
         val invite = current.call ?: return@action
         val source = if (camera) "camera" else "screen"
         val value = JSONObject(calls.request("rtcState", invite.id)).optJSONObject(source)
-        if (value?.string("phase") in setOf("active", "starting", "requested")) {
+        if (!force && value?.string("phase") in setOf("active", "starting", "requested")) {
             bridge("rtcVideoStop", JSONObject().put("id", invite.id).put("source", source)
                 .put("generation", value?.optLong("generation") ?: captureGeneration))
             return@action
@@ -958,7 +964,7 @@ internal class FlintModel private constructor(application: Application, initial:
         bridge("rtcVideo", JSONObject().put("id", invite.id).put("camera", camera).put("generation", generation)
             .put("codec", "h264").put("resolution", if (camera) "1280x720" else "source")
             .put("fps", if (camera) 30 else current.captureFps)
-            .put("bitrate", 5_000_000).put("captureAudio", current.captureAudio))
+            .put("bitrate", 5_000_000).put("captureAudio", current.captureAudio).put("device", if (camera) cameraDevice else ""))
     }
     fun endCall() = finishCall(CallTone.End)
 

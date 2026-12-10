@@ -521,4 +521,13 @@ class FlintUiTest {
     private fun message(id: String, author: String, body: String) = ChatMessage(
         id, author, body, "2026-01-01T10:00:00Z", false, "", "", emptyList(), emptyList(), false
     )
+    @Test
+    fun anActiveCameraOffersASwitchControl() {
+        val me = Person("me", "sam", "Sam", "", "")
+        val other = Person("peer", "lee", "Lee", "", "")
+        val thread = Conversation("thread", other)
+        show(FlintState(restoring = false, user = me, call = CallInvite("call", thread.id, other.id, "accepted"),
+            connected = true, callStatus = "Connected", camera = true, conversations = listOf(thread)))
+        compose.onNodeWithContentDescription("Switch camera").assertIsDisplayed().performClick()
+    }
 }

@@ -180,6 +180,9 @@ private fun CallScreen(state: FlintState, model: FlintModel, full: Boolean, setF
                     }
                 }
             }
+                    if (state.camera) FlintAction({ model.switchCamera() }, Modifier.align(Alignment.TopStart).size(48.dp)) {
+                        FlintIcon(R.drawable.flint_refresh, "Switch camera", Modifier.size(24.dp), colors.onSurfaceVariant)
+                    }
             if (!full && !state.camera && !state.sharing) {
                 Column(Modifier.align(if (state.connected) Alignment.TopCenter else Alignment.Center),
                     horizontalAlignment = Alignment.CenterHorizontally) {
