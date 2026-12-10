@@ -282,3 +282,17 @@ On the phone after the fix: control "Turn camera off", Camera HAL client `dev.fl
 (Camera ID 1), and `encoder codec=H264 implementation=HardwareVideoEncoder` - the real hardware
 encoder. Only the default (back) camera could be exercised: the client has no front/back switch.
 Evidence: `E:\Temp\opencode\evidence\phone-camera.md`.
+
+## Realtime recovery - verified on the physical phone (2026-12-10)
+
+Symptom reported: client B (emulator) did not show an incoming invitation. Server evidence: the
+WebSocket endpoint was accepted and the phone client receives events (FlintEvents log shows
+connection.ready, friend.*, conversation.created, message.created and call.state_changed with
+increasing sequence). The phone client then received a REST-initiated invitation from
+flint_test_b: the dialog appeared, Answer led to "Connected", End returned to Home and the server
+record moved to "ended". So the delivery/accept/end cycle works on a real client; B's failure was
+not reproduced (that emulator instance had also stopped accepting text input, so it is treated as
+an instance defect, to be rechecked on a fresh emulator, not as a server bug).
+
+Added a compact `FlintEvents` debug log of each realtime event type and sequence to make future
+delivery problems diagnosable from logcat.
