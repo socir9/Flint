@@ -219,3 +219,22 @@ widened to `arm64-v8a, x86_64`. The signed release APK was installed on emulator
 (evidence: `E:\Temp\opencode\evidence\slint-native-x86_64.md`, screenshot `slint-native.png`).
 This supersedes the ARM-translation jni panic for the x86_64 case. The 58 MB prebuilt `.so` is a
 build output and is not committed; rebuilding it needs the NDK setup above.
+
+## FFT audio check - EXECUTED (2026-12-10)
+
+Two clients (A = emulator-5554, B = emulator-5556) in a call on the local stack, A sharing
+the screen with "Capture device audio" enabled (confirmed in shared_prefs), 1 kHz tone looped
+from the debug trigger (`--ei dev.flint.TONE 1000`, AudioTrack USAGE_MEDIA started).
+B playout captured through the emulator gRPC `streamAudio` client
+(`E:\Temp\opencode\emu-grpc-probe\capture_output.py`, token from `running/pid_24988.ini`,
+port 8556) and analysed with a Goertzel spectrum (`E:\Temp\opencode\fft\analyze.py`).
+
+| Run | Frames | RMS | Dominant peak | Magnitude at 1 kHz |
+|-----|--------|-----|---------------|--------------------|
+| Tone + screen share | 384 479 | 670.0 | **1000 Hz** | 457.8 |
+| Control: sharing stopped, tone still local on A | 383 039 | 0.0 | none | 0.0 |
+
+The control excludes a local source or a false positive: with the same tone still playing on
+A but no screen-audio transmission, B''s playout is silent. Raw WAV files and the spectrum CSV
+are kept next to the analysis script. This proves audio transmission objectively; subjective
+audibility and speech quality still need a human.
