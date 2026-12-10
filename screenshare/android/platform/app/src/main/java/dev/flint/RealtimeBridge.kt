@@ -51,6 +51,12 @@ private fun nativeEncoderCodecs(@Suppress("UNUSED_PARAMETER") camera: Boolean): 
 class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
     private val encoderCodecs: (Boolean) -> List<String> = ::nativeEncoderCodecs) : VideoSink {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    // Room disconnect/release can block the caller for tens of milliseconds. They run on
+    // this single worker when close() is called from the main thread; state detach and the
+    // cleanup ordering stay synchronous (the owner waits on the retired deferred).
+    private val teardownExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "flint-rtc-teardown").apply { isDaemon = true }
+    }
     // A close may have detached fields while screen-audio publish still owns a
     // native track. Later End must join that same teardown before finishing FGS.
     private val retiringMedia = java.util.concurrent.ConcurrentHashMap<String, CompletableDeferred<Unit>>()
@@ -839,6 +845,11 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
             return localFrame
         }
     }
+    private fun onMainThread() = Thread.currentThread().name == "main"
+    private fun logTeardown(message: String) {
+        // Diagnostics must never break teardown (android.util.Log is not mocked on the JVM).
+        try { android.util.Log.i("FlintCall", message) } catch (_: Exception) { }
+    }
     private fun stats(report:livekit.org.webrtc.RTCStatsReport,sender:Boolean):String {
         val out=report.statsMap.values.firstOrNull{it.type==(if(sender)"outbound-rtp" else "inbound-rtp") && it.members["kind"]=="video"} ?: return "{}"
         val values=out.members;val codec=report.statsMap[values["codecId"] as? String]?.members?.get("mimeType")
@@ -857,6 +868,7 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
     }
     @Synchronized fun close() = close {}
     private fun close(completed: () -> Unit) {
+        val started = (System.nanoTime() / 1_000_000)
         val closing = id
         if (closing.isNotEmpty()) closedId = closing
         val retired = CompletableDeferred<Unit>()
@@ -869,7 +881,11 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                     retired.complete(Unit)
                     if (closing.isNotEmpty()) retiringMedia.remove(closing, retired)
                 }.step("owner.complete", action = completed).run()
+            logTeardown("teardown_worker_ms=${(System.nanoTime() / 1_000_000) - started} " +
+                "thread=${Thread.currentThread().name}")
         }
+        logTeardown("teardown_main_ms=${(System.nanoTime() / 1_000_000) - started} " +
+            "thread=${Thread.currentThread().name}")
     }
     private fun releaseResources(completed: () -> Unit = {}) {
         // Retire before any external operation. Detach ALL fields before SDK callbacks
@@ -925,7 +941,14 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
             .step("media.complete", action = completed)
         // Prefix cleanup (PCM/capturer/ADM/sinks) has completed. No Room/token or
         // FGS teardown may overtake an unfinished publish's disposal owner.
-        if (audio == null) release.run() else audio.beforeRoomRelease { release.run() }
+        val pending: () -> Unit = {
+            if (audio == null) release.run() else audio.beforeRoomRelease { release.run() }
+        }
+        val syncStarted = (System.nanoTime() / 1_000_000)
+        if (onMainThread()) teardownExecutor.execute(pending)
+        else pending()
+        logTeardown("teardown_sync_ms=${(System.nanoTime() / 1_000_000) - syncStarted} " +
+            "offloaded=${onMainThread()}")
     }
     fun destroy() { close(); controls.values.forEach { it.close() }; scope.cancel() }
 }
