@@ -2786,6 +2786,22 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                         }
                     }
                 }
+                if let ChatEvent::AttachmentFailed {
+                    conversation,
+                    id,
+                    index,
+                    error,
+                } = &event
+                {
+                    let intent = preview_requests
+                        .borrow_mut()
+                        .remove(&(conversation.clone(), *id, *index));
+                    if conversation == &state.active
+                        && !matches!(intent, Some(AttachmentIntent::Preload))
+                    {
+                        state.status = error.clone();
+                    }
+                }
                 if let ChatEvent::CaptureFailed(error) = &event {
                     app.set_call_sharing(false);
                     app.set_call_camera(false);
