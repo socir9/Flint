@@ -160,7 +160,7 @@ Poniższe pozycje nie mogą zostać zweryfikowane w tym środowisku i są jawnie
 
 | Pozycja | Dlaczego | Czego wymaga |
 |---------|----------|--------------|
-| Uruchomienie klienta Slint (drugi konsument wspólnego modułu) | biblioteka natywna wspólnego modułu istnieje tylko dla arm64-v8a, dostępny emulator to x86_64 | urządzenie lub emulator arm64 |
+| Uruchomienie klienta Slint (drugi konsument wspólnego modułu) | próba wykonana: arm64 APK zainstalowany na x86_64 emulatorze przez NDK Translation, biblioteka załadowana, ale proces panikuje w crate `jni` (`Expected an exception after ExceptionCheck`) - niezgodność warstwy translacji; build natywny x86_64 wymaga NDK (brak) i wielogodzinnego builda Skia | urządzenie lub emulator arm64 |
 | Kamera w rozmowie | kamera AVD nie startuje (ograniczenie emulatora; wideo przez screen-share jest zweryfikowane: VP8, widoczne u odbiorcy) | fizyczne urządzenie z kamerą |
 | Słyszalność audio | wymaga odsłuchu; zweryfikowano publikację ścieżek mikrofonu i łączność ICE | człowiek z urządzeniem |
 | K15 - nieaktualne starsze wiadomości | socket czasu rzeczywistego przekazuje tylko nazwy typów zdarzeń, więc klient nie wie, która starsza wiadomość się zmieniła | payloady zdarzeń z id wiadomości po stronie serwera |
