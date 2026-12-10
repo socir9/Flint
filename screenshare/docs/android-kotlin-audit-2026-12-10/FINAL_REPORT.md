@@ -4,7 +4,7 @@ Data: 2026-12-10. Repozytorium: `I:\orbi chat`, gałąź `work/android-kotlin-au
 
 - Baza audytu (przypięta): `origin/integration` = `140eb934a05a80898311593ffa0c921e14f23261`
   (zawiera `43f02f2` dodanie klienta Kotlin i `140eb93` poprawki legacy).
-- Ostatni commit kodu: `e05dc786a0f37a42fa2bdab26342d92a160173c7`. APK poniżej pochodzą dokładnie
+- Ostatni commit kodu: `30aa3e9e0beeb9ccce7b197e0c9251606b4bcaed`. APK poniżej pochodzą dokładnie
   z tego stanu kodu; commity dokumentacyjne są nałożone na niego. Faktyczny HEAD sesji jest w
   handoffie: `E:\Temp\opencode\handoff\HANDOFF-2026-12-10-android-kotlin.md` (raport w Git nie może
   podać własnego commita).
@@ -93,8 +93,8 @@ Wyniki końcowe (stan kodu `69112bd`):
 
 | Wariant | Ścieżka | SHA-256 |
 |---------|---------|---------|
-| debug x86_64 | `screenshare/android/kotlin/app/build/outputs/apk/debug/app-x86_64-debug.apk` | `45097BB0B0548F6C552CA0CA5107F020F318600CFAAE43BA4C4DE6235B0430E7` |
-| release x86_64, podpisany lokalnie kluczem debug (nieopublikowany) | `E:\Temp\opencode\flint-release-x86_64-signed.apk` | `BB9B823D2C0AEE3DCA97C5E7C9D5874F1B7B476168A846BBA9756152C6501B58` |
+| debug x86_64 | `screenshare/android/kotlin/app/build/outputs/apk/debug/app-x86_64-debug.apk` | `141A2F3FC77928CB7B7107F0E18E3E1C65806950A10451375FC466C32830CCF1` |
+| release x86_64, podpisany lokalnie kluczem debug (nieopublikowany) | `E:\Temp\opencode\flint-release-x86_64-signed.apk` | `F23F2A9458CF2C7E8F548D416D0ADF83B7DCEC7C95090632E3526AFDC3261B0E` |
 
 Pakiet `dev.flint.kotlin`, versionCode 20230, versionName `0.2.30-kotlin`, native-code x86_64,
 minSdk 28, targetSdk 35. Oba warianty zainstalowano na `emulator-5554` i uruchomiono do ekranu
