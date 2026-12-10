@@ -529,7 +529,12 @@ export component ChatPanel inherits MotionEntrance {
                     width: parent.width; y: message.date-label == "" ? 0px : 26px;
                     media-conversation: root.active-id;
                     changed media-conversation => { root.media-interest(root.active-id, self.message.id, self.media-priority); }
-                    property <int> media-priority: self.y + self.height >= -history.content-y && self.y <= -history.content-y + history.height ? 0 : self.y + self.height >= -history.content-y - history.height / 2 && self.y <= -history.content-y + history.height * 1.5 ? 1 : 2;
+                    // Use the rendered scroll position and include the message wrapper's offset.
+                    property <length> media-top: self.absolute-position.y;
+                    property <length> media-bottom: self.media-top + self.height;
+                    property <int> media-priority:
+                        self.media-bottom >= self.media-viewport-top && self.media-top <= self.media-viewport-bottom ? 0 :
+                        self.media-bottom >= self.media-viewport-top - self.media-prefetch && self.media-top <= self.media-viewport-bottom + self.media-prefetch ? 1 : 2;
                     init => { root.media-interest(root.active-id, self.message.id, self.media-priority); }
                     changed media-priority => { root.media-interest(root.active-id, self.message.id, self.media-priority); }
                     changed message => { root.media-interest(root.active-id, self.message.id, self.media-priority); }

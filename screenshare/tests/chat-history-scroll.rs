@@ -189,20 +189,47 @@ fn attachment_preload_tracks_the_viewport() -> Result<(), Box<dyn std::error::Er
             reported.borrow_mut().remove(&id);
         }
     });
+    let row_priorities = Rc::new(RefCell::new(std::collections::HashMap::new()));
+    let reported = row_priorities.clone();
+    app.on_chat_media_interest(move |conversation, id, priority| {
+        assert_eq!(conversation, "fixture");
+        reported.borrow_mut().insert(id, priority);
+    });
+    let attachment_priorities = Rc::new(RefCell::new(std::collections::HashMap::new()));
+    let reported = attachment_priorities.clone();
+    app.on_chat_media_attachment_interest(move |conversation, id, index, priority| {
+        assert_eq!(conversation, "fixture");
+        assert_eq!(index, 0);
+        reported.borrow_mut().insert(id, priority);
+    });
+
     let mut messages: Vec<_> = (1..=35).map(message).collect();
     for row in [0, 34] {
         messages[row].attachment = "photo.png".into();
         messages[row].attachment_kind = "image".into();
     }
+    messages[34].date_label = "Today".into();
     app.set_chat_messages(ModelRc::new(VecModel::from(messages)));
     app.show()?;
-    draw(&window);
+    let settle_scroll = || {
+        draw(&window);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        draw(&window);
+    };
+    settle_scroll();
     assert!(nearby.borrow().contains(&35));
     assert!(!nearby.borrow().contains(&1));
+    assert_eq!(attachment_priorities.borrow().get(&35), Some(&0));
+    assert_eq!(row_priorities.borrow().get(&35), Some(&0), "the visible last attachment must pass the row admission gate");
+    assert_eq!(row_priorities.borrow().get(&1), Some(&2));
+
     app.set_chat_scroll_position(0.0);
-    draw(&window);
+    settle_scroll();
     assert!(nearby.borrow().contains(&1));
     assert!(!nearby.borrow().contains(&35));
+    assert_eq!(attachment_priorities.borrow().get(&1), Some(&0));
+    assert_eq!(row_priorities.borrow().get(&1), Some(&0));
+    assert_eq!(row_priorities.borrow().get(&35), Some(&2));
     Ok(())
 }
 
