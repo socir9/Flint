@@ -89,8 +89,8 @@ main-thread copy is documented and not treated as a P2.
 
 | Variant | Path | SHA-256 |
 |---------|------|---------|
-| debug x86_64 | `screenshare/android/kotlin/app/build/outputs/apk/debug/app-x86_64-debug.apk` | `A6E6365A5DD58ABBF020A9D6B35B85C54AB7E0BFF981BF4660DF9E03222FD1E9` |
-| release x86_64, signed locally with the debug key (never published) | `E:\Temp\opencode\flint-release-x86_64-signed.apk` | `B4ECA731ABB665C9505402E96A1247CE623B7A94ECAD53E92E323823A96ED211` |
+| debug x86_64 | `screenshare/android/kotlin/app/build/outputs/apk/debug/app-x86_64-debug.apk` | `60ADB2D36AAB26E52726AD0B24FEB7AA51FEAE52054A1A8434A7BE1DEC4955F1` |
+| release x86_64, signed locally with the debug key (never published) | `E:\Temp\opencode\flint-release-x86_64-signed.apk` | `3195589046FD0E1E6FB4ECEA4F6183A468BF2CD01D0BD50B27D1752B40D39166` |
 
 The release APK is signed with the local debug keystore only to install it on the AVD; no release
 key was used and nothing was published. Launch on `emulator-5554`: process started, login screen

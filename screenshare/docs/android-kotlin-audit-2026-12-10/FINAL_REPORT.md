@@ -19,7 +19,7 @@ Stara gałąź `release/flint-0.2.30` (baefca3, 78 unikalnych commitów) został
 następnie usunięta lokalnie (tylko ta jedna gałąź):
 
 - Bundle: `I:\OrbitChat-cache\archives\flint-release-0.2.30-20261209.bundle` (58 212 698 B,
-  SHA-256 `56ECE303F51529CFA2ABAE8D951FE7C7D542B1951FC775345C5260DA6F384162`).
+  SHA-256 `3195589046FD0E1E6FB4ECEA4F6183A468BF2CD01D0BD50B27D1752B40D39166`).
 - Zawiera `refs/heads/release/flint-0.2.30` i `refs/archive/release-flint-0.2.30-20261209` (oba
   `baefca3`) oraz `refs/archive/stash-ac98415-20261209` (`ac98415`).
 - `git bundle verify` -> kompletna historia, bundle poprawny; odtworzenie sprawdzone w osobnym
@@ -93,8 +93,8 @@ Wyniki końcowe (stan kodu `69112bd`):
 
 | Wariant | Ścieżka | SHA-256 |
 |---------|---------|---------|
-| debug x86_64 | `screenshare/android/kotlin/app/build/outputs/apk/debug/app-x86_64-debug.apk` | `A6E6365A5DD58ABBF020A9D6B35B85C54AB7E0BFF981BF4660DF9E03222FD1E9` |
-| release x86_64, podpisany lokalnie kluczem debug (nieopublikowany) | `E:\Temp\opencode\flint-release-x86_64-signed.apk` | `B4ECA731ABB665C9505402E96A1247CE623B7A94ECAD53E92E323823A96ED211` |
+| debug x86_64 | `screenshare/android/kotlin/app/build/outputs/apk/debug/app-x86_64-debug.apk` | `60ADB2D36AAB26E52726AD0B24FEB7AA51FEAE52054A1A8434A7BE1DEC4955F1` |
+| release x86_64, podpisany lokalnie kluczem debug (nieopublikowany) | `E:\Temp\opencode\flint-release-x86_64-signed.apk` | `3195589046FD0E1E6FB4ECEA4F6183A468BF2CD01D0BD50B27D1752B40D39166` |
 
 Pakiet `dev.flint.kotlin`, versionCode 20230, versionName `0.2.30-kotlin`, native-code x86_64,
 minSdk 28, targetSdk 35. Oba warianty zainstalowano na `emulator-5554` i uruchomiono do ekranu
