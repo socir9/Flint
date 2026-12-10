@@ -4,6 +4,7 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.net.Uri
 import java.io.File
 import android.view.KeyEvent
 import androidx.test.platform.app.InstrumentationRegistry
@@ -543,7 +544,7 @@ class FlintUiTest {
         val thread = Conversation("thread", other)
         val model = show(FlintState(restoring = false, user = me, page = Page.Chats,
             conversations = listOf(thread), active = thread, messages = listOf(message("a", other.id, "Hello")),
-            sending = setOf(thread.id), importing = thread.id, draft = Draft(text = "half typed")))
+            sending = setOf(thread.id), importing = setOf(thread.id), draft = Draft(text = "half typed")))
         compose.runOnIdle { model.signOut() }
         compose.waitForIdle()
         check(model.state.value.sending.isEmpty()) { "sending survived sign out" }
@@ -589,8 +590,41 @@ class FlintUiTest {
         val first = Conversation("first", Person("ann", "ann", "Ann", "", ""))
         val second = Conversation("second", Person("bob", "bob", "Bob", "", ""))
         show(FlintState(restoring = false, user = me, page = Page.Chats,
-            conversations = listOf(first, second), active = second, importing = first.id))
+            conversations = listOf(first, second), active = second, importing = setOf(first.id)))
         compose.onNodeWithContentDescription("Attach files").assertIsEnabled()
+    }
+
+    @Test
+    fun returningToAConversationKeepsItsOwnImportLocked() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val first = Conversation("first", Person("ann", "ann", "Ann", "", ""))
+        val second = Conversation("second", Person("bob", "bob", "Bob", "", ""))
+        val model = show(FlintState(restoring = false, page = Page.Chats,
+            conversations = listOf(first, second), active = first))
+        val input = File.createTempFile("import-fixture-", ".txt", application.cacheDir)
+        input.writeText("Attachment fixture")
+        val uri = Uri.fromFile(input)
+        try {
+            compose.runOnIdle {
+                // Each copy runs on the IO dispatcher. Its continuation cannot finish
+                // while this callback is still switching chats on the main thread.
+                model.stage(listOf(uri))
+                check(model.state.value.importingHere) { "A did not start importing" }
+                model.select(second)
+                check(!model.state.value.importingHere) { "A blocked B from importing" }
+                model.stage(listOf(uri))
+                check(model.state.value.importingHere) { "B did not start importing" }
+                model.select(first)
+                check(model.state.value.importingHere) { "B released A's active import lock" }
+                model.stage(List(10) { uri })
+            }
+            compose.waitUntil(5_000) { model.state.value.importing.isEmpty() }
+            assertEquals(1, model.state.value.draft.files.size)
+        } finally {
+            compose.waitUntil(5_000) { model.state.value.importing.isEmpty() }
+            model.state.value.draft.files.forEach { it.file.delete() }
+            input.delete()
+        }
     }
 
     @Test

@@ -51,7 +51,7 @@ internal data class FlintState(
     val conversations: List<Conversation> = emptyList(), val active: Conversation? = null,
     val messages: List<ChatMessage> = emptyList(), val older: String = "", val loadingHistory: Boolean = false,
     val historyError: Boolean = false,
-    val draft: Draft = Draft(), val sending: Set<String> = emptySet(), val importing: String = "",
+    val draft: Draft = Draft(), val sending: Set<String> = emptySet(), val importing: Set<String> = emptySet(),
     val search: List<SearchHit> = emptyList(), val searchTarget: String = "",
     val searchCursor: String = "", val searching: Boolean = false, val findingPeople: Boolean = false,
     val pendingFriends: Set<String> = emptySet(), val addingFriends: Set<String> = emptySet(),
@@ -66,7 +66,7 @@ internal data class FlintState(
     /** True when the active conversation itself has a send in flight. */
     val sendingHere get() = active != null && active.id in sending
     /** True when the active conversation itself is importing files. */
-    val importingHere get() = active != null && active.id == importing
+    val importingHere get() = active != null && active.id in importing
 }
 
 internal class FlintModel private constructor(application: Application, initial: FlintState?, restoreSession: Boolean) :
@@ -311,7 +311,7 @@ internal class FlintModel private constructor(application: Application, initial:
             searchCursor = "", searching = false, findingPeople = false, pendingFriends = emptySet(), addingFriends = emptySet(),
             callStatus = "", connected = false, muted = true, camera = false, sharing = false,
             // An in-flight send/import skips its own reset once the epoch moves on.
-            sending = emptySet(), importing = "", loadingHistory = false, historyError = false, older = "")
+            sending = emptySet(), importing = emptySet(), loadingHistory = false, historyError = false, older = "")
         action {
             try { api.signOut() } finally { current = current.copy(busy = false) }
         }
@@ -433,7 +433,7 @@ internal class FlintModel private constructor(application: Application, initial:
         if (current.sendingHere || current.importingHere || current.draft.editing.isNotEmpty() ||
             current.draft.files.any(StagedFile::recordedVoice)) return
         val started = epoch
-        current = current.copy(importing = active.id)
+        current = current.copy(importing = current.importing + active.id)
         action {
             val pending = ArrayList<StagedFile>()
             try {
@@ -443,7 +443,7 @@ internal class FlintModel private constructor(application: Application, initial:
                 pending.clear()
             } finally {
                 pending.forEach { it.file.delete() }
-                if (epoch == started) current = current.copy(importing = if (current.importing == active.id) "" else current.importing)
+                if (epoch == started) current = current.copy(importing = current.importing - active.id)
             }
         }
     }
