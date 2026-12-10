@@ -68,6 +68,7 @@ więc działa na emulatorze x86_64 z samym SDK Java LiveKit.
 | `69112bd` | Import plików przypisany do swojej rozmowy | 25/25 UI |
 | `50250eb` | Fallback kodeka h264->vp8->vp9 + pula klatek z recyklingiem | wideo widoczne u B (VP8), GC 14->0 / 20 s |
 | `67515c3` | Teardown LiveKit poza wątkiem głównym; powiadomienie o przychodzącym połączeniu w tle | blokada main 34-49 ms -> 2 ms; 26/26 UI |
+| `b8428c1` | Ograniczone cache mediów i shared media; touch targety 48 dp; live region błędów | 28/28 UI |
 
 ## Weryfikacja (trzy przebiegi)
 
@@ -84,7 +85,7 @@ Wyniki końcowe (stan kodu `69112bd`):
 | Zestaw | Wynik |
 |--------|-------|
 | Unit testy klienta Kotlin (`CallSoundsTest`, `ChatMergeTest`, `OrbitApiTest`, `OriginsTest`) | 23/23 PASS |
-| Instrumentacja na `emulator-5554` (`FlintUiTest`, `ChatScaleTest`, `MediaCopyTest`, `MediaAndLifecycleTest`, `ActivityRecreationTest`) | 26/26 PASS (`OK (26 tests)`) |
+| Instrumentacja na `emulator-5554` (`FlintUiTest`, `ChatScaleTest`, `MediaCopyTest`, `MediaAndLifecycleTest`, `ActivityRecreationTest`) | 28/28 PASS (`OK (28 tests)`) |
 | Unit testy współdzielonego modułu | 124/124 PASS |
 | `assembleRelease` klienta Kotlin | BUILD SUCCESSFUL |
 
@@ -92,8 +93,8 @@ Wyniki końcowe (stan kodu `69112bd`):
 
 | Wariant | Ścieżka | SHA-256 |
 |---------|---------|---------|
-| debug x86_64 | `screenshare/android/kotlin/app/build/outputs/apk/debug/app-x86_64-debug.apk` | `1E6375F9BEAAE07E0AB87BB4502C835062E008853B6362988EDA8FA54E860A1D` |
-| release x86_64, podpisany lokalnie kluczem debug (nieopublikowany) | `E:\Temp\opencode\flint-release-x86_64-signed.apk` | `3D819D6CA3B89405C515A09FA0AE738421262F0CDED46790BAB40BEF722FD1F1` |
+| debug x86_64 | `screenshare/android/kotlin/app/build/outputs/apk/debug/app-x86_64-debug.apk` | `9C8D901ACEB07592D2A068FB18F5CEE46285297EEA7061AC810DDF417C1293D3` |
+| release x86_64, podpisany lokalnie kluczem debug (nieopublikowany) | `E:\Temp\opencode\flint-release-x86_64-signed.apk` | `A5956DE3C4A0FA2B0ACB3CF3800F9A2D12666BC6D18553552CB80A633A89C045` |
 
 Pakiet `dev.flint.kotlin`, versionCode 20230, versionName `0.2.30-kotlin`, native-code x86_64,
 minSdk 28, targetSdk 35. Oba warianty zainstalowano na `emulator-5554` i uruchomiono do ekranu
