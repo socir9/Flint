@@ -82,6 +82,27 @@ class ChatMergeTest {
         assertEquals("old copy", merged.first { it.id == "id-90" }.body)
     }
 
+    @Test
+    fun reconcilingByIdKeepsOrderAndOnlyTouchesTheLoadedRow() {
+        val current = history(10)
+        val edited = message(4).copy(body = "edited")
+        val reconciled = reconcileMessage(current, edited)
+        assertEquals("edited", reconciled[4].body)
+        assertEquals(current.map { it.id }, reconciled.map { it.id })
+        assertSame(current, reconcileMessage(current, message(99)))
+        assertSame(current, reconcileMessage(current, message(4)))
+    }
+
+    @Test
+    fun aDeletionSnapshotIsAppliedToTheLoadedRow() {
+        val current = history(6)
+        val deleted = message(2).copy(deleted = true, body = "")
+        val reconciled = reconcileMessage(current, deleted)
+        assertTrue(reconciled[2].deleted)
+        assertEquals("", reconciled[2].body)
+        assertEquals(6, reconciled.size)
+    }
+
     /**
      * Comparative micro-benchmark of the realtime merge: the pre-change algorithm
      * (scan + distinctBy + full list equality) versus mergeLatestPage, at the chat

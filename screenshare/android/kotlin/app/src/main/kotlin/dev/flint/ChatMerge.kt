@@ -40,6 +40,22 @@ internal fun mergeLatestPage(
 }
 
 /**
+ * Replaces one already-loaded message by id (edit, delete or reaction snapshot).
+ *
+ * Returns [messages] unchanged (same instance) when the id is not in the window, so the
+ * caller can skip a state update. Order is preserved: the row keeps its position.
+ */
+internal fun reconcileMessage(messages: List<ChatMessage>, updated: ChatMessage): List<ChatMessage> {
+    val index = messages.indexOfFirst { it.id == updated.id }
+    if (index < 0) return messages
+    if (messages[index] == updated) return messages
+    return ArrayList<ChatMessage>(messages.size).apply {
+        addAll(messages)
+        set(index, updated)
+    }
+}
+
+/**
  * Prepends an older page to the held history, keeping it ordered by time.
  *
  * A well-behaved cursor returns strictly older messages; if the server overlaps
