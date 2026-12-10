@@ -403,6 +403,38 @@ class StreamAudioDisposalTest {
         assertTrue(f.order.indexOf("dispose")<f.order.indexOf("room"));verify(f.module,times(2)).setAudioRecordEnabled(false)
     }
 
+    @Test fun theCapturerIsNotReleasedWhileItsCallbackRuns() = withOwner { session, _ ->
+        running(session)
+        val f = Output(session)
+        f.immediate(); f.begin(this); runCurrent()
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val allowed = java.util.concurrent.CountDownLatch(1)
+        val buffer = java.nio.ByteBuffer.allocateDirect(4)
+        // Raw arguments (no matchers): the mocked method has non-null Kotlin parameters and
+        // matcher factories return null, which the runtime rejects before reaching Mockito.
+        doAnswer {
+            entered.countDown()
+            allowed.await(10, java.util.concurrent.TimeUnit.SECONDS)
+            null
+        }.`when`(f.input).onBufferRequest(buffer, 2, 1, 48000, 4, 0)
+        val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+        val closer = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            worker.submit { f.callback.get().onBuffer(buffer, 2, 1, 48000, 4, 0) }
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            val closed = closer.submit(java.util.concurrent.Callable { f.audio.close() })
+            Thread.sleep(250)
+            // The capturer must not be released while its callback is still running.
+            assertEquals(0, f.capturerReleases.get())
+            allowed.countDown()
+            closed.get(10, java.util.concurrent.TimeUnit.SECONDS)
+            assertEquals(1, f.capturerReleases.get())
+        } finally {
+            allowed.countDown()
+            worker.shutdownNow(); closer.shutdownNow()
+        }
+    }
+
     private fun failedUnpublishMustStop(beforeRemoval:Boolean) = withOwner {session,_->
         val f=Output(session);f.detached();f.published()
         if(beforeRemoval)doThrow(IllegalStateException("before removal")).`when`(f.participant).unpublishTrack(f.output,true)
