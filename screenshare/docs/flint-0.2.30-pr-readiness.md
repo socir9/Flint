@@ -1,6 +1,6 @@
 # Flint — weryfikacja kandydata z audytu 0.2.30
 
-Kod produkcyjny PR odpowiada lokalnemu commitowi `c34410f101291b52f8688b3a969b9bc898830163`. Zaktualizowane podpisane APK pochodzą z tego commita. Windows i Linux zachowują artefakty bazowego RC `776c4495bb262227bba23712955e265c28d20715`, ponieważ ich źródła się nie zmieniły. Historia źródłowa i surowy materiał z urządzeń pozostają w archiwum operatora. Ten raport zawiera zagregowane wyniki i plan wydania.
+Aktualne wejścia native odpowiadają lokalnemu commitowi `61ae224954363361637c4ad82a714d8e122f6ac5`. Podpisane Kotlin APK z c34410f zachowują zgodność źródeł. Wyniki poniżej zachowują wskazanie wcześniejszych przebiegów, a bieżące wyniki hostowane są widoczne w zakładce Checks. Zagregowane wyniki i plan wydania pozostają poniżej.
 
 ## Zakres zmian
 
@@ -43,6 +43,8 @@ Pierwszy przebieg Linux CI zatrzymał się na Clang 18, ponieważ przypięty Web
 
 Pierwszy przebieg Windows CI wykazał brak dwóch modułów zapisu Androida przy kompilacji przykładu backend-preview w trybie --all-targets. Przykład importuje teraz te same moduły międzyplatformowe co aplikacja główna w konfiguracji testowej. Lokalny test przykładu dał 100/100 PASS. [Log Windows CI](https://github.com/socir9/OrbitChat/actions/runs/48653258769/job/149534078493)
 
+Na GitHub Actions Ubuntu 24.04 istniejący test FFmpeg wykrył próbę otwarcia zewnętrznego wejścia mimo ograniczenia protokołów. Lokalny podgląd i odtwarzanie ograniczają także demuksery wejściowe. Zachowano kontenery obsługiwanych załączników oraz wejście PCM dla odtwarzacza. [Log Linux CI](https://github.com/socir9/OrbitChat/actions/runs/48656690735/job/149547009264)
+
 ## Test Evidence
 
 ```json
@@ -84,7 +86,7 @@ Pierwszy przebieg Windows CI wykazał brak dwóch modułów zapisu Androida przy
       "kind": "automated",
       "area": "client",
       "command": "gradle -p screenshare/android/platform --offline --no-daemon :app:testReleaseUnitTest; gradle -p screenshare/android/kotlin --offline --no-daemon :app:testDebugUnitTest :app:assembleDebugAndroidTest; adb shell am instrument -w dev.flint.kotlin.test/androidx.test.runner.AndroidJUnitRunner",
-      "environment": "JDK 17 i Android API 36 AVD, 131 testów wspólnych, 30 Kotlin, 38 instrumentacyjnych",
+      "environment": "JDK 17 i Android API 36 AVD, 131 testów wspólnych, 30 Kotlin, 38 instrumentacyjnych w przebiegu bazowym",
       "result": "PASS",
       "source": "self-reported",
       "artifact": "screenshare/docs/flint-0.2.30-pr-readiness.md"
@@ -158,6 +160,27 @@ Pierwszy przebieg Windows CI wykazał brak dwóch modułów zapisu Androida przy
       "area": "client",
       "command": "cargo test --offline --locked --manifest-path screenshare/Cargo.toml --example backend-preview",
       "environment": "Windows, 100 testów przykładu po poprawce obu modułów",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/flint-0.2.30-pr-readiness.md"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo +1.98.0 test --workspace --locked --manifest-path screenshare/Cargo.toml --all-targets",
+      "environment": "GitHub Actions Ubuntu 24.04, Clang 21 i dystrybucyjny FFmpeg przed poprawką",
+      "result": "FAIL",
+      "reason": "Istniejąca regresja wykryła otwarcie zewnętrznego wejścia mimo ograniczenia lokalnych protokołów.",
+      "source": "self-reported",
+      "artifact": "https://github.com/socir9/OrbitChat/actions/runs/48656690735/job/149547009264"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --locked --offline --manifest-path screenshare/Cargo.toml --bin screenshare process::tests::",
+      "environment": "Windows x86_64, FFmpeg 8.1 i bezpośrednia weryfikacja ustawień procesu",
       "result": "PASS",
       "source": "self-reported",
       "artifact": "screenshare/docs/flint-0.2.30-pr-readiness.md"
