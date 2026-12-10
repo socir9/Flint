@@ -315,12 +315,17 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
         )
     }
 
+    // Codec lists are fixed per device; enumerating them creates an EGL context and media
+    // codec factories, which must not happen on every join from the main thread.
+    @Volatile private var cachedCodecs: String? = null
+
     fun codecs(): String {
+        cachedCodecs?.let { return it }
         LiveKit.init(activity.applicationContext)
         val egl = EglBase.create()
         return try {
             org.json.JSONArray(DefaultVideoDecoderFactory(egl.eglBaseContext).supportedCodecs
-                .map { it.name.lowercase() }.distinct()).toString()
+                .map { it.name.lowercase() }.distinct()).toString().also { cachedCodecs = it }
         } finally { egl.release() }
     }
     @Synchronized fun request(action: String, payload: String): String {

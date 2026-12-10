@@ -106,6 +106,8 @@ internal class FlintModel private constructor(application: Application, initial:
     private val uploaded = mutableMapOf<File, String>()
     private val reactingTo = mutableSetOf<String>()
     private val previewSlots = Semaphore(2)
+    // Shared-media lookups must not starve image/avatar previews.
+    private val attachmentSlots = Semaphore(2)
     private val previews = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
@@ -554,7 +556,7 @@ internal class FlintModel private constructor(application: Application, initial:
         }
         sharedAttachmentsCache.get(messageId)?.let { return it }
         return try {
-            previewSlots.withPermit {
+            attachmentSlots.withPermit {
                 val message = api.call("GET", "messages/$messageId")
                 if (epoch != started || current.active?.id != conversation ||
                     message.string("direct_conversation_id") != conversation) return@withPermit emptyList()
