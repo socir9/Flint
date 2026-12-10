@@ -1098,13 +1098,22 @@ pub struct ChatController {
 }
 // Preserve delegate identity while transfer progress or thumbnails update data.
 // Replacing ModelRc cancels a TouchArea press before its release event arrives.
-fn stable_rows<T: Clone + PartialEq + 'static>(current: &ModelRc<T>, rows: Vec<T>) -> ModelRc<T> {
+fn stable_rows<T: Clone + PartialEq + 'static>(
+    current: &ModelRc<T>,
+    rows: Vec<T>,
+    allow_tail_append: bool,
+) -> ModelRc<T> {
     if let Some(model) = current.as_any().downcast_ref::<VecModel<T>>() {
-        if model.row_count() == rows.len() {
-            for (index, row) in rows.into_iter().enumerate() {
+        let existing_count = model.row_count();
+        if existing_count == rows.len() || (allow_tail_append && existing_count < rows.len()) {
+            let mut rows = rows.into_iter();
+            for (index, row) in rows.by_ref().take(existing_count).enumerate() {
                 if model.row_data(index).as_ref() != Some(&row) {
                     model.set_row_data(index, row);
                 }
+            }
+            if !rows.as_slice().is_empty() {
+                model.extend(rows);
             }
             return current.clone();
         }
@@ -1631,6 +1640,7 @@ impl ChatController {
                             .skip(1)
                             .map(|(index, a)| attachment_model(index, &a))
                             .collect::<Vec<_>>(),
+                        false,
                     ),
                     reactions: stable_rows(
                         &old.map(|row| row.reactions.clone()).unwrap_or_default(),
@@ -1643,6 +1653,7 @@ impl ChatController {
                                 own: r.own,
                             })
                             .collect::<Vec<_>>(),
+                        false,
                     ),
                     id: m.id,
                     author: m.author.into(),
@@ -1687,16 +1698,18 @@ impl ChatController {
                 }
             })
             .collect::<Vec<_>>();
-        // A changed order/conversation must cancel a press rather than retarget
-        // it to a different message. Progress-only changes preserve the rows.
-        let same_ids = same_conversation
-            && current_messages.row_count() == messages.len()
+        // Changing an existing row's index can retarget an in-flight press.
+        // On desktop, appending at the tail preserves every existing index.
+        let current_count = current_messages.row_count();
+        let tail_append = cfg!(not(target_os = "android")) && current_count < messages.len();
+        let keeps_row_order = same_conversation
+            && (current_count == messages.len() || tail_append)
             && current_messages
                 .iter()
                 .zip(messages.iter())
                 .all(|(old, new)| old.id == new.id);
-        app.set_chat_messages(if same_ids {
-            stable_rows(&current_messages, messages)
+        app.set_chat_messages(if keeps_row_order {
+            stable_rows(&current_messages, messages, tail_append)
         } else {
             ModelRc::new(VecModel::from(messages))
         });
@@ -1717,6 +1730,7 @@ impl ChatController {
                 .enumerate()
                 .map(|(index, a)| attachment_model(index, a))
                 .collect::<Vec<_>>(),
+            false,
         ));
         app.set_chat_draft(draft.text.into());
         app.set_chat_editing(draft.editing.is_some());
@@ -3154,6 +3168,70 @@ mod tests {
             "session reset retained a queued picker source"
         );
     }
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn tail_append_keeps_published_rows_until_their_order_changes() {
+        use slint::platform::{
+            software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
+            Platform, WindowAdapter,
+        };
+        struct Headless;
+        impl Platform for Headless {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+                Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
+            }
+        }
+
+        slint::platform::set_platform(Box::new(Headless)).unwrap();
+        let app = AppWindow::new().unwrap();
+        let mut state = controller();
+        state.publish(&app);
+
+        let original = app.get_chat_messages();
+        let original_ids = original.iter().map(|message| message.id).collect::<Vec<_>>();
+        let mut edited = state.visible_messages().into_iter().next().unwrap();
+        edited.body = "Updated message".into();
+        edited.edited = true;
+        let incoming = Message {
+            id: 100,
+            body: "Incoming at the tail".into(),
+            edited: false,
+            ..edited.clone()
+        };
+        state.receive(ChatEvent::MessageUpsert(edited)).unwrap();
+        state
+            .receive(ChatEvent::MessageUpsert(incoming.clone()))
+            .unwrap();
+        state.publish(&app);
+
+        let appended = app.get_chat_messages();
+        let appended_ids = appended.iter().map(|message| message.id).collect::<Vec<_>>();
+        assert_eq!(appended_ids, [original_ids, vec![incoming.id]].concat());
+        assert_eq!(appended.row_data(0).unwrap().body, "Updated message");
+        assert!(
+            original == appended,
+            "appending at the tail should retain the same history model"
+        );
+
+        state
+            .receive(ChatEvent::MessageDeleted {
+                conversation: incoming.conversation,
+                id: appended_ids[0],
+            })
+            .unwrap();
+        state.publish(&app);
+        let after_delete = app.get_chat_messages();
+        assert!(
+            after_delete != appended,
+            "deleting an earlier row must cancel presses on the old model"
+        );
+        assert_eq!(
+            after_delete.iter().map(|message| message.id).collect::<Vec<_>>(),
+            appended_ids[1..]
+        );
+    }
+
+
     #[test]
     fn uncached_private_attachments_keep_their_preview_category() {
         for (name, expected) in [

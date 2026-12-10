@@ -1524,12 +1524,25 @@ mod tests {
             .events
             .send(ChatEvent::TransferProgress("Downloading fixture…".into()))
             .unwrap();
+        runtime
+            .events
+            .send(ChatEvent::MessageUpsert(Message {
+                id: 43,
+                body: "Incoming while the existing attachment is pressed".into(),
+                attachment: None,
+                ..fixture_message(&photo, true)
+            }))
+            .unwrap();
         std::thread::sleep(Duration::from_millis(100));
         slint::platform::update_timers_and_animations();
         window.request_redraw();
         window.draw_if_needed(|renderer| {
             renderer.render(&mut pixels, 1000);
         });
+        assert!(
+            app.get_chat_messages().iter().any(|message| message.id == 43),
+            "the append must reach the history before the pointer is released"
+        );
         app.window().dispatch_event(WindowEvent::PointerReleased {
             position,
             button: PointerEventButton::Left,
@@ -1545,7 +1558,7 @@ mod tests {
         );
         assert!(
             app.get_media_open(),
-            "progress updates must not swallow the pressed attachment"
+            "progress and a tail append must not swallow the pressed attachment"
         );
         app.invoke_media_dismissed();
     }
