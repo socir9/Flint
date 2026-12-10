@@ -154,6 +154,16 @@ AVD nie wystartowała. To pozostaje pozycją NEEDS-DEVICE dla ścieżki klatek.
   AVD, nie jako deklaracja FPS wydania. simpleperf działa tylko z próbkowaniem `cpu-clock`.
 - **Stash** pozostaje nietknięty i nie jest częścią tego drzewa roboczego.
 
+## Nieudowodnione - ograniczenia środowiska (wymagają sprzętu/człowieka)
+
+Poniższe pozycje nie mogą zostać zweryfikowane w tym środowisku i są jawnie oznaczone jako nieudowodnione, nie „zaliczone":
+
+| Pozycja | Dlaczego | Czego wymaga |
+|---------|----------|--------------|
+| Uruchomienie klienta Slint (drugi konsument wspólnego modułu) | biblioteka natywna wspólnego modułu istnieje tylko dla arm64-v8a, dostępny emulator to x86_64 | urządzenie lub emulator arm64 |
+| Kamera w rozmowie | kamera AVD nie startuje (ograniczenie emulatora; wideo przez screen-share jest zweryfikowane: VP8, widoczne u odbiorcy) | fizyczne urządzenie z kamerą |
+| Słyszalność audio | wymaga odsłuchu; zweryfikowano publikację ścieżek mikrofonu i łączność ICE | człowiek z urządzeniem |
+| K15 - nieaktualne starsze wiadomości | socket czasu rzeczywistego przekazuje tylko nazwy typów zdarzeń, więc klient nie wie, która starsza wiadomość się zmieniła | payloady zdarzeń z id wiadomości po stronie serwera |
 ## Status zadania
 
 Zrealizowano i zweryfikowano: przygotowanie repozytorium i archiwizację, usunięcie starej gałęzi,
