@@ -96,17 +96,21 @@ internal data class ChatMessage(
 }
 internal data class MessagePage(val messages: List<ChatMessage>, val cursor: String)
 internal data class StagedFile(val file: File, val name: String, val type: String, val sha: String, val recordedVoice: Boolean = false)
-internal data class CallInvite(val id: String, val conversation: String, val caller: String, val state: String) {
+internal data class CallInvite(val id: String, val conversation: String, val caller: String, val state: String,
+    val expiresAt: String = "") {
+    /** The server filters expired ringing calls; a shown invitation must not outlive its deadline. */
+    fun expired(now: java.time.Instant = java.time.Instant.now()): Boolean =
+        expiresAt.isNotBlank() && runCatching { java.time.Instant.parse(expiresAt) }.getOrNull()?.isBefore(now) == true
     companion object {
         fun from(json: JSONObject) = CallInvite(json.getString("call_id"), json.getString("conversation_id"),
-            json.string("caller_id"), json.getString("state"))
+            json.string("caller_id"), json.getString("state"), json.string("expires_at"))
     }
 }
 internal class HttpFailure(val status: Int, message: String) : IOException(message)
 
 internal class OrbitApi(
     private val sessions: SessionPersistence,
-    private val root: HttpUrl = "https://ghostdrive.zapto.org/api/v1/".toHttpUrl(),
+    private val root: HttpUrl = BuildConfig.API_BASE_URL.toHttpUrl(),
     private val http: OkHttpClient = OkHttpClient.Builder()
         .followRedirects(false).followSslRedirects(false)
         .connectTimeout(12, TimeUnit.SECONDS).readTimeout(45, TimeUnit.SECONDS)
@@ -151,7 +155,8 @@ internal class OrbitApi(
             it.name in refreshNames && it.hostOnly && (it.secure || !root.isHttps)
         }?.let { refresh = it }
         if (remember) {
-            refresh?.let { sessions.write(JSONObject().put("refresh", it.toString()).toString()) }
+            // Losing the persisted cookie only costs "remember me"; it must not fail the login.
+            refresh?.let { cookie -> runCatching { sessions.write(JSONObject().put("refresh", cookie.toString()).toString()) } }
         }
         return Access(payload.getString("access_token"), Instant.now().epochSecond + payload.getLong("expires_in"))
             .also { access = it }
@@ -196,9 +201,18 @@ internal class OrbitApi(
     suspend fun restore(): Person? {
         val saved = withContext(Dispatchers.IO) {
             auth.withLock {
-                val raw = sessions.read()
+                val raw = try { sessions.read() } catch (failure: Exception) {
+                    // A corrupt file or an invalidated keystore key can never be read again:
+                    // clearing it lets the next launch start at the login screen instead.
+                    sessions.clear()
+                    return@withLock false
+                }
                 if (raw.isBlank()) return@withLock false
-                val value = JSONObject(raw)
+                val value = runCatching { JSONObject(raw) }.getOrElse {
+                    // Readable but corrupt JSON is just as unrecoverable as an unreadable file.
+                    sessions.clear()
+                    return@withLock false
+                }
                 val old = value.optJSONObject("cookies")
                 val header = value.string("refresh").ifBlank {
                     refreshNames.firstNotNullOfOrNull { name -> old?.string(name)?.takeIf(String::isNotBlank) }.orEmpty()
@@ -226,7 +240,7 @@ internal class OrbitApi(
             refresh = null
             remember = false
             sessions.clear()
-            if (revoke) {
+            if (revoke && (old != null || cookie != null)) {
                 val url = endpoint("auth/logout")
                 val req = request(url, old?.token).apply {
                     if (cookie?.matches(url) == true) header("Cookie", "${cookie.name}=${cookie.value}")
@@ -292,7 +306,7 @@ internal class OrbitApi(
         try {
             withContext(Dispatchers.IO) {
                 val target = prepared.getString("upload_url").toHttpUrl()
-                if (!target.isHttps || target.host != root.host || target.port != 9443 || target.username.isNotEmpty() || target.password.isNotEmpty())
+                if (!isTrustedStorageOrigin(target, BuildConfig.STORAGE_ORIGIN))
                     throw IOException("Untrusted upload target")
                 val fields = prepared.getJSONObject("upload_fields")
                 val form = MultipartBody.Builder().setType(MultipartBody.FORM)
@@ -391,7 +405,10 @@ internal class OrbitApi(
                 if (count != file.bytes || !digest.digest().hex().equals(file.sha, ignoreCase = true))
                     throw IOException("Attachment failed verification")
             }
-            if (!temporary.renameTo(destination)) throw IOException("Cannot save attachment")
+            try {
+                java.nio.file.Files.move(temporary.toPath(), destination.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: java.nio.file.FileSystemException) { throw IOException("Cannot save attachment") }
         } finally { temporary.delete() }
     }
 
@@ -406,7 +423,7 @@ internal class OrbitApi(
             .put("publish_sources", JSONArray(listOf("microphone", "camera", "screen_share", "screen_share_audio"))))
     }
 
-    fun events(): Flow<String> = callbackFlow {
+    fun events(): Flow<RealtimeEvent> = callbackFlow {
         val connection = socketEpoch.incrementAndGet()
         val credential = token()
         val path = endpoint("realtime", mapOf("after" to lastEvent.get().toString()))
@@ -418,8 +435,11 @@ internal class OrbitApi(
                 if (text.length > 1024 * 1024) { webSocket.close(1009, "Event too large"); return }
                 val event = runCatching { JSONObject(text) }.getOrNull() ?: return
                 val type = event.string("type")
+                if (BuildConfig.DEBUG) runCatching {
+                    android.util.Log.d("FlintEvents", "realtime type=$type sequence=${event.optLong("sequence")}")
+                }
                 when (type) {
-                    "connection.ready" -> trySend("connected")
+                    "connection.ready" -> trySend(RealtimeEvent("connected"))
                     "connection.resync_required" -> lastEvent.set(event.optJSONObject("data")?.optLong("current_sequence") ?: 0)
                     "connection.heartbeat" -> webSocket.send(JSONObject().put("op", "heartbeat").toString())
                 }
@@ -428,9 +448,12 @@ internal class OrbitApi(
                     lastEvent.accumulateAndGet(sequence, ::maxOf)
                     webSocket.send(JSONObject().put("op", "ack").put("sequence", sequence).toString())
                 }
+                val messageId = event.optJSONObject("data")?.let { data ->
+                    data.string("message_id").ifBlank { data.optJSONObject("message")?.string("id").orEmpty() }
+                }.orEmpty()
                 if (type.startsWith("message.") || type.startsWith("reaction.") || type.startsWith("call.") ||
                     type.startsWith("conversation.") || type.startsWith("friend.") || type == "user.profile_updated") {
-                    trySend(type)
+                    trySend(RealtimeEvent(type, messageId))
                 }
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { close(t) }
@@ -462,3 +485,6 @@ internal fun InputStream.copyHashed(output: java.io.OutputStream, digest: Messag
         output.write(buffer, 0, read)
     }
 }
+
+/** A realtime event type plus the message it refers to, when the payload carries it. */
+internal data class RealtimeEvent(val type: String, val messageId: String = "")

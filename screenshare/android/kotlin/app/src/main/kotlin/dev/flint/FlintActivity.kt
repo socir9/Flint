@@ -1,5 +1,6 @@
 package dev.flint
 
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Rect
 import android.media.projection.MediaProjectionManager
@@ -36,6 +37,46 @@ class FlintActivity : ComponentActivity() {
         shareTicket = savedInstanceState?.getString("shareCall")?.let { it to savedInstanceState.getLong("shareGeneration") }
         window.decorView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateDrawerRegion() }
         setContent { FlintApp(model, ::setDrawerEdge) }
+        handleCallIntent(intent)
+        startTestTone(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleCallIntent(intent)
+        startTestTone(intent)
+    }
+
+    private var tone: android.media.AudioTrack? = null
+
+    /** Debug-only objective audio source: `--ei dev.flint.TONE 1000` loops a 1 kHz tone. */
+    private fun startTestTone(intent: Intent?) {
+        if (!BuildConfig.DEBUG || intent?.hasExtra("dev.flint.TONE") != true || tone != null) return
+        val hz = intent.getIntExtra("dev.flint.TONE", 1000).coerceIn(100, 8000)
+        val rate = 48000
+        val samples = ShortArray(rate) { (Math.sin(2 * Math.PI * hz * it / rate) * 8000).toInt().toShort() }
+        try {
+            val track = android.media.AudioTrack.Builder()
+                .setAudioAttributes(android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                .setAudioFormat(android.media.AudioFormat.Builder()
+                    .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(rate)
+                    .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build())
+                .setTransferMode(android.media.AudioTrack.MODE_STATIC)
+                .setBufferSizeInBytes(samples.size * 2).build()
+            track.write(samples, 0, samples.size)
+            track.setLoopPoints(0, samples.size, -1)
+            track.play()
+            tone = track
+        } catch (_: Exception) { /* diagnostics only */ }
+    }
+
+    private fun handleCallIntent(intent: Intent?) {
+        if (intent?.action != IncomingCallNotifier.ACTION_DECLINE) return
+        model.declineInvitation(intent.getStringExtra(IncomingCallNotifier.EXTRA_CALL_ID).orEmpty())
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -48,7 +89,7 @@ class FlintActivity : ComponentActivity() {
 
     override fun onStart() { super.onStart(); calls.visibility(this, true); model.setForeground(true) }
     override fun onStop() { model.setForeground(false); calls.visibility(this, false); super.onStop() }
-    override fun onDestroy() { calls.detach(this, isFinishing); super.onDestroy() }
+    override fun onDestroy() { tone?.release(); tone = null; calls.detach(this, isFinishing); super.onDestroy() }
 
     fun stopMicrophoneForCall() { model.stopMicrophoneTest() }
 
@@ -67,7 +108,9 @@ class FlintActivity : ComponentActivity() {
     @Deprecated("Android permission callback used by the shared Android call engine")
     override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, grants: IntArray) {
         super.onRequestPermissionsResult(code, permissions, grants)
-        calls.bridge.microphonePermissionResult()
+        // Only the RECORD_AUDIO request (code 75 in RealtimeBridge) may resolve the
+        // pending microphone wait; camera (74) and notifications (76) must not.
+        if (code == 75) calls.bridge.microphonePermissionResult()
     }
 
     private fun setDrawerEdge(enabled: Boolean) {

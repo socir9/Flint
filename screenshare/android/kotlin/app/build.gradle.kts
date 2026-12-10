@@ -3,6 +3,12 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+// Opt-in only: `-PflintLocalStack=true` points a debug build at the emulator-visible
+// local compose stack (10.0.2.2). Release keeps the production origins.
+val localStack = providers.gradleProperty("flintLocalStack").orNull == "true"
+val localApi = providers.gradleProperty("flintLocalApi").orNull ?: "http://10.0.2.2:8000/api/v1/"
+val localMedia = providers.gradleProperty("flintLocalMedia").orNull ?: "ws://10.0.2.2:7880"
+val localStorage = providers.gradleProperty("flintLocalStorage").orNull ?: "http://10.0.2.2:9000"
 android {
     namespace = "dev.flint"
     compileSdk = 35
@@ -14,6 +20,26 @@ android {
         versionCode = 20230
         versionName = "0.2.30-kotlin"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        manifestPlaceholders["usesCleartextTraffic"] = "false"
+    }
+    buildTypes {
+        debug {
+            if (localStack) {
+                buildConfigField("String", "API_BASE_URL", "\"$localApi\"")
+                buildConfigField("String", "MEDIA_ORIGIN", "\"$localMedia\"")
+                buildConfigField("String", "STORAGE_ORIGIN", "\"$localStorage\"")
+                manifestPlaceholders["usesCleartextTraffic"] = "true"
+            } else {
+                buildConfigField("String", "API_BASE_URL", "\"https://ghostdrive.zapto.org/api/v1/\"")
+                buildConfigField("String", "MEDIA_ORIGIN", "\"wss://ghostdrive.zapto.org:9447\"")
+                buildConfigField("String", "STORAGE_ORIGIN", "\"https://ghostdrive.zapto.org:9443\"")
+            }
+        }
+        release {
+            buildConfigField("String", "API_BASE_URL", "\"https://ghostdrive.zapto.org/api/v1/\"")
+            buildConfigField("String", "MEDIA_ORIGIN", "\"wss://ghostdrive.zapto.org:9447\"")
+            buildConfigField("String", "STORAGE_ORIGIN", "\"https://ghostdrive.zapto.org:9443\"")
+        }
     }
     splits {
         abi {
@@ -22,7 +48,8 @@ android {
             include("arm64-v8a", "armeabi-v7a", "x86_64")
         }
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
+    lint { disable += "NullSafeMutableLiveData" }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -52,6 +79,7 @@ dependencies {
     androidTestImplementation(platform("androidx.compose:compose-bom:2025.08.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")

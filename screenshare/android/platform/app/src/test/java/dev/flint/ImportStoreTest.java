@@ -34,7 +34,7 @@ public final class ImportStoreTest {
             Fixture f=new Fixture();final long total=128L*1024*1024;long start=System.nanoTime();
             Path p=f.store.copy(f.store.session(),"large.bin",()->new InputStream(){long remaining=total;public int read(){if(remaining==0)return -1;remaining--;return 71;}public int read(byte[] b,int off,int n){if(remaining==0)return -1;n=(int)Math.min(n,remaining);Arrays.fill(b,off,off+n,(byte)71);remaining-=n;return n;}},()->false);
             check(Files.size(p)==total,"truncated large import");long imported=System.nanoTime()-start;f.store.claim(p.toString());f.store.release(p.toString());ImportStore.Stats stats=f.store.cleanup();f.empty();
-            String peak=Files.readAllLines(Paths.get("/proc/self/status")).stream().filter(line->line.startsWith("VmHWM:")).findFirst().orElse("unavailable");
+            String peak=Files.exists(Paths.get("/proc/self/status"))?Files.readAllLines(Paths.get("/proc/self/status")).stream().filter(line->line.startsWith("VmHWM:")).findFirst().orElse("unavailable"):"unavailable (no procfs)";
             System.out.println("IMPORT_HARNESS bytes="+total+" import_ns="+imported+" cleanup_ns="+stats.cleanupNanos+" freed_bytes="+stats.freedBytes+" peak_process="+peak+" heap_max="+Runtime.getRuntime().maxMemory());
         });
         test("partial read failure",()->failure(()->new InputStream(){int n;public int read()throws IOException{if(n++<70000)return 1;throw new IOException("fixture partial failure");}},p->Files.newOutputStream(p,StandardOpenOption.CREATE_NEW)));
