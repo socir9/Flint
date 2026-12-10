@@ -148,11 +148,26 @@ impl Peer {
                 if self.rtc.is_some() {
                     return Err("already_joined");
                 }
+                // Use the same capability discovery as the desktop call path. The SFU
+                // passes this list to Android before it starts a capture or asks for consent.
+                let runtime = livekit::rtc_engine::lk_runtime::LkRuntime::instance();
+                let factory = runtime.pc_factory();
+                let capabilities = factory.get_rtp_receiver_capabilities(libwebrtc::MediaType::Video);
+                let receive_codecs: Vec<String> = ["h264", "h265", "av1", "vp8", "vp9"]
+                    .into_iter()
+                    .filter(|codec| {
+                        capabilities.codecs.iter().any(|entry| {
+                            entry.mime_type.eq_ignore_ascii_case(&format!("video/{codec}"))
+                        })
+                    })
+                    .map(str::to_owned)
+                    .collect();
                 let grant = api
-                    .media_token(
+                    .media_token_with_codecs(
                         id(&input, "conversation")?,
                         "direct_call",
                         &["microphone", "screen_share", "screen_share_audio"],
+                        Some(&receive_codecs),
                     )
                     .await
                     .map_err(|_| "media_grant_failed")?;
@@ -168,8 +183,16 @@ impl Peer {
                 self.generation += 1;
                 self.rtc = Some(rtc);
                 Ok(
-                    json!({"generation":self.generation,"scoped_room":grant.room_name.ends_with(&id(&input,"call")?.simple().to_string())}),
+                    json!({"generation":self.generation,"scoped_room":grant.room_name.ends_with(&id(&input,"call")?.simple().to_string()),
+                    "video_receive_codecs":receive_codecs}),
                 )
+            }
+            "video" => {
+                let rtc = self.rtc.as_ref().ok_or("not_joined")?;
+                rtc.publish_device_color_video()
+                    .await
+                    .map_err(|_| "video_publication_failed")?;
+                Ok(json!({"source":"screen_share","codec":"h264"}))
             }
             "snapshot" => {
                 let rtc = self
@@ -177,10 +200,20 @@ impl Peer {
                     .as_ref()
                     .or(self.closed.as_ref())
                     .ok_or("no_media_session")?;
+                let decoded_screen = rtc.remote.lock().unwrap().as_ref().map(|frame| {
+                    let (width, height) = (frame.width as usize, frame.height as usize);
+                    let pixels = frame.rgba.as_bytes();
+                    let probes = [(1, 3), (2, 3), (3, 5)].map(|(x, y)| {
+                        let offset = (height * y / 6 * width + width * x / 6) * 4;
+                        [pixels[offset], pixels[offset + 1], pixels[offset + 2]]
+                    });
+                    json!({"width":width,"height":height,"rgb":probes})
+                });
                 Ok(
                     json!({"os":std::env::consts::OS,"generation":self.generation,
                     "connected":rtc.connected.load(Ordering::Acquire),"muted":rtc.is_muted(),
-                    "audio":rtc.synthetic_observations()}),
+                    "audio":rtc.synthetic_observations(),
+                    "video_frames":rtc.frames_received.load(Ordering::Acquire),"decoded_screen":decoded_screen}),
                 )
             }
             "mute" => {
@@ -222,8 +255,20 @@ impl Peer {
         }
     }
 }
+fn main() {
+    // The test peer drives a debug RTC join directly instead of spawning it as a
+    // production UI task. Give that future room on the Windows executable's stack.
+    std::thread::Builder::new()
+        .name("cross-platform-peer".into())
+        .stack_size(32 * 1024 * 1024)
+        .spawn(run_peer)
+        .expect("start the test peer")
+        .join()
+        .expect("join the test peer");
+}
+
 #[tokio::main(flavor = "multi_thread", worker_threads = 4)]
-async fn main() {
+async fn run_peer() {
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines() {

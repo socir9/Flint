@@ -50,7 +50,8 @@ internal data class FlintState(
     val page: Page = Page.Home, val notice: String = "", val online: Boolean = false,
     val conversations: List<Conversation> = emptyList(), val active: Conversation? = null,
     val messages: List<ChatMessage> = emptyList(), val older: String = "", val loadingHistory: Boolean = false,
-    val draft: Draft = Draft(), val sending: Boolean = false, val importing: Boolean = false,
+    val historyError: Boolean = false,
+    val draft: Draft = Draft(), val sending: Set<String> = emptySet(), val importing: String = "",
     val search: List<SearchHit> = emptyList(), val searchTarget: String = "",
     val searchCursor: String = "", val searching: Boolean = false, val findingPeople: Boolean = false,
     val pendingFriends: Set<String> = emptySet(), val addingFriends: Set<String> = emptySet(),
@@ -61,7 +62,12 @@ internal data class FlintState(
     val swatches: Int = 0, val theme: ThemeMode = ThemeMode.System,
     val captureAudio: Boolean = false, val captureFps: Int = 30,
     val volume: Float = 100f, val inputVolume: Float = 100f
-)
+) {
+    /** True when the active conversation itself has a send in flight. */
+    val sendingHere get() = active != null && active.id in sending
+    /** True when the active conversation itself is importing files. */
+    val importingHere get() = active != null && active.id == importing
+}
 
 internal class FlintModel private constructor(application: Application, initial: FlintState?, restoreSession: Boolean) :
     AndroidViewModel(application) {
@@ -72,6 +78,8 @@ internal class FlintModel private constructor(application: Application, initial:
     private val api = OrbitApi(SessionStore(application))
     private val calls by lazy { CallSession.get(application) }
     private val prefs = application.getSharedPreferences("appearance", 0)
+    private val incomingNotifier = IncomingCallNotifier(application)
+    private var notifiedIncoming = ""
     private val mutable = MutableStateFlow(initial ?: FlintState(
         theme = ThemeMode.entries.firstOrNull { it.name == prefs.getString("theme", null) }
             ?: if (!prefs.contains("light")) ThemeMode.System
@@ -94,27 +102,41 @@ internal class FlintModel private constructor(application: Application, initial:
     private var callJoining: String? = null
     private var handledInvitation: String? = null
     private var epoch = 0
+    private var historyRevision = 0
     private var captureGeneration = 0L
     private var lastRead: String? = null
     private var current get() = mutable.value
         set(value) {
             mutable.value = value
             sounds.updateRing(ringingCall(value, foreground))
+            updateIncomingNotification(value)
         }
     private val uploaded = mutableMapOf<File, String>()
     private val reactingTo = mutableSetOf<String>()
     private val previewSlots = Semaphore(2)
+    // Shared-media lookups must not starve image/avatar previews.
+    private val attachmentSlots = Semaphore(2)
     private val previews = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
+    // Shared-media cells re-entered composition used to refetch every message.
+    private val sharedAttachmentsCache = object : LruCache<String, List<Attachment>>(64) {}
+    private val mediaSaves = mutableMapOf<File, Int>()
 
     override fun onCleared() {
         sounds.stop()
+        incomingNotifier.cancel()
+        current.media?.file?.let(::releaseViewerFile)
         previews.evictAll()
         super.onCleared()
     }
 
-    init { if (restoreSession) restore() }
+    init {
+        // Drafts live in memory only, so every file left in the staging directory after a
+        // process death is an orphan.
+        runCatching { File(application.cacheDir, "imports").listFiles()?.forEach { it.delete() } }
+        if (restoreSession) restore()
+    }
 
     fun restore() = action {
         val user = api.restore()
@@ -136,11 +158,31 @@ internal class FlintModel private constructor(application: Application, initial:
 
     fun setForeground(value: Boolean) {
         foreground = value
-        if (!value) {
-            sounds.stop()
-            current = current.copy(incoming = null)
-        }
+        if (!value) sounds.stop()
+        sounds.updateRing(ringingCall(current, value))
+        updateIncomingNotification(current)
         checkConnection()
+    }
+
+    /** The invitation survives backgrounding; it rings through the notification instead. */
+    private fun updateIncomingNotification(state: FlintState) {
+        val invite = state.incoming
+        val wanted = if (!foreground && invite != null) invite.id else ""
+        if (wanted == notifiedIncoming) return
+        notifiedIncoming = wanted
+        if (wanted.isEmpty()) incomingNotifier.cancel()
+        else incomingNotifier.show(invite!!,
+            state.conversations.firstOrNull { it.id == invite.conversation }?.person?.name ?: "Incoming call")
+    }
+
+    fun declineInvitation(id: String) {
+        if (current.incoming?.id != id) return
+        answer(false)
+    }
+
+    /** The server already stopped ringing: drop the dialog without another request. */
+    fun expireInvitation(id: String) {
+        if (current.incoming?.id == id) current = current.copy(incoming = null)
     }
 
     private fun checkConnection() {
@@ -160,13 +202,14 @@ internal class FlintModel private constructor(application: Application, initial:
                 try {
                     synchronize(full = true)
                     api.events().conflate().collect { event ->
-                        if (event == "connected") {
+                        if (event.type == "connected") {
                             retry = 1000L
                             current = current.copy(online = true)
                         }
-                        if (event.startsWith("friend.") || event == "connected") refreshFriends(report = false)
+                        if (event.type.startsWith("friend.") || event.type == "connected") refreshFriends(report = false)
                         delay(120)
-                        synchronize(full = !event.startsWith("message.") && !event.startsWith("reaction."))
+                        synchronize(full = !event.type.startsWith("message.") && !event.type.startsWith("reaction."))
+                        reconcile(event.messageId)
                     }
                 } catch (failure: CancellationException) { throw failure }
                 catch (_: Exception) { current = current.copy(online = false) }
@@ -175,6 +218,17 @@ internal class FlintModel private constructor(application: Application, initial:
                 retry = (retry * 2).coerceAtMost(30_000L)
             }
         }
+    }
+
+    /** Applies an event payload to an already loaded row instead of refetching the page. */
+    private suspend fun reconcile(messageId: String) {
+        if (messageId.isEmpty() || current.active == null || current.messages.none { it.id == messageId }) return
+        val started = epoch
+        val updated = try { ChatMessage.from(api.call("GET", "messages/$messageId")) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { return }
+        if (started != epoch) return
+        current = current.copy(messages = reconcileMessage(current.messages, updated))
     }
 
     private suspend fun synchronize(full: Boolean) {
@@ -190,9 +244,13 @@ internal class FlintModel private constructor(application: Application, initial:
                 emptyList()
             }
             if (epoch != started) return
-            current = current.copy(incoming = invitations.firstOrNull {
-                it.state == "ringing" && it.caller != user.id && it.id != handledInvitation
-            })
+            val invite = invitations.firstOrNull {
+                it.state == "ringing" && it.caller != user.id && it.id != handledInvitation && !it.expired()
+            }
+            if (BuildConfig.DEBUG) runCatching {
+                android.util.Log.d("FlintEvents", "invitations=${invitations.size} incoming=${invite != null}")
+            }
+            current = current.copy(incoming = invite)
             val active = current.call
             if (active != null) {
                 val remote = invitations.firstOrNull { it.id == active.id }
@@ -207,12 +265,10 @@ internal class FlintModel private constructor(application: Application, initial:
         val active = current.active ?: return
         val latest = api.messages(active.id)
         if (epoch != started || current.active?.id != active.id) return
-        val lowerBound = latest.messages.firstOrNull()?.time.orEmpty()
-        val previous = if (lowerBound.isEmpty()) emptyList() else current.messages.filter { it.time < lowerBound }
-        val updated = (previous + latest.messages).distinctBy(ChatMessage::id)
-        if (updated != current.messages) {
-            current = current.copy(messages = updated, older = if (previous.isEmpty()) latest.cursor else current.older)
-            if (current.page == Page.Chats) markRead(active, updated)
+        val merged = mergeLatestPage(current.messages, latest.messages, latest.cursor, current.older)
+        if (merged.messages !== current.messages) {
+            current = current.copy(messages = merged.messages, older = merged.older)
+            if (current.page == Page.Chats) markRead(active, merged.messages)
         }
     }
 
@@ -246,12 +302,16 @@ internal class FlintModel private constructor(application: Application, initial:
         drafts.values.flatMap(Draft::files).forEach { it.file.delete() }
         drafts.clear()
         previews.evictAll()
+        sharedAttachmentsCache.evictAll()
+        current.media?.file?.let(::releaseViewerFile)
         uploaded.clear()
         current = current.copy(user = null, busy = true, active = null, call = null, incoming = null, online = false,
             conversations = emptyList(), messages = emptyList(), media = null, friends = emptyList(),
             search = emptyList(), contacts = emptyList(), requests = emptyList(), draft = Draft(), page = Page.Home, notice = "",
             searchCursor = "", searching = false, findingPeople = false, pendingFriends = emptySet(), addingFriends = emptySet(),
-            callStatus = "", connected = false, muted = true, camera = false, sharing = false)
+            callStatus = "", connected = false, muted = true, camera = false, sharing = false,
+            // An in-flight send/import skips its own reset once the epoch moves on.
+            sending = emptySet(), importing = "", loadingHistory = false, historyError = false, older = "")
         action {
             try { api.signOut() } finally { current = current.copy(busy = false) }
         }
@@ -270,15 +330,31 @@ internal class FlintModel private constructor(application: Application, initial:
         if (current.active?.id == conversation.id) return
         history?.cancel()
         current = current.copy(active = conversation, messages = emptyList(), older = "", loadingHistory = true,
-            draft = drafts[conversation.id] ?: Draft(), search = emptyList(), searchTarget = "")
+            historyError = false, draft = drafts[conversation.id] ?: Draft(), search = emptyList(), searchTarget = "")
+        loadHistory(conversation, ++historyRevision)
+    }
+
+    fun retryHistory() {
+        val conversation = current.active ?: return
+        if (current.loadingHistory) return
+        current = current.copy(loadingHistory = true, historyError = false)
+        loadHistory(conversation, ++historyRevision)
+    }
+
+    private fun loadHistory(conversation: Conversation, revision: Int) {
         history = action {
             try {
                 val result = api.messages(conversation.id)
-                if (current.active?.id != conversation.id) return@action
+                if (revision != historyRevision || current.active?.id != conversation.id) return@action
                 current = current.copy(messages = result.messages, older = result.cursor)
                 markRead(conversation, result.messages)
+            } catch (failure: Exception) {
+                if (revision == historyRevision && current.active?.id == conversation.id)
+                    current = current.copy(historyError = true)
+                throw failure
             } finally {
-                if (current.active?.id == conversation.id) current = current.copy(loadingHistory = false)
+                if (revision == historyRevision && current.active?.id == conversation.id)
+                    current = current.copy(loadingHistory = false)
             }
         }
     }
@@ -295,14 +371,16 @@ internal class FlintModel private constructor(application: Application, initial:
         val conversation = current.active ?: return
         val cursor = current.older
         if (cursor.isEmpty() || current.loadingHistory) return
+        val revision = ++historyRevision
         current = current.copy(loadingHistory = true)
         history = action {
             try {
                 val result = api.messages(conversation.id, cursor)
-                if (current.active?.id != conversation.id) return@action
-                current = current.copy(messages = (result.messages + current.messages).distinctBy(ChatMessage::id), older = result.cursor)
+                if (revision != historyRevision || current.active?.id != conversation.id) return@action
+                current = current.copy(messages = mergeOlderPage(current.messages, result.messages), older = result.cursor)
             } finally {
-                if (current.active?.id == conversation.id) current = current.copy(loadingHistory = false)
+                if (revision == historyRevision && current.active?.id == conversation.id)
+                    current = current.copy(loadingHistory = false)
             }
         }
     }
@@ -317,12 +395,12 @@ internal class FlintModel private constructor(application: Application, initial:
             draft(current.draft.copy(text = text, nonce = UUID.randomUUID().toString()))
     }
     fun reply(message: ChatMessage?) {
-        if (!current.sending) draft(current.draft.copy(quote = message, editing = "", nonce = UUID.randomUUID().toString()))
+        if (!current.sendingHere) draft(current.draft.copy(quote = message, editing = "", nonce = UUID.randomUUID().toString()))
     }
     fun edit(message: ChatMessage) {
-        if (!current.sending && current.draft.files.isEmpty()) draft(current.draft.copy(text = message.body, quote = null, editing = message.id))
+        if (!current.sendingHere && current.draft.files.isEmpty()) draft(current.draft.copy(text = message.body, quote = null, editing = message.id))
     }
-    fun cancelEdit() { if (!current.sending) draft(Draft()) }
+    fun cancelEdit() { if (!current.sendingHere) draft(Draft()) }
 
     fun microphonePermissionDenied() {
         current = current.copy(notice = "Allow microphone access to record voice messages.")
@@ -331,12 +409,12 @@ internal class FlintModel private constructor(application: Application, initial:
     suspend fun recordVoice(finish: Deferred<Boolean>, onStarted: () -> Unit) {
         val thread = current.active?.id ?: return
         val started = epoch
-        if (current.importing || current.sending || current.call != null ||
+        if (current.importingHere || current.sendingHere || current.call != null ||
             current.draft.editing.isNotBlank() || current.draft.files.isNotEmpty()) return
         try {
             captureVoice(context, finish, onStarted) { file ->
                 val sameDraft = epoch == started && current.active?.id == thread && current.page == Page.Chats &&
-                    !current.importing && !current.sending && current.draft.editing.isBlank() && current.draft.files.size < 10
+                    !current.importingHere && !current.sendingHere && current.draft.editing.isBlank() && current.draft.files.size < 10
                 if (sameDraft) draft(current.draft.copy(files = current.draft.files + file, nonce = UUID.randomUUID().toString()))
                 sameDraft
             }
@@ -352,10 +430,10 @@ internal class FlintModel private constructor(application: Application, initial:
 
     fun stage(uris: List<Uri>) {
         val active = current.active ?: return
-        if (current.sending || current.importing || current.draft.editing.isNotEmpty() ||
+        if (current.sendingHere || current.importingHere || current.draft.editing.isNotEmpty() ||
             current.draft.files.any(StagedFile::recordedVoice)) return
         val started = epoch
-        current = current.copy(importing = true)
+        current = current.copy(importing = active.id)
         action {
             val pending = ArrayList<StagedFile>()
             try {
@@ -365,7 +443,7 @@ internal class FlintModel private constructor(application: Application, initial:
                 pending.clear()
             } finally {
                 pending.forEach { it.file.delete() }
-                if (epoch == started) current = current.copy(importing = false)
+                if (epoch == started) current = current.copy(importing = if (current.importing == active.id) "" else current.importing)
             }
         }
     }
@@ -394,7 +472,7 @@ internal class FlintModel private constructor(application: Application, initial:
     }
 
     fun remove(file: StagedFile) {
-        if (current.sending) return
+        if (current.sendingHere) return
         file.file.delete()
         uploaded.remove(file.file)
         draft(current.draft.copy(files = current.draft.files - file, nonce = UUID.randomUUID().toString()))
@@ -403,9 +481,9 @@ internal class FlintModel private constructor(application: Application, initial:
     fun send() {
         val active = current.active ?: return
         val original = current.draft
-        if (current.sending || current.importing || original.text.isBlank() && original.files.isEmpty()) return
+        if (current.sendingHere || current.importingHere || original.text.isBlank() && original.files.isEmpty()) return
         val started = epoch
-        current = current.copy(sending = true)
+        current = current.copy(sending = current.sending + active.id)
         action {
             try {
                 val message = if (original.editing.isNotEmpty()) ChatMessage.from(api.call("PATCH", "messages/${original.editing}",
@@ -425,7 +503,7 @@ internal class FlintModel private constructor(application: Application, initial:
                 if (next.text.isNotEmpty()) drafts[active.id] = next
                 if (current.active?.id == active.id) current = current.copy(draft = next,
                     messages = (current.messages.filterNot { it.id == message.id } + message).sortedBy(ChatMessage::time))
-            } finally { if (epoch == started) current = current.copy(sending = false) }
+            } finally { if (epoch == started) current = current.copy(sending = current.sending - active.id) }
         }
     }
 
@@ -511,13 +589,16 @@ internal class FlintModel private constructor(application: Application, initial:
         current.messages.firstOrNull { it.id == messageId }?.let {
             return if (it.deleted) emptyList() else it.attachments
         }
+        sharedAttachmentsCache.get(messageId)?.let { return it }
         return try {
-            previewSlots.withPermit {
+            attachmentSlots.withPermit {
                 val message = api.call("GET", "messages/$messageId")
                 if (epoch != started || current.active?.id != conversation ||
                     message.string("direct_conversation_id") != conversation) return@withPermit emptyList()
                 val original = ChatMessage.from(message)
-                if (original.deleted) emptyList() else original.attachments
+                (if (original.deleted) emptyList() else original.attachments).also {
+                    sharedAttachmentsCache.put(messageId, it)
+                }
             }
         } catch (failure: CancellationException) { throw failure }
         catch (_: Exception) { emptyList() }
@@ -669,19 +750,28 @@ internal class FlintModel private constructor(application: Application, initial:
         }
 
     fun open(file: Attachment) {
-        mediaJob?.cancel()
+        closeMedia()
         if (file.video && current.user != null) {
             current = current.copy(media = MediaFile(file), notice = "")
             return
         }
         mediaJob = action {
             val owner = current.user?.id ?: return@action
-            val destination = if (file.audio) audioFile(file) else {
-                val folder = withContext(Dispatchers.IO) { File(context.cacheDir, "media/$owner").apply { mkdirs() } }
-                require(file.id == UUID.fromString(file.id).toString())
-                File(folder, file.id).also { api.download(file, it) }
+            val folder = withContext(Dispatchers.IO) { File(context.cacheDir, "media/$owner").apply { mkdirs() } }
+            require(file.id == UUID.fromString(file.id).toString())
+            // The viewer owns its copy. Inline audio can keep using the checksum cache.
+            val destination = File.createTempFile("viewer-", ".media", folder)
+            try {
+                if (file.audio) {
+                    val cached = audioFile(file)
+                    withContext(Dispatchers.IO) { cached.copyTo(destination, overwrite = true) }
+                } else {
+                    api.download(file, destination)
+                }
+                if (current.user?.id == owner) current = current.copy(media = MediaFile(file, destination), notice = "")
+            } finally {
+                if (current.media?.file != destination) destination.delete()
             }
-            if (current.user?.id == owner) current = current.copy(media = MediaFile(file, destination), notice = "")
         }
     }
 
@@ -692,12 +782,20 @@ internal class FlintModel private constructor(application: Application, initial:
 
     suspend fun videoFile(file: Attachment): File {
         val owner = current.user?.id ?: throw IOException("Sign in to play the video.")
+        val viewer = current.media?.takeIf { it.attachment == file }
+            ?: throw CancellationException("This video is no longer open.")
         require(file.video && file.id == UUID.fromString(file.id).toString())
-        val target = withContext(Dispatchers.IO) {
-            File(File(context.cacheDir, "media/$owner").apply { mkdirs() }, file.id)
+        val directory = withContext(Dispatchers.IO) { File(context.cacheDir, "media/$owner").apply { mkdirs() } }
+        val target = File.createTempFile("viewer-", ".media", directory)
+        try {
+            api.download(file, target)
+            if (current.media !== viewer || current.user?.id != owner)
+                throw CancellationException("This video is no longer open.")
+            current = current.copy(media = viewer.copy(file = target))
+            return target
+        } finally {
+            if (current.media?.file != target) target.delete()
         }
-        api.download(file, target)
-        return target
     }
 
     suspend fun audioFile(file: Attachment): File {
@@ -722,7 +820,16 @@ internal class FlintModel private constructor(application: Application, initial:
         }
         return target
     }
-    fun closeMedia() { mediaJob?.cancel(); current = current.copy(media = null, notice = "") }
+    fun closeMedia() {
+        mediaJob?.cancel()
+        val file = current.media?.file
+        current = current.copy(media = null, notice = "")
+        file?.let(::releaseViewerFile)
+    }
+    private fun releaseViewerFile(file: File) {
+        if (file !in mediaSaves) file.delete()
+    }
+
     fun saveMedia(uri: Uri) {
         val media = current.media ?: return
         val file = media.file
@@ -731,8 +838,19 @@ internal class FlintModel private constructor(application: Application, initial:
             return
         }
         action {
-            writeAttachment(file, uri)
-            current = current.copy(notice = "Attachment saved.")
+            val started = epoch
+            mediaSaves[file] = (mediaSaves[file] ?: 0) + 1
+            try {
+                writeAttachment(file, uri)
+                if (started == epoch) current = current.copy(notice = "Attachment saved.")
+            } finally {
+                val count = mediaSaves.getValue(file)
+                if (count > 1) mediaSaves[file] = count - 1
+                else {
+                    mediaSaves.remove(file)
+                    if (current.media?.file != file) releaseViewerFile(file)
+                }
+            }
         }
     }
 
@@ -794,9 +912,12 @@ internal class FlintModel private constructor(application: Application, initial:
     fun setVolume(value: Float, input: Boolean) {
         if (input) current = current.copy(inputVolume = value) else current = current.copy(volume = value)
         prefs.edit().putFloat(if (input) "inputVolume" else "volume", value).apply()
-        current.call?.let {
-            if (input) bridge("rtcInputGain", JSONObject().put("id", it.id).put("percent", value))
-            else bridge("rtcVolumes", JSONObject().put("id", it.id).put("screen", value / 100f).put("voice", value / 100f))
+        val invite = current.call ?: return
+        // The call can end between the slider release and this request; a volume
+        // change must never throw into the Compose callback.
+        action(report = false) {
+            if (input) bridge("rtcInputGain", JSONObject().put("id", invite.id).put("percent", value))
+            else bridge("rtcVolumes", JSONObject().put("id", invite.id).put("screen", value / 100f).put("voice", value / 100f))
         }
     }
     fun stopMicrophoneTest() = Unit
@@ -805,10 +926,15 @@ internal class FlintModel private constructor(application: Application, initial:
         if (current.call != null) return
         val id = UUID.randomUUID().toString()
         val started = epoch
-        current = current.copy(call = CallInvite(id, conversation.id, current.user?.id.orEmpty(), "ringing"),
+        // An outgoing call and a ringing invitation cannot share the screen or the
+        // ringtone; hide and decline the invitation before starting.
+        val ringing = current.incoming
+        if (ringing != null) handledInvitation = ringing.id
+        current = current.copy(incoming = null, call = CallInvite(id, conversation.id, current.user?.id.orEmpty(), "ringing"),
             callStatus = "Calling ${conversation.person.name}…")
         action {
             try {
+                if (ringing != null) runCatching { api.callAction(ringing.conversation, ringing.id, "decline") }
                 val call = api.callAction(conversation.id, id, "start")
                 if (epoch != started || current.call?.id != id) return@action
                 if (call.state == "accepted") join(call, started) else waitForCall(call, started)
@@ -825,9 +951,14 @@ internal class FlintModel private constructor(application: Application, initial:
         val incoming = current.incoming ?: return
         val started = epoch
         handledInvitation = incoming.id
+        val previous = if (accept) current.call?.takeIf { it.id != incoming.id } else null
+        // One media owner at a time: end the active call before answering another,
+        // otherwise its room, microphone and foreground service stay live orphaned.
+        previous?.let(::discardCall)
         current = current.copy(incoming = null, call = if (accept) incoming else current.call)
         action {
             try {
+                if (previous != null) runCatching { api.callAction(previous.conversation, previous.id, "end") }
                 val answer = api.callAction(incoming.conversation, incoming.id, if (accept) "accept" else "decline")
                 if (accept) join(answer, started)
             } catch (failure: Exception) {
@@ -867,10 +998,9 @@ internal class FlintModel private constructor(application: Application, initial:
             val grant = api.mediaToken(invite.conversation, codecs)
             if (current.call?.id != invite.id || epoch != started) return
             check(foreground) { "Open Flint to join the call." }
-            val origin = Uri.parse(grant.getString("server_url"))
-            if (origin.scheme != "wss" || origin.host != "ghostdrive.zapto.org" || origin.port != 9447 ||
-                origin.userInfo != null || origin.query != null || origin.fragment != null)
-                throw IOException("Untrusted media server")
+            val serverUrl = grant.getString("server_url")
+            if (!isTrustedMediaOrigin(serverUrl, BuildConfig.MEDIA_ORIGIN)) throw IOException("Untrusted media server")
+            val origin = Uri.parse(serverUrl)
             bridge("rtcConnect", JSONObject().put("id", invite.id).put("url", origin.toString())
                 .put("token", grant.getString("participant_token")).put("microphone", false)
                 .put("inputVolume", current.inputVolume))
@@ -907,6 +1037,12 @@ internal class FlintModel private constructor(application: Application, initial:
         val invite = current.call ?: return@action
         bridge("rtcMute", JSONObject().put("id", invite.id).put("muted", !current.muted))
     }
+    fun switchCamera() = action {
+        val invite = current.call ?: return@action
+        val camera = JSONObject(calls.request("rtcState", invite.id)).optJSONObject("camera")
+        if (camera?.string("phase") != "active") return@action
+        bridge("rtcCameraSwitch", JSONObject().put("id", invite.id).put("generation", camera.getLong("generation")))
+    }
     fun toggleVideo(camera: Boolean) = action {
         val invite = current.call ?: return@action
         val source = if (camera) "camera" else "screen"
@@ -916,6 +1052,7 @@ internal class FlintModel private constructor(application: Application, initial:
                 .put("generation", value?.optLong("generation") ?: captureGeneration))
             return@action
         }
+        captureGeneration = maxOf(captureGeneration, value?.optLong("generation") ?: 0L)
         val generation = ++captureGeneration
         bridge("rtcCaptureRequest", JSONObject().put("id", invite.id).put("source", source).put("generation", generation))
         bridge("rtcVideo", JSONObject().put("id", invite.id).put("camera", camera).put("generation", generation)

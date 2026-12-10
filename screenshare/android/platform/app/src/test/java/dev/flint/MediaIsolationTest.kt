@@ -2,6 +2,7 @@ package dev.flint
 
 import android.app.Activity
 import android.content.Intent
+import android.util.DisplayMetrics
 import io.livekit.android.audio.AudioBufferCallback
 import io.livekit.android.room.Room
 import io.livekit.android.room.participant.*
@@ -29,6 +30,7 @@ class MediaIsolationTest {
         val participant=mock(LocalParticipant::class.java)
         val module=mock(livekit.org.webrtc.audio.JavaAudioDeviceModule::class.java)
         val microphone=mock(LocalAudioTrack::class.java)
+        val cameraTrack=mock(LocalVideoTrack::class.java)
         val bridge: RealtimeBridge
         var cameraPublished=false
         var screenPublished=false
@@ -53,7 +55,7 @@ class MediaIsolationTest {
         suspend fun publications() {
             val camera=mock(LocalTrackPublication::class.java)
             val screen=mock(LocalTrackPublication::class.java)
-            `when`(camera.track).thenReturn(mock(LocalVideoTrack::class.java))
+            `when`(camera.track).thenReturn(cameraTrack)
             `when`(screen.track).thenReturn(mock(VideoTrack::class.java))
             `when`(participant.getTrackPublication(any(Track.Source::class.java) ?: Track.Source.CAMERA)).thenAnswer {
                 when(it.getArgument<Track.Source>(0)) {
@@ -76,9 +78,9 @@ class MediaIsolationTest {
         fun request(source:String,generation:Long) {
             bridge.request("rtcCaptureRequest","""{"id":"fixture","source":"$source","generation":$generation}""")
         }
-        fun start(source:String,generation:Long) {
+        fun start(source:String,generation:Long,resolution:String="640x480",fps:Int=30) {
             request(source,generation)
-            bridge.request("rtcVideo","""{"id":"fixture","camera":${source=="camera"},"generation":$generation,"device":"","resolution":"640x480","fps":30,"bitrate":1000000,"codec":"h264","captureAudio":false}""")
+            bridge.request("rtcVideo","""{"id":"fixture","camera":${source=="camera"},"generation":$generation,"device":"","resolution":"$resolution","fps":$fps,"bitrate":1000000,"codec":"h264","captureAudio":false}""")
         }
         fun consent(generation:Long,result:Int=Activity.RESULT_OK) {
             bridge.screenResult("fixture",generation,result,if(result==Activity.RESULT_OK) mock(Intent::class.java) else null)
@@ -102,6 +104,26 @@ class MediaIsolationTest {
         assertEquals(25.0,f.state().getDouble("inputGainPercent"),0.0)
         f.bridge.destroy()
     }
+    @Test fun switchingUsesThePublishedCameraAndRejectsAnOldGeneration()=runTest {
+        val f = Fixture(this)
+        f.publications()
+        `when`(f.activity.isRtcPreviewVisible()).thenReturn(true)
+        `when`(f.cameraTrack.options).thenReturn(LocalVideoTrackOptions(position = CameraPosition.FRONT))
+        f.start("camera", 7)
+        advanceUntilIdle()
+        assertTrue(f.cameraPublished)
+        clearInvocations(f.participant, f.cameraTrack)
+
+        assertEquals("OK", f.bridge.request("rtcCameraSwitch", """{"id":"fixture","generation":6}"""))
+        advanceUntilIdle()
+        verifyNoInteractions(f.cameraTrack)
+        assertEquals("OK", f.bridge.request("rtcCameraSwitch", """{"id":"fixture","generation":7}"""))
+        advanceUntilIdle()
+        verify(f.cameraTrack).switchCamera(null, CameraPosition.BACK)
+        verify(f.participant, never()).setCameraEnabled(anyBoolean())
+        assertEquals("active", f.state().getJSONObject("camera").getString("phase"))
+        f.bridge.destroy()
+    }
     @Test fun cameraStopDoesNotDisableScreenPublication()=runTest {
         val f=Fixture(this);f.publications()
         f.start("screen",1);f.consent(1);f.start("camera",2);f.stop("camera",2)
@@ -109,6 +131,41 @@ class MediaIsolationTest {
         assertTrue(f.screenPublished);assertFalse(f.cameraPublished)
         assertEquals("active",f.state().getJSONObject("screen").getString("phase"))
         verify(f.participant,never()).setMicrophoneEnabled(anyBoolean())
+        f.bridge.destroy()
+    }
+
+    @Test fun sourceScreenPublishesNativeDimensionsAndRequestedFpsOnEachStart() = runTest {
+        val f = Fixture(this)
+        f.publications()
+        val metrics = DisplayMetrics().apply { widthPixels = 1080; heightPixels = 2340 }
+        `when`(f.activity.displayMetrics()).thenReturn(metrics)
+
+        f.start("screen", 1, resolution = "source", fps = 60)
+        f.consent(1)
+        advanceUntilIdle()
+        assertTrue(f.screenPublished)
+        verify(f.participant).screenShareTrackCaptureDefaults = LocalVideoTrackOptions(
+            isScreencast = true,
+            position = CameraPosition.FRONT,
+            captureParams = VideoCaptureParameter(2340, 1080, 60, false)
+        )
+        verify(f.participant).screenShareTrackPublishDefaults = VideoTrackPublishDefaults(
+            videoCodec = "h264", simulcast = false, videoEncoding = VideoEncoding(1_000_000, 60)
+        )
+
+        f.stop("screen", 1)
+        assertFalse(f.screenPublished)
+        metrics.widthPixels = 1920
+        metrics.heightPixels = 1080
+        f.start("screen", 2, resolution = "source", fps = 30)
+        f.consent(2)
+        advanceUntilIdle()
+        assertTrue(f.screenPublished)
+        verify(f.participant).screenShareTrackCaptureDefaults = LocalVideoTrackOptions(
+            isScreencast = true,
+            position = CameraPosition.FRONT,
+            captureParams = VideoCaptureParameter(1920, 1080, 30, false)
+        )
         f.bridge.destroy()
     }
     @Test fun screenStopLeavesCameraAndVoicePublishedAndMutedStateSurvivesCameraStop()=runTest {
@@ -472,4 +529,12 @@ class MediaIsolationTest {
         f.bridge.destroy()
     }
 
+    @Test fun cameraStartsWhenNoRemoteParticipantHasJoinedYet()=runTest {
+        val f=Fixture(this); f.publications()
+        `when`(f.room.remoteParticipants).thenReturn(emptyMap())
+        f.start("camera",1)
+        assertTrue(f.cameraPublished)
+        assertEquals("active",f.state().getJSONObject("camera").getString("phase"))
+        f.bridge.destroy()
+    }
 }

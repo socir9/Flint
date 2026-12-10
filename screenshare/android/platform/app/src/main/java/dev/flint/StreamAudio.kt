@@ -26,6 +26,8 @@ internal class StreamAudio @JvmOverloads constructor(private val activity: RtcHo
     private val outputClosed = CompletableDeferred<Unit>()
     private val cleanupErrors = mutableListOf<Exception>()
     private val closedGain = MicrophoneGain().also { it.retire() }
+    private val callbacksInFlight = java.util.concurrent.atomic.AtomicInteger()
+    private val callbacksDrained = Object()
     private val captured = java.util.concurrent.atomic.AtomicLong(0)
     private val nonzero = java.util.concurrent.atomic.AtomicLong(0)
     @Volatile private var peak = 0
@@ -61,6 +63,12 @@ internal class StreamAudio @JvmOverloads constructor(private val activity: RtcHo
                             closedGain.onBuffer(originalBuffer,audioFormat,channelCount,sampleRate,bytesRead,captureTimeNs)
                             return null
                         }
+                        callbacksInFlight.incrementAndGet()
+                        try {
+                        if (closed) {
+                            closedGain.onBuffer(originalBuffer,audioFormat,channelCount,sampleRate,bytesRead,captureTimeNs)
+                            return null
+                        }
                         val response = try { input.onBufferRequest(originalBuffer,audioFormat,channelCount,sampleRate,bytesRead,captureTimeNs) }
                             catch (_: Exception) { captureState="unavailable"; null }
                         val pcm=response?.byteBuffer?.duplicate()?.order(java.nio.ByteOrder.nativeOrder())
@@ -77,6 +85,9 @@ internal class StreamAudio @JvmOverloads constructor(private val activity: RtcHo
                         val now=android.os.SystemClock.elapsedRealtime()
                         if(now-lastLog>5000) {lastLog=now;android.util.Log.i("FlintAudio","screen_capture frames=${captured.get()} nonzero=${nonzero.get()} peak=$peak state=$captureState")}
                         return response
+                        } finally {
+                            if (callbacksInFlight.decrementAndGet() == 0) synchronized(callbacksDrained) { callbacksDrained.notifyAll() }
+                        }
                     }
                 }))
             }
@@ -125,6 +136,21 @@ internal class StreamAudio @JvmOverloads constructor(private val activity: RtcHo
         // Continuations may close Room/FGS. Never invoke them under StreamAudio's monitor.
         if (ready) outputClosed.complete(Unit)
     }
+    private fun awaitCapturerCallbacksDrained() {
+        // Bounded: a stuck callback must not block the cleanup forever. The callback never
+        // takes the StreamAudio monitor, so waiting here (under it) cannot deadlock.
+        val deadline = System.nanoTime() + 1_000_000_000L
+        synchronized(callbacksDrained) {
+            while (callbacksInFlight.get() > 0) {
+                val remaining = (deadline - System.nanoTime()) / 1_000_000
+                if (remaining <= 0) return
+                try { callbacksDrained.wait(remaining) } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt(); return
+                }
+            }
+        }
+    }
+
     fun close(): List<Exception> {
         val errors = synchronized(this) { closeLocked() }
         signalClosed()
@@ -174,6 +200,7 @@ internal class StreamAudio @JvmOverloads constructor(private val activity: RtcHo
             // This idempotent fence still targets only the captured old Room.
             module.setAudioRecordEnabled(false)
         } else cleanup.step("stream.output") { cleanupErrors.addAll(unpublish.run()) }
+        awaitCapturerCallbacksDrained()
         cleanup.step("stream.capturer") { input?.releaseAudioResources() }
             .step("stream.adm.disable", retry = true) { module.setAudioRecordEnabled(false) }
         cleanupErrors.addAll(cleanup.run())

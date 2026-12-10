@@ -1,0 +1,397 @@
+//! Desktop history regression and opt-in measurements with Slint's software renderer.
+//! The same fixture can run against the original UI with `--cfg flint_history_baseline`
+//! passed to the final test crate using `cargo rustc --test chat-history-scale -- ...`.
+#![allow(unexpected_cfgs)]
+
+use slint::{
+    platform::{
+        software_renderer::{MinimalSoftwareWindow, RepaintBufferType, Rgb565Pixel},
+        Platform, WindowAdapter,
+    },
+    ComponentHandle, Model, ModelRc, VecModel,
+};
+use std::{
+    cell::Cell,
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+slint::include_modules!();
+
+#[cfg(not(flint_history_baseline))]
+#[path = "../src/chat/history_window.rs"]
+mod history_window;
+
+const WIDTH: usize = 1000;
+const HEIGHT: usize = 740;
+
+struct Headless {
+    window: Rc<MinimalSoftwareWindow>,
+    clock: Rc<Cell<Duration>>,
+}
+
+impl Platform for Headless {
+    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+        Ok(self.window.clone())
+    }
+
+    fn duration_since_start(&self) -> Duration {
+        self.clock.get()
+    }
+}
+
+struct Fixture {
+    app: AppWindow,
+    window: Rc<MinimalSoftwareWindow>,
+    clock: Rc<Cell<Duration>>,
+    pixels: Vec<Rgb565Pixel>,
+}
+
+impl Fixture {
+    fn new() -> Result<Self, Box<dyn std::error::Error>> {
+        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        let clock = Rc::new(Cell::new(Duration::ZERO));
+        slint::platform::set_platform(Box::new(Headless {
+            window: window.clone(),
+            clock: clock.clone(),
+        }))?;
+        let app = AppWindow::new()?;
+        #[cfg(not(flint_history_baseline))]
+        history_window::setup(&app);
+        app.set_login_visible(false);
+        app.set_page(1);
+        app.set_chat_active_id("history-scale".into());
+        window.set_size(slint::LogicalSize::new(WIDTH as f32, HEIGHT as f32));
+        Ok(Self {
+            app,
+            window,
+            clock,
+            pixels: vec![Rgb565Pixel::default(); WIDTH * HEIGHT],
+        })
+    }
+
+    fn load(&self, model: Rc<VecModel<ChatMessage>>) {
+        self.app.set_chat_messages(ModelRc::from(model));
+        self.publish();
+    }
+
+    fn publish(&self) {
+        self.app
+            .set_chat_content_revision(self.app.get_chat_content_revision().wrapping_add(1));
+    }
+
+    fn settle(&mut self) -> [f64; 6] {
+        // Run deferred geometry updates without adding 80ms of wall time for animation.
+        let mut frames = [0.0; 6];
+        for (frame, advance) in frames.iter_mut().zip([1, 16, 16, 96, 16, 96]) {
+            self.clock
+                .set(self.clock.get() + Duration::from_millis(advance));
+            slint::platform::update_timers_and_animations();
+            self.window.request_redraw();
+            let start = Instant::now();
+            let rendered = self.window.draw_if_needed(|renderer| {
+                renderer.render(&mut self.pixels, WIDTH);
+            });
+            assert!(rendered, "fixture requested a software frame");
+            *frame = start.elapsed().as_secs_f64() * 1000.0;
+            slint::platform::update_timers_and_animations();
+        }
+        frames
+    }
+
+    fn jump(&self, id: i32) {
+        self.app.set_chat_jump_id(id);
+        self.app
+            .set_chat_jump_revision(self.app.get_chat_jump_revision().wrapping_add(1));
+    }
+
+    fn active_count(&self) -> usize {
+        #[cfg(not(flint_history_baseline))]
+        return self.app.get_chat_history_rows().row_count();
+        #[cfg(flint_history_baseline)]
+        return self.app.get_chat_messages().row_count();
+    }
+
+    fn measure(
+        &mut self,
+        operation: &str,
+        rows: usize,
+        change: impl FnOnce(&Self) -> Result<(), slint::PlatformError>,
+    ) -> Result<(), slint::PlatformError> {
+        let start = Instant::now();
+        change(self)?;
+        let frames = self.settle();
+        let wall = start.elapsed().as_secs_f64() * 1000.0;
+        let frames = frames
+            .iter()
+            .map(|frame| format!("{frame:.3}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        println!(
+            "history-scale variant={} rows={rows} operation={operation} wall_ms={wall:.3} frame_ms={frames} active_rows={}",
+            if cfg!(flint_history_baseline) { "baseline" } else { "virtual" },
+            self.active_count(),
+        );
+        Ok(())
+    }
+}
+
+fn message(id: i32) -> ChatMessage {
+    let lines = if id % 17 == 0 {
+        7
+    } else {
+        id.rem_euclid(5) + 1
+    };
+    let body = (0..lines)
+        .map(|line| format!("Message {id}, line {line}: Synthetic desktop history."))
+        .collect::<Vec<_>>()
+        .join("\n");
+    ChatMessage {
+        id,
+        body: body.into(),
+        author: "Fixture".into(),
+        time: "12:00".into(),
+        outgoing: id % 3 == 0,
+        grouped: id % 4 != 0,
+        date_label: if id % 47 == 0 {
+            "Monday".into()
+        } else {
+            "".into()
+        },
+        ..Default::default()
+    }
+}
+
+fn history(first: i32, last: i32) -> Rc<VecModel<ChatMessage>> {
+    Rc::new(VecModel::from(
+        (first..=last).map(message).collect::<Vec<_>>(),
+    ))
+}
+
+#[test]
+#[cfg(not(flint_history_baseline))]
+fn virtual_history_keeps_far_jump_and_prepend_anchor_bounded(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut fixture = Fixture::new()?;
+    fixture.load(history(100, 1099));
+    fixture.app.show()?;
+    fixture.settle();
+    let bottom = fixture.app.get_chat_scroll_position();
+    assert!((bottom + fixture.app.get_chat_scroll_range()).abs() < 2.0);
+    assert!((1..80).contains(&fixture.active_count()));
+
+    let target = 417;
+    assert!(!fixture
+        .app
+        .get_chat_history_rows()
+        .iter()
+        .any(|row| row.id == target));
+    fixture.jump(target);
+    fixture.settle();
+    let jumped = fixture.app.get_chat_scroll_position();
+    assert!(jumped > bottom + 4000.0);
+    assert_eq!(fixture.app.get_chat_history_highlight(), target);
+    assert!(fixture
+        .app
+        .get_chat_history_rows()
+        .iter()
+        .any(|row| row.id == target));
+    assert!((1..80).contains(&fixture.active_count()));
+
+    // Move again after the jump, so the prepend must preserve the reader's new position.
+    fixture.app.set_chat_scroll_position(jumped - 37.0);
+    fixture.settle();
+    let position = fixture.app.get_chat_scroll_position();
+    assert!((position - jumped + 37.0).abs() < 2.0);
+    let rows = fixture.app.get_chat_history_rows();
+    let window_origin = fixture.app.get_chat_history_top();
+    let first = rows
+        .row_data(0)
+        .expect("jump must mount a history window")
+        .id;
+    // The prepended page is hundreds of rows away from the displayed window.
+    fixture.load(history(91, 1099));
+    fixture.app.set_chat_prepend_revision(1);
+    fixture.settle();
+    let next = fixture.app.get_chat_history_rows();
+    assert_eq!(
+        next.row_data(0).expect("history must remain visible").id,
+        first
+    );
+    let next_position = fixture.app.get_chat_scroll_position();
+    let next_origin = fixture.app.get_chat_history_top();
+    assert!(next_position < position);
+    assert!((position + window_origin - next_position - next_origin).abs() < 2.0);
+    assert!((1..80).contains(&fixture.active_count()));
+    Ok(())
+}
+
+#[test]
+#[cfg(not(flint_history_baseline))]
+fn nearby_scroll_keeps_rows_and_in_place_changes_reach_the_projection(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut fixture = Fixture::new()?;
+    let model = history(1, 100);
+    fixture.load(model.clone());
+    fixture.app.show()?;
+    fixture.settle();
+    fixture.settle();
+    let mounted_ids = |app: &AppWindow| {
+        app.get_chat_history_rows()
+            .iter()
+            .map(|row| row.id)
+            .collect::<Vec<_>>()
+    };
+    let initial_projection = fixture.app.get_chat_history_rows();
+    let initial_ids = mounted_ids(&fixture.app);
+    let bottom = fixture.app.get_chat_scroll_position();
+    let step = fixture.app.get_chat_history_viewport_height() / 3.0;
+    fixture.app.set_chat_scroll_position(bottom + step);
+    fixture.settle();
+    assert!((fixture.app.get_chat_scroll_position() - bottom - step).abs() < 2.0);
+    assert!(fixture.app.get_chat_history_rows() == initial_projection);
+    assert_eq!(
+        mounted_ids(&fixture.app),
+        initial_ids,
+        "nearby scrolling keeps the delegates mounted"
+    );
+
+    let id = initial_ids[initial_ids.len() / 2];
+    let index = usize::try_from(id - 1)?;
+    let mut edited = model.row_data(index).unwrap();
+    edited.author = "Edited author".into();
+    model.set_row_data(index, edited.clone());
+    fixture.publish();
+    fixture.settle();
+    assert!(fixture
+        .app
+        .get_chat_history_rows()
+        .iter()
+        .any(|row| row.id == id && row.author == edited.author));
+
+    fixture.jump(40);
+    fixture.settle();
+    let mid_projection = fixture.app.get_chat_history_rows();
+    let mid_ids = mounted_ids(&fixture.app);
+    assert!(mid_ids.contains(&40));
+    let index = 39;
+    let mut edited = model.row_data(index).unwrap();
+    edited.time = "12:01".into();
+    model.set_row_data(index, edited.clone());
+    model.push(message(101));
+    fixture.settle();
+    assert!(fixture.app.get_chat_history_rows() == mid_projection);
+    assert_eq!(mounted_ids(&fixture.app), mid_ids);
+    assert!(
+        fixture
+            .app
+            .get_chat_history_rows()
+            .iter()
+            .any(|row| row.id == edited.id && row.time == edited.time),
+        "a count change refreshes the projection independently of the content revision"
+    );
+    Ok(())
+}
+
+#[test]
+#[cfg(not(flint_history_baseline))]
+fn mounted_actions_are_rejected_after_scope_or_model_changes(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut fixture = Fixture::new()?;
+    let model = history(1, 200);
+    fixture.load(model.clone());
+    fixture.app.show()?;
+    fixture.settle();
+    let scope = fixture.app.get_chat_active_id();
+    let id = fixture.app.get_chat_history_rows().row_data(0).unwrap().id;
+    assert!(fixture
+        .app
+        .invoke_chat_history_action_valid(scope.clone(), id));
+
+    model.push(message(201));
+    assert!(
+        fixture
+            .app
+            .invoke_chat_history_action_valid(scope.clone(), id),
+        "a tail append preserves the identity of a held row"
+    );
+    let bottom = fixture.app.get_chat_scroll_position();
+    fixture
+        .app
+        .window()
+        .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+            position: slint::LogicalPosition::new(800.0, 400.0),
+            delta_x: 0.0,
+            delta_y: 120.0,
+        });
+    fixture.settle();
+    assert!(fixture.app.get_chat_scroll_position() > bottom + 30.0);
+
+    // Reject a gesture before the deferred viewport consumes the change.
+    fixture.load(history(1, 200));
+    assert!(!fixture
+        .app
+        .invoke_chat_history_action_valid(scope.clone(), id));
+    fixture.settle();
+    let next = fixture.app.get_chat_history_rows().row_data(0).unwrap().id;
+    assert!(fixture
+        .app
+        .invoke_chat_history_action_valid(scope.clone(), next));
+    fixture.app.set_chat_active_id("other conversation".into());
+    assert!(!fixture.app.invoke_chat_history_action_valid(scope, next));
+    assert!(!fixture
+        .app
+        .invoke_chat_history_action_valid("other conversation".into(), next));
+    assert_ne!(
+        fixture.app.get_chat_history_scope(),
+        fixture.app.get_chat_active_id(),
+        "the old projection cannot be the view for another scope"
+    );
+    fixture.load(Rc::new(VecModel::default()));
+    fixture.settle();
+    assert_eq!(
+        fixture.active_count(),
+        0,
+        "an empty conversation retains no old rows"
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "launch a fresh headless process per FLINT_HISTORY_BENCH_ROWS value (100, 1000, or 10000)"]
+fn measure_desktop_history_scale() -> Result<(), Box<dyn std::error::Error>> {
+    let count: i32 = std::env::var("FLINT_HISTORY_BENCH_ROWS")?.parse()?;
+    assert!([100, 1_000, 10_000].contains(&count));
+    let mut fixture = Fixture::new()?;
+    let model = history(1, count);
+    let rows = model.row_count();
+    fixture.measure("cold_open", rows, |fixture| {
+        fixture.load(model.clone());
+        fixture.app.show()
+    })?;
+    fixture.measure("append", rows + 1, |fixture| {
+        model.push(message(count + 1));
+        fixture.publish();
+        Ok(())
+    })?;
+    fixture.measure("far_scroll", rows + 1, |fixture| {
+        fixture
+            .app
+            .set_chat_scroll_position(-fixture.app.get_chat_scroll_range() * 0.60);
+        Ok(())
+    })?;
+    let target = count / 4;
+    fixture.measure("far_jump", rows + 1, |fixture| {
+        fixture.jump(target);
+        Ok(())
+    })?;
+    fixture.measure("edit", rows + 1, |fixture| {
+        let mut row = message(target);
+        row.body = "Edited message.\n".repeat(10).into();
+        row.edited = true;
+        model.set_row_data((target - 1) as usize, row);
+        fixture.publish();
+        Ok(())
+    })?;
+    Ok(())
+}

@@ -213,6 +213,10 @@ fn main() -> Result {
     window.set_size(slint::LogicalSize::new(1100.0, 740.0));
     app.show()?;
     render(&window)?;
+    pump_until(
+        || app.get_login_visible() && !app.get_login_busy(),
+        "Fresh fixture did not finish its startup session check",
+    )?;
     app.set_login_identifier(alice_name.clone().into());
     app.set_login_password(password.clone().into());
     app.set_login_remember(true);

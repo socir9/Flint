@@ -27,7 +27,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -166,7 +169,8 @@ internal fun Credentials(state: FlintState, model: FlintModel) {
                     }
                 }
                 Text(localNotice.ifBlank { state.notice }, Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 8.dp), color = colors.onSurfaceVariant,
+                    .padding(horizontal = 24.dp, vertical = 8.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite }, color = colors.onSurfaceVariant,
                     fontSize = 11.sp, textAlign = TextAlign.Center)
             }
         }

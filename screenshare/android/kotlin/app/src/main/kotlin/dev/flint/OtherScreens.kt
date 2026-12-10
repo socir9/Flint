@@ -47,10 +47,11 @@ import androidx.compose.ui.window.DialogProperties
 import java.nio.ByteBuffer
 
 @Composable
-internal fun HomeScreen(state: FlintState, model: FlintModel, start: () -> Unit) {
+internal fun HomeScreen(state: FlintState, model: FlintModel, start: () -> Unit,
+    fullscreen: Boolean, setFullscreen: (Boolean) -> Unit) {
     val call = state.call
     if (call != null) {
-        CallScreen(state, model)
+        CallScreen(state, model, fullscreen, setFullscreen)
         return
     }
     var joinNotice by rememberSaveable { mutableStateOf(false) }
@@ -152,26 +153,39 @@ internal fun CallPicker(state: FlintState, close: () -> Unit, call: (Conversatio
 }
 
 @Composable
-private fun CallScreen(state: FlintState, model: FlintModel) {
+private fun CallScreen(state: FlintState, model: FlintModel, full: Boolean, setFullscreen: (Boolean) -> Unit) {
     val session = CallSession.get(androidx.compose.ui.platform.LocalContext.current)
     val remote = state.conversations.firstOrNull { it.id == state.call?.conversation }?.person
-    var full by rememberSaveable { mutableStateOf(false) }
     var volumes by rememberSaveable { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
+    val view = androidx.compose.ui.platform.LocalView.current
+    val window = (androidx.compose.ui.platform.LocalContext.current as? androidx.activity.ComponentActivity)?.window
+    // Real fullscreen: the toolbar is hidden by the host and the system bars follow this flag.
+    DisposableEffect(full, window) {
+        val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
+        if (full) controller?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        else controller?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        onDispose { controller?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
+    }
+    DisposableEffect(Unit) { onDispose { setFullscreen(false) } }
     Column(Modifier.fillMaxSize().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (state.connected) {
                 Box(Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp))) {
-                    FramePreview({ session.bridge.frame() }, Modifier.fillMaxSize())
+                    FramePreview({ session.bridge.frame() }, Modifier.fillMaxSize(),
+                        recycle = { session.bridge.recycleFrame(it) })
                     if (state.camera || state.sharing) FramePreview({ session.bridge.localFrame() },
                         Modifier.align(Alignment.BottomEnd).padding(10.dp).size(120.dp, 72.dp).clip(RoundedCornerShape(9.dp)),
                         width = 480, height = 270)
-                    FlintAction({ full = !full }, Modifier.align(Alignment.TopEnd).size(48.dp)) {
+                    FlintAction({ setFullscreen(!full) }, Modifier.align(Alignment.TopEnd).size(48.dp)) {
                         FlintIcon(if (full) R.drawable.flint_reduce else R.drawable.flint_expand,
                             if (full) "Exit fullscreen" else "Fullscreen", Modifier.size(24.dp), colors.onSurfaceVariant)
                     }
                 }
             }
+                    if (state.camera) FlintAction({ model.switchCamera() }, Modifier.align(Alignment.TopStart).size(48.dp)) {
+                        FlintIcon(R.drawable.flint_refresh, "Switch camera", Modifier.size(24.dp), colors.onSurfaceVariant)
+                    }
             if (!full && !state.camera && !state.sharing) {
                 Column(Modifier.align(if (state.connected) Alignment.TopCenter else Alignment.Center),
                     horizontalAlignment = Alignment.CenterHorizontally) {
@@ -221,21 +235,26 @@ private fun CallControl(icon: Int, label: String, modifier: Modifier, selected: 
 }
 
 @Composable
-private fun FramePreview(frame: () -> ByteArray?, modifier: Modifier, width: Int = 960, height: Int = 540) {
+private fun FramePreview(frame: () -> ByteArray?, modifier: Modifier, width: Int = 960, height: Int = 540,
+    recycle: ((ByteArray) -> Unit)? = null) {
     val nextFrame by rememberUpdatedState(frame)
+    val nextRecycle by rememberUpdatedState(recycle)
     AndroidView(factory = { context ->
         object : ImageView(context) {
             private var bitmap: Bitmap? = null
-            private var previous: ByteArray? = null
             private val tick = object : Runnable {
                 override fun run() {
-                    if (!isAttachedToWindow || visibility != View.VISIBLE) return
+                    // isShown covers window visibility: a stopped activity keeps the
+                    // view attached, and polling there would only wake the UI thread.
+                    if (!isAttachedToWindow || !isShown) return
                     val pixels = nextFrame()
-                    if (pixels != null && pixels !== previous && pixels.size == width * height * 4) {
+                    if (pixels != null && pixels.size == width * height * 4) {
                         val target = bitmap ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap = it }
                         target.copyPixelsFromBuffer(ByteBuffer.wrap(pixels))
+                        // The producer hands each buffer out once; returning it after the
+                        // copy lets the bounded pool reuse it instead of the GC.
+                        nextRecycle?.invoke(pixels)
                         if (drawable == null) setImageBitmap(target) else invalidate()
-                        previous = pixels
                     }
                     postDelayed(this, 24)
                 }
@@ -246,8 +265,17 @@ private fun FramePreview(frame: () -> ByteArray?, modifier: Modifier, width: Int
                 removeCallbacks(tick)
                 setImageDrawable(null)
                 bitmap = null
-                previous = null
                 super.onDetachedFromWindow()
+            }
+            override fun onWindowVisibilityChanged(visibility: Int) {
+                super.onWindowVisibilityChanged(visibility)
+                removeCallbacks(tick)
+                if (visibility == View.VISIBLE && isAttachedToWindow) post(tick)
+            }
+            override fun onVisibilityChanged(changedView: View, visibility: Int) {
+                super.onVisibilityChanged(changedView, visibility)
+                removeCallbacks(tick)
+                if (visibility == View.VISIBLE && isAttachedToWindow && windowVisibility == View.VISIBLE) post(tick)
             }
         }.apply { scaleType = ImageView.ScaleType.FIT_CENTER }
     }, modifier = modifier)
@@ -350,7 +378,7 @@ private fun Toggle(title: String, description: String, icon: Int, checked: Boole
 @Composable
 private fun Volume(title: String, description: String, level: Float, change: (Float) -> Unit) {
     var preview by remember { mutableStateOf<Float?>(null) }
-    val shown = preview ?: level
+    val shown = (preview ?: level).coerceIn(0f, 100f)
     val colors = MaterialTheme.colorScheme
     FlintPanel(Modifier.fillMaxWidth().heightIn(min = 128.dp)) {
         Row(Modifier.padding(16.dp)) {
@@ -361,7 +389,7 @@ private fun Volume(title: String, description: String, level: Float, change: (Fl
                     Text("${shown.toInt()}%", color = colors.primary, fontSize = 14.sp)
                 }
                 Text(description, fontSize = 12.sp, color = colors.onSurfaceVariant)
-                Slider(shown, { preview = it }, valueRange = 0f..150f, onValueChangeFinished = {
+                Slider(shown, { preview = it }, valueRange = 0f..100f, onValueChangeFinished = {
                     preview?.let(change)
                     preview = null
                 })

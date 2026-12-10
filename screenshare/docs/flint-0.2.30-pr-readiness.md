@@ -1,0 +1,53 @@
+# Flint — weryfikacja kandydata z audytu 0.2.30
+
+Kod dostarczonych lokalnie artefaktów pochodzi z `776c4495bb262227bba23712955e265c28d20715`. Treść kodu w PR odpowiada temu commitowi. Historia źródłowa i surowy materiał z urządzeń pozostają w archiwum operatora. Ten raport zawiera zagregowane wyniki i plan wydania.
+
+## Zakres zmian
+
+- Desktop ogranicza liczbę renderowanych wierszy czatu do widoku z buforem. Zachowuje pozycję przewijania i kotwicę, edycje, reakcje, dociąganie kart oraz tożsamość gestów podczas zmian modelu.
+- Android porządkuje synchronizację WebSocket, połączenia i cykl życia mediów. Przełącza aktywny track kamery i ustala poprawne wymiary wyświetlacza oraz docelowy FPS przed publikacją ekranu.
+- Windows i Android przeszły próby rzeczywistego odbioru zmieniających się klatek. Po każdym zatrzymaniu projekcji znikał stary obraz, a ponowne udostępnienie wymagało nowej zgody.
+
+## Wyniki
+
+W porównywalnym natywnym oknie Windows z FemtoVG/OpenGL dla syntetycznej historii 10 000 wiadomości mediana otwarcia spadła z 2,22 s do 31 ms, dopisania ze 135 do 7,5 ms, a P95 od wejścia do renderu ze 175 do 6,6 ms. W końcowej powtórce krótka historia miała 351 ms CPU na sekundę przewijania wobec 790 ms przed poprawką w osobnej serii A/B. Pierwotna baza wynosiła 248 ms/s. Są to pomiary modelu i renderowania UI z kontrolowanymi danymi.
+
+- Windows — 141 regresji klienta i 103 testy aktualizacji. Podpisany runtime oraz instalator zweryfikowano z istniejącym prywatnym publisherem.
+- Linux — testy układu historii, headless UI i próba Qt/X11 w Xvfb. Podpis Ed25519 manifestu obejmuje pakiet przejściowy `orbitchat-rust`. Pakiet `flint-chat` pozostaje ścieżką bezpośredniej instalacji.
+- Android — 131 testów wspólnych, 30 Kotlin i 38 instrumentacyjnych. Trzy ABI APK sprawdzono względem przypiętego certyfikatu wydania i konfiguracji produkcyjnej.
+- Interop — aplikacja na emulatorze i fizycznym Samsungu wysłała zmieniające się klatki do Windows w obu cyklach start–stop. Windows odtworzył fazy z emulatora w produkcyjnym komponencie Slint offscreen. H.264 w kierunku Windows → Android również został zdekodowany.
+
+## Bramy publikacji
+
+- Stabilny kanał natywny już publikuje 0.2.30, a jego podpisany ZIP ma inną sumę niż lokalny RC. Adres wydania jest zajęty. Updater porównuje rosnący SemVer, więc zainstalowana wersja 0.2.30 nie przyjmie drugiego zestawu pod tym numerem. Lokalny pakiet przejściowy Arch ma również niższy `pkgrel` od publicznego. Należy wybrać następny wolny numer, podnieść produkty i przebudować oraz podpisać końcowe pliki.
+- Kotlin nosi ID `dev.flint.kotlin`. Istniejący kanał mobilny ma `dev.flint` i dotychczasowy kanał aktualizacji. Zgodny certyfikat nie zmienia ID aplikacji. Wydanie aktualizacji mobilnej dla obecnej floty wymaga pakietu `dev.flint` z wyższym `versionCode` albo osobno zatwierdzonej i przetestowanej migracji do Kotlin.
+- Fizyczny pulpit Linux, interaktywny upgrade Windows i pełny scenariusz rollbacku na zainstalowanej poprzedniej wersji stanowią osobne próby przed publikacją.
+
+## Plan wydania i rollback
+
+1. Po przejściu CI i review zatwierdzić dokładny commit wydania, przydzielić wolny numer natywny i wybrać ścieżkę Androida. Odczytać bieżące manifesty ponownie. Zarchiwizować podpisane stable i wersjonowane manifesty, dokładne bajty pakietów poprzedniej wersji, publiczne odciski certyfikatów i sumy.
+2. Przebudować natywne artefakty pod nowym numerem. Zweryfikować jeden commit, wersję, aliasy, podpisy, Arch bridge oraz SHA-256 i SHA-512. Użyć istniejącego zaufania i ważnych metadanych. Zweryfikować dostępność podpisanego rollbacku dla każdej wspieranej wersji wejściowej Linuksa.
+3. Na osobnych kopiach aktualnych instalacji przeprowadzić aktualizację i wymuszoną awarię startu. Na Windows potwierdzić AppId, zachowany profil, weryfikację starego helpera, nonce potwierdzenia startu i przywrócenie po awarii. Na Linuksie potwierdzić przejście pakietem `orbitchat-rust`, ten sam profil oraz transakcję pacman z podpisanym rollbackiem dokładnej wersji wejściowej. Na Androidzie zweryfikować PackageManager, zgodność ID/podpisu, wyższy code i zachowanie danych na odtwarzalnej kopii.
+4. Po osobnej zgodzie operatora umieścić zweryfikowane artefakty pod nowymi niezmiennymi URL, odczytać publiczne sumy i podpisy, a na końcu atomowo przełączyć odpowiedni stabilny manifest. Mobilny manifest pozostaje osobnym krokiem. Sprawdzić klienta przed i po aktualizacji przez jego rzeczywistą ścieżkę.
+5. Jeśli pojawi się regresja, wstrzymać kolejne instalacje przez przywrócenie poprzedniego, wciąż ważnego manifestu stable. Dla stanowisk już po aktualizacji użyć potwierdzonego odzyskania lokalnego lub podpisać znany dobry kod pod kolejnym rosnącym numerem. Na Androidzie plan odzyskania musi zachować ID i podpis oraz zgodne `versionCode`. Zachować wadliwe artefakty pod dotychczasowym URL do analizy.
+
+## Test Evidence
+
+```json
+{
+  "version": 1,
+  "tests": [
+    {"platform":"Windows","kind":"automated","area":"client","command":"cargo test --offline --locked --manifest-path screenshare/Cargo.toml --workspace --bin screenshare --test chat-history-scale --test chat-history-scroll --test chat-hover --test thumbnail_viewport --features synthetic-media-tests","environment":"Windows x86_64, Slint headless, desktopowa część RC","result":"PASS","source":"self-reported","artifact":"screenshare/docs/flint-0.2.30-pr-readiness.md"},
+    {"platform":"Windows","kind":"automated","area":"client","command":"cargo test --offline --locked --manifest-path screenshare/Cargo.toml -p orbitchat-update-core -p orbitchat-update -p orbitchat-release","environment":"Windows, testy native updater i release-tool","result":"PASS","source":"self-reported","artifact":"screenshare/docs/flint-0.2.30-pr-readiness.md"},
+    {"platform":"Linux","kind":"automated","area":"visual","command":"cargo build --offline --locked --release --workspace --manifest-path screenshare/Cargo.toml; screenshare --verify-ui; screenshare --verify-media; uruchomienie okna z Qt/X11 w izolowanym Xvfb","environment":"Arch Linux x86_64 w Dockerze","result":"PASS","source":"self-reported","artifact":"screenshare/docs/flint-0.2.30-pr-readiness.md"},
+    {"platform":"Other","kind":"automated","area":"client","command":"gradle -p screenshare/android/platform --offline --no-daemon :app:testReleaseUnitTest; gradle -p screenshare/android/kotlin --offline --no-daemon :app:testDebugUnitTest :app:assembleDebugAndroidTest; adb shell am instrument -w dev.flint.kotlin.test/androidx.test.runner.AndroidJUnitRunner","environment":"JDK 17 i Android API 36 AVD, 131 testów wspólnych, 30 Kotlin, 38 instrumentacyjnych","result":"PASS","source":"self-reported","artifact":"screenshare/docs/flint-0.2.30-pr-readiness.md"},
+    {"platform":"Other","kind":"manual","area":"integration","command":"Rozpocząć lokalną rozmowę z natywnym peerem Windows. Wybrać kontrolowaną aplikację wzorca. Potwierdzić cztery fazy RGB po stronie odbiornika, nacisnąć Stop, potwierdzić zwolnienie klatki i powtórzyć cykl.","environment":"Własny AVD i fizyczny Samsung, lokalny LiveKit","result":"PASS","source":"self-reported","artifact":"screenshare/docs/flint-0.2.30-pr-readiness.md"},
+    {"platform":"Windows","kind":"automated","area":"infrastructure","command":"orbitchat-release verify-manifest --config screenshare/update-core/update-trust.json --manifest native-update-manifest.json; weryfikacja Authenticode i SHA-256/512 artefaktów; apksigner verify --verbose --print-certs dla trzech ABI","environment":"Podpisane lokalne artefakty RC, istniejące przypięte klucze","result":"PASS","source":"self-reported","artifact":"screenshare/docs/flint-0.2.30-pr-readiness.md"}
+  ],
+  "limitations": [
+    "Próby transportu korzystały z kontrolowanych danych i lokalnego backendu. Render Windows z emulatora potwierdzono offscreen.",
+    "Interaktywna aktualizacja istniejącej instalacji i odzyskanie całej floty stanowią bramy następnego wydania.",
+    "Kanał natywny ma już inną wersję 0.2.30. Kotlin ma odrębne ID aplikacji od obecnego kanału mobilnego."
+  ]
+}
+```
