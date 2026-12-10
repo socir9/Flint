@@ -233,6 +233,8 @@ private fun SignedIn(state: FlintState, model: FlintModel, setDrawerEdge: (Boole
     val scope = rememberCoroutineScope()
     val drawer = remember(scope) { FlintDrawerState(scope) }
     var start by rememberSaveable { mutableStateOf(false) }
+    var callFullscreen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(state.call) { if (state.call == null) callFullscreen = false }
     val pageState = rememberSaveableStateHolder()
     val snackbar = remember { SnackbarHostState() }
     SideEffect { setDrawerEdge(!drawer.open && state.media == null) }
@@ -256,7 +258,7 @@ private fun SignedIn(state: FlintState, model: FlintModel, setDrawerEdge: (Boole
         val drawerWidth = minOf(288.dp, (maxWidth - 48.dp).coerceAtLeast(0.dp))
         val drawerPixels = with(LocalDensity.current) { drawerWidth.toPx() }
         Column(Modifier.fillMaxSize().drawerSwipe(drawer, drawerPixels)) {
-            Toolbar(state, drawer.open, toggle = { drawer.settle(!drawer.open) }, navigate = model::page)
+            if (!callFullscreen) Toolbar(state, drawer.open, toggle = { drawer.settle(!drawer.open) }, navigate = model::page)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 FlintDrawer(drawer, drawerPixels, drawer = {
                     DrawerSheet(state, drawerWidth, navigate = { page ->
@@ -278,7 +280,7 @@ private fun SignedIn(state: FlintState, model: FlintModel, setDrawerEdge: (Boole
                             label = "page") { page ->
                             pageState.SaveableStateProvider(page) {
                                 when (page) {
-                                    Page.Home -> HomeScreen(state, model) { start = true }
+                                    Page.Home -> HomeScreen(state, model, { start = true }, callFullscreen) { callFullscreen = it }
                                     Page.Chats -> ChatScreen(state, model)
                                     Page.Settings -> SettingsScreen(state, model)
                                     Page.Updates -> UpdatesScreen()

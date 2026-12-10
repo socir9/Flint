@@ -44,10 +44,11 @@ import androidx.compose.ui.window.DialogProperties
 import java.nio.ByteBuffer
 
 @Composable
-internal fun HomeScreen(state: FlintState, model: FlintModel, start: () -> Unit) {
+internal fun HomeScreen(state: FlintState, model: FlintModel, start: () -> Unit,
+    fullscreen: Boolean, setFullscreen: (Boolean) -> Unit) {
     val call = state.call
     if (call != null) {
-        CallScreen(state, model)
+        CallScreen(state, model, fullscreen, setFullscreen)
         return
     }
     var joinNotice by rememberSaveable { mutableStateOf(false) }
@@ -149,12 +150,21 @@ internal fun CallPicker(state: FlintState, close: () -> Unit, call: (Conversatio
 }
 
 @Composable
-private fun CallScreen(state: FlintState, model: FlintModel) {
+private fun CallScreen(state: FlintState, model: FlintModel, full: Boolean, setFullscreen: (Boolean) -> Unit) {
     val session = CallSession.get(androidx.compose.ui.platform.LocalContext.current)
     val remote = state.conversations.firstOrNull { it.id == state.call?.conversation }?.person
-    var full by rememberSaveable { mutableStateOf(false) }
     var volumes by rememberSaveable { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
+    val view = androidx.compose.ui.platform.LocalView.current
+    val window = (androidx.compose.ui.platform.LocalContext.current as? androidx.activity.ComponentActivity)?.window
+    // Real fullscreen: the toolbar is hidden by the host and the system bars follow this flag.
+    DisposableEffect(full, window) {
+        val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
+        if (full) controller?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        else controller?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        onDispose { controller?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
+    }
+    DisposableEffect(Unit) { onDispose { setFullscreen(false) } }
     Column(Modifier.fillMaxSize().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (state.connected) {
@@ -164,7 +174,7 @@ private fun CallScreen(state: FlintState, model: FlintModel) {
                     if (state.camera || state.sharing) FramePreview({ session.bridge.localFrame() },
                         Modifier.align(Alignment.BottomEnd).padding(10.dp).size(120.dp, 72.dp).clip(RoundedCornerShape(9.dp)),
                         width = 480, height = 270)
-                    FlintAction({ full = !full }, Modifier.align(Alignment.TopEnd).size(48.dp)) {
+                    FlintAction({ setFullscreen(!full) }, Modifier.align(Alignment.TopEnd).size(48.dp)) {
                         FlintIcon(if (full) R.drawable.flint_reduce else R.drawable.flint_expand,
                             if (full) "Exit fullscreen" else "Fullscreen", Modifier.size(24.dp), colors.onSurfaceVariant)
                     }

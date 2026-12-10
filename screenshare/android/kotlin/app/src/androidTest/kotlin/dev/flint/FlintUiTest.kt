@@ -486,6 +486,20 @@ class FlintUiTest {
     }
 
     @Test
+    fun fullscreenHidesTheToolbarUntilItIsLeft() {
+        val me = Person("me", "sam", "Sam", "", "")
+        val other = Person("peer", "lee", "Lee", "", "")
+        val thread = Conversation("thread", other)
+        show(FlintState(restoring = false, user = me, call = CallInvite("call", thread.id, other.id, "accepted"),
+            connected = true, callStatus = "Connected", conversations = listOf(thread)))
+        compose.onNodeWithContentDescription("Open navigation").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Fullscreen").performClick()
+        compose.onNodeWithContentDescription("Open navigation").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Exit fullscreen").performClick()
+        compose.onNodeWithContentDescription("Open navigation").assertIsDisplayed()
+    }
+
+    @Test
     fun anExpiredInvitationClosesItsDialog() {
         val me = Person("me", "sam", "Sam", "", "")
         val other = Person("peer", "lee", "Lee", "", "")
