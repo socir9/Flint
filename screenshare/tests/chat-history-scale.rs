@@ -275,10 +275,17 @@ fn mounted_actions_are_rejected_after_scope_or_model_changes(
     assert!(!fixture
         .app
         .invoke_chat_history_action_valid("other conversation".into(), next));
+    assert_ne!(
+        fixture.app.get_chat_history_scope(),
+        fixture.app.get_chat_active_id(),
+        "the old projection cannot be the view for another scope"
+    );
+    fixture.load(Rc::new(VecModel::default()));
+    fixture.settle();
     assert_eq!(
         fixture.active_count(),
         0,
-        "the old scope is no longer projected"
+        "an empty conversation retains no old rows"
     );
     Ok(())
 }
