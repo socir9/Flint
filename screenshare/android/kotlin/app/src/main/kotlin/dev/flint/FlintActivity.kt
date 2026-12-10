@@ -67,7 +67,9 @@ class FlintActivity : ComponentActivity() {
     @Deprecated("Android permission callback used by the shared Android call engine")
     override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, grants: IntArray) {
         super.onRequestPermissionsResult(code, permissions, grants)
-        calls.bridge.microphonePermissionResult()
+        // Only the RECORD_AUDIO request (code 75 in RealtimeBridge) may resolve the
+        // pending microphone wait; camera (74) and notifications (76) must not.
+        if (code == 75) calls.bridge.microphonePermissionResult()
     }
 
     private fun setDrawerEdge(enabled: Boolean) {

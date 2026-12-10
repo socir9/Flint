@@ -754,9 +754,12 @@ internal class FlintModel private constructor(application: Application, initial:
     fun setVolume(value: Float, input: Boolean) {
         if (input) current = current.copy(inputVolume = value) else current = current.copy(volume = value)
         prefs.edit().putFloat(if (input) "inputVolume" else "volume", value).apply()
-        current.call?.let {
-            if (input) bridge("rtcInputGain", JSONObject().put("id", it.id).put("percent", value))
-            else bridge("rtcVolumes", JSONObject().put("id", it.id).put("screen", value / 100f).put("voice", value / 100f))
+        val invite = current.call ?: return
+        // The call can end between the slider release and this request; a volume
+        // change must never throw into the Compose callback.
+        action(report = false) {
+            if (input) bridge("rtcInputGain", JSONObject().put("id", invite.id).put("percent", value))
+            else bridge("rtcVolumes", JSONObject().put("id", invite.id).put("screen", value / 100f).put("voice", value / 100f))
         }
     }
     fun stopMicrophoneTest() = Unit
@@ -765,10 +768,15 @@ internal class FlintModel private constructor(application: Application, initial:
         if (current.call != null) return
         val id = UUID.randomUUID().toString()
         val started = epoch
-        current = current.copy(call = CallInvite(id, conversation.id, current.user?.id.orEmpty(), "ringing"),
+        // An outgoing call and a ringing invitation cannot share the screen or the
+        // ringtone; hide and decline the invitation before starting.
+        val ringing = current.incoming
+        if (ringing != null) handledInvitation = ringing.id
+        current = current.copy(incoming = null, call = CallInvite(id, conversation.id, current.user?.id.orEmpty(), "ringing"),
             callStatus = "Calling ${conversation.person.name}…")
         action {
             try {
+                if (ringing != null) runCatching { api.callAction(ringing.conversation, ringing.id, "decline") }
                 val call = api.callAction(conversation.id, id, "start")
                 if (epoch != started || current.call?.id != id) return@action
                 if (call.state == "accepted") join(call, started) else waitForCall(call, started)
@@ -785,9 +793,14 @@ internal class FlintModel private constructor(application: Application, initial:
         val incoming = current.incoming ?: return
         val started = epoch
         handledInvitation = incoming.id
+        val previous = if (accept) current.call?.takeIf { it.id != incoming.id } else null
+        // One media owner at a time: end the active call before answering another,
+        // otherwise its room, microphone and foreground service stay live orphaned.
+        previous?.let(::discardCall)
         current = current.copy(incoming = null, call = if (accept) incoming else current.call)
         action {
             try {
+                if (previous != null) runCatching { api.callAction(previous.conversation, previous.id, "end") }
                 val answer = api.callAction(incoming.conversation, incoming.id, if (accept) "accept" else "decline")
                 if (accept) join(answer, started)
             } catch (failure: Exception) {
