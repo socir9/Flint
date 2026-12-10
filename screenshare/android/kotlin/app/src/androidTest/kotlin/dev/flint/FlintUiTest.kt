@@ -435,6 +435,23 @@ class FlintUiTest {
         compose.onNodeWithContentDescription("Attach files").assertIsEnabled()
     }
 
+    @Test
+    fun aRingingCallInTheBackgroundPostsAndClearsItsNotification() {
+        val me = Person("me", "sam", "Sam", "", "")
+        val other = Person("peer", "lee", "Lee", "", "")
+        val thread = Conversation("thread", other)
+        val invite = CallInvite("call-1", thread.id, other.id, "ringing")
+        val model = show(FlintState(restoring = false, user = me, conversations = listOf(thread), incoming = invite))
+        val manager = ApplicationProvider.getApplicationContext<Application>()
+            .getSystemService(android.app.NotificationManager::class.java)
+        compose.runOnIdle { model.setForeground(false) }
+        compose.waitForIdle()
+        check(manager.activeNotifications.any { it.id == IncomingCallNotifier.ID }) { "no incoming-call notification" }
+        compose.runOnIdle { model.setForeground(true) }
+        compose.waitForIdle()
+        check(manager.activeNotifications.none { it.id == IncomingCallNotifier.ID }) { "notification survived foreground" }
+    }
+
     private fun show(state: FlintState): FlintModel {
         val model = FlintModel(ApplicationProvider.getApplicationContext<Application>(), state)
         compose.setContent { FlintApp(model) {} }

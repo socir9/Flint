@@ -72,6 +72,8 @@ internal class FlintModel private constructor(application: Application, initial:
     private val api = OrbitApi(SessionStore(application))
     private val calls by lazy { CallSession.get(application) }
     private val prefs = application.getSharedPreferences("appearance", 0)
+    private val incomingNotifier = IncomingCallNotifier(application)
+    private var notifiedIncoming = ""
     private val mutable = MutableStateFlow(initial ?: FlintState(
         light = prefs.getBoolean("light", false), swatches = prefs.getInt("swatches", 0),
         borderless = prefs.getBoolean("borderless", false), messageAlignment = prefs.getInt("alignment", 1),
@@ -99,6 +101,7 @@ internal class FlintModel private constructor(application: Application, initial:
         set(value) {
             mutable.value = value
             sounds.updateRing(ringingCall(value, foreground))
+            updateIncomingNotification(value)
         }
     private val uploaded = mutableMapOf<File, String>()
     private val reactingTo = mutableSetOf<String>()
@@ -109,6 +112,7 @@ internal class FlintModel private constructor(application: Application, initial:
 
     override fun onCleared() {
         sounds.stop()
+        incomingNotifier.cancel()
         previews.evictAll()
         super.onCleared()
     }
@@ -135,11 +139,26 @@ internal class FlintModel private constructor(application: Application, initial:
 
     fun setForeground(value: Boolean) {
         foreground = value
-        if (!value) {
-            sounds.stop()
-            current = current.copy(incoming = null)
-        }
+        if (!value) sounds.stop()
+        sounds.updateRing(ringingCall(current, value))
+        updateIncomingNotification(current)
         checkConnection()
+    }
+
+    /** The invitation survives backgrounding; it rings through the notification instead. */
+    private fun updateIncomingNotification(state: FlintState) {
+        val invite = state.incoming
+        val wanted = if (!foreground && invite != null) invite.id else ""
+        if (wanted == notifiedIncoming) return
+        notifiedIncoming = wanted
+        if (wanted.isEmpty()) incomingNotifier.cancel()
+        else incomingNotifier.show(invite!!,
+            state.conversations.firstOrNull { it.id == invite.conversation }?.person?.name ?: "Incoming call")
+    }
+
+    fun declineInvitation(id: String) {
+        if (current.incoming?.id != id) return
+        answer(false)
     }
 
     private fun checkConnection() {
