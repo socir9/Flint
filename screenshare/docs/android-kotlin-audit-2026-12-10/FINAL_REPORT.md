@@ -93,8 +93,8 @@ Wyniki końcowe (stan kodu `69112bd`):
 
 | Wariant | Ścieżka | SHA-256 |
 |---------|---------|---------|
-| debug x86_64 | `screenshare/android/kotlin/app/build/outputs/apk/debug/app-x86_64-debug.apk` | `47AA6E92071676E3591ED9B1BCC24407CB6A181BF17BED48E3A70D0D5E9AE137` |
-| release x86_64, podpisany lokalnie kluczem debug (nieopublikowany) | `E:\Temp\opencode\flint-release-x86_64-signed.apk` | `CEF4558FDDC0D2F68AD88995ED13AA2E7547CD226045936F18B261BB72BCE5F2` |
+| debug x86_64 | `screenshare/android/kotlin/app/build/outputs/apk/debug/app-x86_64-debug.apk` | `910EDAA8E99CFE087B6FBF26AB63F5E7721C681D1B8988E4D7FCD1F824B3CF40` |
+| release x86_64, podpisany lokalnie kluczem debug (nieopublikowany) | `E:\Temp\opencode\flint-release-x86_64-signed.apk` | `8C841C87AFC750A726E208FE64778A761A67325A8229A308365E8DB1E07542EC` |
 
 Pakiet `dev.flint.kotlin`, versionCode 20230, versionName `0.2.30-kotlin`, native-code x86_64,
 minSdk 28, targetSdk 35. Oba warianty zainstalowano na `emulator-5554` i uruchomiono do ekranu
