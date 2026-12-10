@@ -228,6 +228,73 @@ fn virtual_history_keeps_far_jump_and_prepend_anchor_bounded(
 
 #[test]
 #[cfg(not(flint_history_baseline))]
+fn nearby_scroll_keeps_rows_and_in_place_changes_reach_the_projection(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut fixture = Fixture::new()?;
+    let model = history(1, 100);
+    fixture.load(model.clone());
+    fixture.app.show()?;
+    fixture.settle();
+    fixture.settle();
+    let mounted_ids = |app: &AppWindow| {
+        app.get_chat_history_rows()
+            .iter()
+            .map(|row| row.id)
+            .collect::<Vec<_>>()
+    };
+    let initial_projection = fixture.app.get_chat_history_rows();
+    let initial_ids = mounted_ids(&fixture.app);
+    let bottom = fixture.app.get_chat_scroll_position();
+    let step = fixture.app.get_chat_history_viewport_height() / 3.0;
+    fixture.app.set_chat_scroll_position(bottom + step);
+    fixture.settle();
+    assert!((fixture.app.get_chat_scroll_position() - bottom - step).abs() < 2.0);
+    assert!(fixture.app.get_chat_history_rows() == initial_projection);
+    assert_eq!(
+        mounted_ids(&fixture.app),
+        initial_ids,
+        "nearby scrolling keeps the delegates mounted"
+    );
+
+    let id = initial_ids[initial_ids.len() / 2];
+    let index = usize::try_from(id - 1)?;
+    let mut edited = model.row_data(index).unwrap();
+    edited.author = "Edited author".into();
+    model.set_row_data(index, edited.clone());
+    fixture.publish();
+    fixture.settle();
+    assert!(fixture
+        .app
+        .get_chat_history_rows()
+        .iter()
+        .any(|row| row.id == id && row.author == edited.author));
+
+    fixture.jump(40);
+    fixture.settle();
+    let mid_projection = fixture.app.get_chat_history_rows();
+    let mid_ids = mounted_ids(&fixture.app);
+    assert!(mid_ids.contains(&40));
+    let index = 39;
+    let mut edited = model.row_data(index).unwrap();
+    edited.time = "12:01".into();
+    model.set_row_data(index, edited.clone());
+    model.push(message(101));
+    fixture.settle();
+    assert!(fixture.app.get_chat_history_rows() == mid_projection);
+    assert_eq!(mounted_ids(&fixture.app), mid_ids);
+    assert!(
+        fixture
+            .app
+            .get_chat_history_rows()
+            .iter()
+            .any(|row| row.id == edited.id && row.time == edited.time),
+        "a count change refreshes the projection independently of the content revision"
+    );
+    Ok(())
+}
+
+#[test]
+#[cfg(not(flint_history_baseline))]
 fn mounted_actions_are_rejected_after_scope_or_model_changes(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut fixture = Fixture::new()?;

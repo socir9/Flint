@@ -16,6 +16,8 @@ use history_layout::HistoryLayout;
 const SPACING: f32 = 6.0;
 const TAIL_PADDING: f32 = 6.0;
 const POSITION_TOLERANCE: f32 = 0.5;
+// Match the near-viewport attachment margin in chat.slint.
+const ATTACHMENT_NEARBY_MARGIN: f32 = 100.0;
 
 #[derive(Default)]
 struct History {
@@ -28,6 +30,7 @@ struct History {
     window: Range<usize>,
     measurements: HashMap<i32, (f32, f32)>,
     ratios: HashMap<(i32, i32), (SharedString, f32)>,
+    content_revision: (i32, i32),
     scroll_revision: i32,
     jump_revision: i32,
     jump_anchor: Option<i32>,
@@ -177,9 +180,13 @@ fn refresh_window(app: &AppWindow, state: &RefCell<History>) {
     let scope = app.get_chat_active_id();
     let jump_revision = app.get_chat_jump_revision();
     let scroll_revision = app.get_chat_scroll_revision();
+    let content_revision = (
+        app.get_chat_media_revision(),
+        app.get_chat_content_revision(),
+    );
     let input = (-app.get_chat_scroll_position()).max(0.0);
     let visual = (-app.get_chat_history_visual_y()).max(0.0);
-    let (old_scope, old_range, range, top, total, target, replace, highlight) = {
+    let (old_scope, old_range, range, top, total, target, replace, update_rows, highlight) = {
         let mut state = state.borrow_mut();
         let old_scope = state.scope.clone();
         let old_range = state.window.clone();
@@ -253,7 +260,27 @@ fn refresh_window(app: &AppWindow, state: &RefCell<History>) {
         };
         let snap = (input - target).abs() >= POSITION_TOLERANCE;
         let y = if snap { target } else { visual };
-        let range = state.layout.range(y, viewport, viewport.max(240.0));
+        // Keep the existing delegates until the viewport approaches their edge.
+        // The inner band covers both thumbnail prefetch and attachment proximity.
+        let required =
+            state
+                .layout
+                .range(y, viewport, (viewport / 2.0).max(ATTACHMENT_NEARBY_MARGIN));
+        let retains_required = !replace
+            && !width_changed
+            && !viewport_changed
+            && old_range.start <= required.start
+            && old_range.end >= required.end
+            && old_range.end <= source.row_count();
+        let range = if retains_required {
+            old_range.clone()
+        } else {
+            state.layout.range(y, viewport, viewport.max(240.0))
+        };
+        let update_rows = replace
+            || count_changed
+            || old_range != range
+            || content_revision != state.content_revision;
         let top = source
             .row_data(range.start)
             .and_then(|row| state.layout.offset(row.id))
@@ -264,18 +291,31 @@ fn refresh_window(app: &AppWindow, state: &RefCell<History>) {
         state.viewport = viewport;
         state.target = target;
         state.window = range.clone();
+        state.content_revision = content_revision;
         state.scroll_revision = scroll_revision;
         state.jump_revision = jump_revision;
         (
-            old_scope, old_range, range, top, total, target, replace, highlight,
+            old_scope,
+            old_range,
+            range,
+            top,
+            total,
+            target,
+            replace,
+            update_rows,
+            highlight,
         )
     };
     let snap = (input - target).abs() >= POSITION_TOLERANCE;
     if snap {
         app.set_chat_history_snap(true);
     }
-    app.set_chat_history_height(total);
-    app.set_chat_history_top(top);
+    if app.get_chat_history_height() != total {
+        app.set_chat_history_height(total);
+    }
+    if app.get_chat_history_top() != top {
+        app.set_chat_history_top(top);
+    }
     if snap {
         app.set_chat_scroll_position(-target);
         let weak = app.as_weak();
@@ -285,17 +325,21 @@ fn refresh_window(app: &AppWindow, state: &RefCell<History>) {
             }
         });
     }
-    let old = app.get_chat_history_rows();
-    let rows = range
-        .clone()
-        .filter_map(|index| source.row_data(index))
-        .collect::<Vec<_>>();
-    remember_ratios(&mut state.borrow_mut(), &rows);
-    expire_rows(app, &old_scope, &old, &rows);
-    if replace || !patch_overlap(&old, old_range, range, &rows) {
-        app.set_chat_history_rows(ModelRc::new(VecModel::from(rows)));
+    if update_rows {
+        let old = app.get_chat_history_rows();
+        let rows = range
+            .clone()
+            .filter_map(|index| source.row_data(index))
+            .collect::<Vec<_>>();
+        remember_ratios(&mut state.borrow_mut(), &rows);
+        expire_rows(app, &old_scope, &old, &rows);
+        if replace || !patch_overlap(&old, old_range, range, &rows) {
+            app.set_chat_history_rows(ModelRc::new(VecModel::from(rows)));
+        }
     }
-    app.set_chat_history_scope(scope.clone());
+    if app.get_chat_history_scope() != scope {
+        app.set_chat_history_scope(scope.clone());
+    }
     if let Some(id) = highlight {
         app.set_chat_history_highlight(id);
         let weak = app.as_weak();

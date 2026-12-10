@@ -767,7 +767,9 @@ pub fn setup(app: &AppWindow) -> Runtime {
             enabled: AppWindow::get_chat_history_virtual,
             rows: AppWindow::get_chat_history_rows,
             index: AppWindow::invoke_chat_history_index,
-            changed: AppWindow::invoke_chat_history_changed,
+            changed: |app| {
+                app.set_chat_content_revision(app.get_chat_content_revision().wrapping_add(1));
+            },
         },
     );
     let weak = app.as_weak();
