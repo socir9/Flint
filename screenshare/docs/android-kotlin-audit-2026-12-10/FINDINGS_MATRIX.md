@@ -334,3 +334,12 @@ In the same phone A / emulator B call:
 - Audio: both participants unmuted; the LiveKit SFU logged MICROPHONE audio tracks from both
   identities (A ...6555..., B ...65a4...) plus B's CAMERA video track.
 So audio and video are published by both sides and decoded by the peer.
+
+## PASS 2 - screen share with device audio (2026-12-10)
+
+On the phone (A) in a call with emulator B: screen share started (consent "Dalej" -> app picker -> "Aparat"), and the LiveKit SFU logged BOTH tracks from A:
+`video SCREEN_SHARE` and `audio SCREEN_SHARE_AUDIO`.
+The receiver-side FFT capture is still pending: the emulator gRPC token file (`running/pid_*.ini`)
+was not present when the capture was attempted, so `capture_output.py` could not authenticate.
+Next: restart the emulator with `-grpc-use-token false` (or read the token while fresh), replay
+the tone and capture B's playout for the FFT with a no-tone control.
