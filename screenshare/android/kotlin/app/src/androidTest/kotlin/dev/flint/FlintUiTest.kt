@@ -452,6 +452,26 @@ class FlintUiTest {
         check(manager.activeNotifications.none { it.id == IncomingCallNotifier.ID }) { "notification survived foreground" }
     }
 
+    @Test
+    fun composerControlsOfferAccessibleTouchTargets() {
+        val me = Person("me", "sam", "Sam", "", "")
+        val other = Person("peer", "lee", "Lee", "", "")
+        val thread = Conversation("thread", other)
+        show(FlintState(restoring = false, user = me, page = Page.Chats,
+            conversations = listOf(thread), active = thread))
+        compose.onNodeWithContentDescription("Attach files").assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithContentDescription("Record voice message").assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+    }
+
+    @Test
+    fun orphanedImportFilesAreClearedOnStart() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val directory = File(app.cacheDir, "imports").apply { mkdirs() }
+        val orphan = File(directory, "orphan.bin").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        show(FlintState(restoring = false))
+        check(!orphan.exists()) { "orphan import survived model start" }
+    }
+
     private fun show(state: FlintState): FlintModel {
         val model = FlintModel(ApplicationProvider.getApplicationContext<Application>(), state)
         compose.setContent { FlintApp(model) {} }

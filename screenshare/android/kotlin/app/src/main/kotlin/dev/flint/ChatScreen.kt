@@ -57,7 +57,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -216,7 +218,8 @@ private fun ConversationView(state: FlintState, model: FlintModel, palette: Chat
         if (reversed.isEmpty()) {
             if (state.loadingHistory) CircularProgressIndicator(Modifier.align(Alignment.Center))
             else if (state.historyError) Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Could not load messages.", color = palette.muted, fontSize = 17.sp)
+                Text("Could not load messages.", color = palette.muted, fontSize = 17.sp,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 TextButton(model::retryHistory) { Text("Retry") }
             }
             else Text("Say hello to ${state.active?.person?.name.orEmpty()}", Modifier.align(Alignment.Center),
@@ -534,9 +537,12 @@ private fun Composer(state: FlintState, model: FlintModel, palette: ChatPalette)
                 verticalAlignment = Alignment.CenterVertically) {
                 val canAttach = draft.editing.isBlank() && !state.sendingHere && !state.importingHere
                 Box {
-                    FlintAction({ attach = true }, Modifier.size(32.dp), enabled = canAttach, radius = 16,
-                        background = palette.foreground.copy(alpha = if (canAttach) 1f else 0.4f)) {
-                        FlintIcon(R.drawable.flint_plus, "Attach files", Modifier.size(23.dp), palette.background)
+                    FlintAction({ attach = true }, Modifier.size(48.dp), enabled = canAttach) {
+                        Box(Modifier.size(32.dp).clip(CircleShape)
+                            .background(palette.foreground.copy(alpha = if (canAttach) 1f else 0.4f)),
+                            contentAlignment = Alignment.Center) {
+                            FlintIcon(R.drawable.flint_plus, "Attach files", Modifier.size(23.dp), palette.background)
+                        }
                     }
                     AttachmentMenu(attach && canAttach, palette.field, palette.line, palette.foreground, palette.muted,
                         onDismiss = { attach = false }, choose = { mimeTypes ->
@@ -563,17 +569,21 @@ private fun Composer(state: FlintState, model: FlintModel, palette: ChatPalette)
                         })
                 }
                 if (canSend) {
-                    FlintAction(model::send, Modifier.size(39.dp), radius = 20, background = palette.foreground) {
-                        FlintIcon(R.drawable.flint_send, if (draft.editing.isNotBlank()) "Save message" else "Send message",
-                            Modifier.size(23.dp), palette.background)
+                    FlintAction(model::send, Modifier.size(48.dp)) {
+                        Box(Modifier.size(39.dp).clip(CircleShape).background(palette.foreground), contentAlignment = Alignment.Center) {
+                            FlintIcon(R.drawable.flint_send, if (draft.editing.isNotBlank()) "Save message" else "Send message",
+                                Modifier.size(23.dp), palette.background)
+                        }
                     }
                 } else {
                     FlintAction({
                         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
                             recording = CompletableDeferred()
                         else permission.launch(Manifest.permission.RECORD_AUDIO)
-                    }, Modifier.size(39.dp), enabled = canRecord) {
-                        FlintIcon(R.drawable.flint_microphone, "Record voice message", Modifier.size(24.dp), palette.muted)
+                    }, Modifier.size(48.dp), enabled = canRecord) {
+                        Box(Modifier.size(39.dp), contentAlignment = Alignment.Center) {
+                            FlintIcon(R.drawable.flint_microphone, "Record voice message", Modifier.size(24.dp), palette.muted)
+                        }
                     }
                 }
             }

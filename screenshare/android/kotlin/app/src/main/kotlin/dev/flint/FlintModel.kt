@@ -109,15 +109,24 @@ internal class FlintModel private constructor(application: Application, initial:
     private val previews = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
+    // Shared-media cells re-entered composition used to refetch every message.
+    private val sharedAttachmentsCache = object : LruCache<String, List<Attachment>>(64) {}
+    private var mediaSaves = 0
 
     override fun onCleared() {
         sounds.stop()
         incomingNotifier.cancel()
+        current.media?.file?.delete()
         previews.evictAll()
         super.onCleared()
     }
 
-    init { if (restoreSession) restore() }
+    init {
+        // Drafts live in memory only, so every file left in the staging directory after a
+        // process death is an orphan.
+        runCatching { File(application.cacheDir, "imports").listFiles()?.forEach { it.delete() } }
+        if (restoreSession) restore()
+    }
 
     fun restore() = action {
         val user = api.restore()
@@ -262,6 +271,8 @@ internal class FlintModel private constructor(application: Application, initial:
         drafts.values.flatMap(Draft::files).forEach { it.file.delete() }
         drafts.clear()
         previews.evictAll()
+        sharedAttachmentsCache.evictAll()
+        current.media?.file?.delete()
         uploaded.clear()
         current = current.copy(user = null, busy = true, active = null, call = null, incoming = null, online = false,
             conversations = emptyList(), messages = emptyList(), media = null, friends = emptyList(),
@@ -536,13 +547,16 @@ internal class FlintModel private constructor(application: Application, initial:
         current.messages.firstOrNull { it.id == messageId }?.let {
             return if (it.deleted) emptyList() else it.attachments
         }
+        sharedAttachmentsCache.get(messageId)?.let { return it }
         return try {
             previewSlots.withPermit {
                 val message = api.call("GET", "messages/$messageId")
                 if (epoch != started || current.active?.id != conversation ||
                     message.string("direct_conversation_id") != conversation) return@withPermit emptyList()
                 val original = ChatMessage.from(message)
-                if (original.deleted) emptyList() else original.attachments
+                (if (original.deleted) emptyList() else original.attachments).also {
+                    sharedAttachmentsCache.put(messageId, it)
+                }
             }
         } catch (failure: CancellationException) { throw failure }
         catch (_: Exception) { emptyList() }
@@ -704,12 +718,21 @@ internal class FlintModel private constructor(application: Application, initial:
             if (current.user?.id == owner) current = current.copy(media = MediaFile(file, destination), notice = "")
         }
     }
-    fun closeMedia() { mediaJob?.cancel(); current = current.copy(media = null, notice = "") }
+    fun closeMedia() {
+        mediaJob?.cancel()
+        val file = current.media?.file
+        current = current.copy(media = null, notice = "")
+        // The viewer owns the cached copy; keep it while a save is reading it.
+        if (file != null && mediaSaves == 0) file.delete()
+    }
     fun saveMedia(uri: Uri) {
         val media = current.media ?: return
         action {
-            writeAttachment(media.file, uri)
-            current = current.copy(notice = "Attachment saved.")
+            mediaSaves++
+            try {
+                writeAttachment(media.file, uri)
+                current = current.copy(notice = "Attachment saved.")
+            } finally { mediaSaves-- }
         }
     }
 
