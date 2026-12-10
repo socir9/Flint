@@ -472,4 +472,12 @@ class MediaIsolationTest {
         f.bridge.destroy()
     }
 
+    @Test fun cameraStartsWhenNoRemoteParticipantHasJoinedYet()=runTest {
+        val f=Fixture(this); f.publications()
+        `when`(f.room.remoteParticipants).thenReturn(emptyMap())
+        f.start("camera",1)
+        assertTrue(f.cameraPublished)
+        assertEquals("active",f.state().getJSONObject("camera").getString("phase"))
+        f.bridge.destroy()
+    }
 }

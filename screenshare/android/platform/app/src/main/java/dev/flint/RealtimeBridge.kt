@@ -500,7 +500,7 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
             val receivers=current.remoteParticipants.values.map { peer ->
                 peer.attributes["orbitchat_video_receive_codecs"]?.split(',') ?: if(requested=="h264") listOf("h264") else emptyList()
             }
-            fun common(codec:String)=receivers.isNotEmpty() && codec in send && receivers.all{codec in it}
+            fun common(codec:String)=codec in send && (receivers.isEmpty() || receivers.all{codec in it})
             // Prefer the requested codec, then the remaining widely supported ones. Devices
             // without a hardware H.264 encoder (emulators) can still publish VP8/VP9.
             val selected=listOf(requested,"h264","vp8","vp9").distinct().firstOrNull(::common) ?: run {
