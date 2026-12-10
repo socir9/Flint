@@ -303,7 +303,7 @@ internal class FlintModel private constructor(application: Application, initial:
         drafts.clear()
         previews.evictAll()
         sharedAttachmentsCache.evictAll()
-        current.media?.file?.delete()
+        current.media?.file?.let(::releaseViewerFile)
         uploaded.clear()
         current = current.copy(user = null, busy = true, active = null, call = null, incoming = null, online = false,
             conversations = emptyList(), messages = emptyList(), media = null, friends = emptyList(),
@@ -782,12 +782,20 @@ internal class FlintModel private constructor(application: Application, initial:
 
     suspend fun videoFile(file: Attachment): File {
         val owner = current.user?.id ?: throw IOException("Sign in to play the video.")
+        val viewer = current.media?.takeIf { it.attachment == file }
+            ?: throw CancellationException("This video is no longer open.")
         require(file.video && file.id == UUID.fromString(file.id).toString())
-        val target = withContext(Dispatchers.IO) {
-            File(File(context.cacheDir, "media/$owner").apply { mkdirs() }, file.id)
+        val directory = withContext(Dispatchers.IO) { File(context.cacheDir, "media/$owner").apply { mkdirs() } }
+        val target = File.createTempFile("viewer-", ".media", directory)
+        try {
+            api.download(file, target)
+            if (current.media !== viewer || current.user?.id != owner)
+                throw CancellationException("This video is no longer open.")
+            current = current.copy(media = viewer.copy(file = target))
+            return target
+        } finally {
+            if (current.media?.file != target) target.delete()
         }
-        api.download(file, target)
-        return target
     }
 
     suspend fun audioFile(file: Attachment): File {
