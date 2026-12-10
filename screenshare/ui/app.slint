@@ -68,6 +68,31 @@ export component AppWindow inherits Window {
     out property <length> chat-scroll-range;
     in property <int> chat-prepend-revision;
     in property <int> chat-content-revision;
+    in property <bool> chat-history-virtual;
+    in property <[ChatMessage]> chat-history-rows;
+    in property <string> chat-history-scope;
+    pure callback chat-history-action-valid(string,int) -> bool;
+    in property <length> chat-history-top;
+    in property <length> chat-history-height;
+    in property <int> chat-history-highlight;
+    in property <bool> chat-history-snap;
+    out property <length> chat-history-viewport-width;
+    out property <length> chat-history-viewport-height;
+    out property <length> chat-history-visual-y;
+    callback chat-history-changed();
+    callback chat-history-measured(string,int,length,length);
+    pure callback chat-history-index(int) -> int;
+    pure callback chat-history-ratio(string,int,int,string) -> float;
+    private property <int> chat-history-source-count: root.chat-messages.length;
+    changed chat-history-source-count => { root.chat-history-changed(); }
+    changed chat-messages => { root.chat-history-changed(); }
+    changed chat-media-revision => { root.chat-history-changed(); }
+    changed chat-content-revision => { root.chat-history-changed(); }
+    changed chat-active-id => { root.chat-history-changed(); }
+    changed chat-scroll-revision => { root.chat-history-changed(); }
+    changed chat-jump-revision => { root.chat-history-changed(); }
+    changed chat-scroll-position => { root.chat-history-changed(); }
+    changed login-visible => { root.chat-history-changed(); }
     in property <bool> chat-has-older;
     callback chat-load-older();
     callback chat-load-latest();
@@ -281,7 +306,7 @@ export component AppWindow inherits Window {
     callback media-seek(float);
     callback media-volume-edited();
     callback media-dismissed();
-    changed page => { if root.page == 1 { root.chat-opened(); } }
+    changed page => { if root.page == 1 { root.chat-opened(); } root.chat-history-changed(); }
     callback chat-select-contact(string);
     callback chat-add-contact(string);
     callback chat-add-friend(string, bool);
@@ -474,6 +499,22 @@ export component AppWindow inherits Window {
             file-drop-region-changed(region) => { root.chat-file-drop-region = region; }
             width: parent.width; height: parent.height;
             contacts: root.chat-contacts; messages: root.chat-messages;
+            history-virtual: root.chat-history-virtual;
+            history-rows: root.chat-history-rows;
+            history-scope: root.chat-history-scope;
+            history-action-valid(scope,id) => { root.chat-history-action-valid(scope,id) }
+            history-top: root.chat-history-top;
+            history-height: root.chat-history-height;
+            history-highlight: root.chat-history-highlight;
+            history-snap: root.chat-history-snap;
+            history-viewport-changed(width,height,y) => {
+                root.chat-history-viewport-width = width;
+                root.chat-history-viewport-height = height;
+                root.chat-history-visual-y = y;
+                root.chat-history-changed();
+            }
+            history-measured(scope,id,width,height) => { root.chat-history-measured(scope,id,width,height); }
+            history-ratio(scope,id,index,path) => { root.chat-history-ratio(scope,id,index,path) }
             media-interest(conversation,id,priority) => { root.chat-media-interest(conversation,id,priority); }
             media-attachment-interest(conversation,id,index,priority) => { root.chat-media-attachment-interest(conversation,id,index,priority); }
             browse-mode <=> root.chat-browse-mode;

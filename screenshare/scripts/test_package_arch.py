@@ -36,6 +36,8 @@ class ArchPackageTests(unittest.TestCase):
                 name = 'orbitchat-rust' if cwd.name == 'bridge' else 'flint-chat'
                 self.assertIn('pkgname=' + name, template)
                 self.assertIn('pkgver=0.2.23', template)
+                dependencies = next(line for line in template.splitlines() if line.startswith("depends=("))
+                self.assertIn("'pipewire-audio'", dependencies, f"{name} must install pw-cat")
                 self.assertNotIn('sha256sums=()', template)
                 desktop = (cwd / 'screenshare.desktop').read_text()
                 executable = 'orbitchat-rust' if cwd.name == 'bridge' else 'flint'
