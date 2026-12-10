@@ -142,3 +142,14 @@ the shared app was in the foreground. The full path
 Frame pool measurement in the same call (screen share of an animating stopwatch, 20 s window,
 B's logcat): before `50250eb` 14 GC events with 2 MB large-object-space churn and 1.5-6.3 ms
 pauses; after, 0 GC events, with the video still displayed.
+
+## K15 end-to-end verification (2026-12-10, after 3dd3f8f)
+
+On emulator-5554 (A, flint_test_a) in the A-B conversation: scrolled to the top, tapped
+"Load earlier messages" (older page loaded, `k15 seed 009`/`008` visible), then edited
+`k15 seed 008` from a second REST session as flint_test_b (`PATCH /messages/{id}` -> 200).
+
+UI after the realtime event: `k15 E2E EDITED` visible, `k15 seed 008` gone, neighbour
+`k15 seed 009` still visible (no scroll jump). Before the fix the same procedure left the old
+text on screen (reproduced earlier by the K15 subagent). The fix reconciles the loaded row by
+the `message_id` from the event payload.
