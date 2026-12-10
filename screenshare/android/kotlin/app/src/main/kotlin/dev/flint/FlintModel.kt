@@ -215,7 +215,11 @@ internal class FlintModel private constructor(application: Application, initial:
     /** Applies an event payload to an already loaded row instead of refetching the page. */
     private suspend fun reconcile(messageId: String) {
         if (messageId.isEmpty() || current.active == null || current.messages.none { it.id == messageId }) return
-        val updated = runCatching { ChatMessage.from(api.call("GET", "messages/$messageId")) }.getOrNull() ?: return
+        val started = epoch
+        val updated = try { ChatMessage.from(api.call("GET", "messages/$messageId")) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { return }
+        if (started != epoch) return
         current = current.copy(messages = reconcileMessage(current.messages, updated))
     }
 
