@@ -209,3 +209,13 @@ What is missing is a deterministic tone inside the sender app:
 Acceptance: dominant peak at the tone frequency (SNR clearly above the noise floor) AND
 `screenAudioNonzero` strictly increasing on the receiver. This proves transmission, not
 subjective quality.
+
+## Slint consumer - now RUNNING natively on x86_64 (2026-12-10)
+
+The NDK r27c was installed manually, the x86_64-linux-android Rust target added and
+`libflint_android.so` built for x86_64 (3m13s), copied to `jniLibs/x86_64`, and `abiFilters`
+widened to `arm64-v8a, x86_64`. The signed release APK was installed on emulator-5556 and
+`dev.flint/.FlintActivity` runs natively: process alive, no crash, window focused, UI renders
+(evidence: `E:\Temp\opencode\evidence\slint-native-x86_64.md`, screenshot `slint-native.png`).
+This supersedes the ARM-translation jni panic for the x86_64 case. The 58 MB prebuilt `.so` is a
+build output and is not committed; rebuilding it needs the NDK setup above.
