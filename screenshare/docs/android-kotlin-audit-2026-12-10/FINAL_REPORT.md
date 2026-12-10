@@ -85,7 +85,7 @@ Wyniki końcowe (stan kodu `69112bd`):
 | Zestaw | Wynik |
 |--------|-------|
 | Unit testy klienta Kotlin (`CallSoundsTest`, `ChatMergeTest`, `OrbitApiTest`, `OriginsTest`) | 23/23 PASS |
-| Instrumentacja na `emulator-5554` (`FlintUiTest`, `ChatScaleTest`, `MediaCopyTest`, `MediaAndLifecycleTest`, `ActivityRecreationTest`) | 30/30 PASS (`OK (30 tests)`) |
+| Instrumentacja na `emulator-5554` (`FlintUiTest`, `ChatScaleTest`, `MediaCopyTest`, `MediaAndLifecycleTest`, `ActivityRecreationTest`) | 31/31 PASS (`OK (31 tests)`) |
 | Unit testy współdzielonego modułu | 124/124 PASS |
 | `assembleRelease` klienta Kotlin | BUILD SUCCESSFUL |
 
@@ -93,8 +93,8 @@ Wyniki końcowe (stan kodu `69112bd`):
 
 | Wariant | Ścieżka | SHA-256 |
 |---------|---------|---------|
-| debug x86_64 | `screenshare/android/kotlin/app/build/outputs/apk/debug/app-x86_64-debug.apk` | `EFB6B660B6B421F0DE7B213CCBE9B02546FAE18916F7B91DAB5251143F92C69A` |
-| release x86_64, podpisany lokalnie kluczem debug (nieopublikowany) | `E:\Temp\opencode\flint-release-x86_64-signed.apk` | `C477C75F10259FC61CE6E563E57589BCD1EC2A58821F008A97C348287DBE6864` |
+| debug x86_64 | `screenshare/android/kotlin/app/build/outputs/apk/debug/app-x86_64-debug.apk` | `48FA4964272C35B558AB451904BB9DCA9C77D4B0D91E0B1B3E20AAB44257BB20` |
+| release x86_64, podpisany lokalnie kluczem debug (nieopublikowany) | `E:\Temp\opencode\flint-release-x86_64-signed.apk` | `8708C0909F0ED246A14FE42AB9E95F43A01328642C4A9AB25B5A7455F22E29F9` |
 
 Pakiet `dev.flint.kotlin`, versionCode 20230, versionName `0.2.30-kotlin`, native-code x86_64,
 minSdk 28, targetSdk 35. Oba warianty zainstalowano na `emulator-5554` i uruchomiono do ekranu

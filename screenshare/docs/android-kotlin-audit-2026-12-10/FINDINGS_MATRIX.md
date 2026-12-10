@@ -87,11 +87,11 @@ under `localFrameLock` -> `localFrame()` handed out once.
 | F5 | P2 | Identity-based newness (`pixels !== previous`) is correct only while buffers are never reused | `OtherScreens.kt` | **VERIFIED FIX** `50250eb` - identity check removed; both preview sources hand each buffer out exactly once |
 | F9 | P2 | Full LiveKit teardown runs synchronously on Main under the bridge monitor | `RealtimeBridge.close/releaseResources` | **VERIFIED FIX** `67515c3` - release chain on a daemon worker; call-end main-thread block 34/47/49/35 ms -> **2 ms** (worker 43 ms), 4 cycles on emulator-5554 |
 | F10 | P3 | Codec enumeration/encoder factory creation on Main | `rtcCodecs`, `encoderCodecs` | **OPEN** |
-| F11 | P3 | "Fullscreen" only hides the overlay | `CallScreen` | **OPEN** |
+| F11 | P3 | "Fullscreen" only hid the overlay | `CallScreen` | **VERIFIED FIX** `54cd59d` - hoisted flag hides the toolbar and drives immersive system bars; `FlintUiTest#fullscreenHidesTheToolbarUntilItIsLeft` |
 | F12 | P3 | A stale frame can be published after close | `RealtimeBridge.close` clears after workers can emit | **OPEN** |
-| F13 | P3 | GPU objects leak when the cleanup post is rejected | `AndroidVideoEngine.close` | **OPEN** (acknowledged in code) |
+| F13 | P3 | GPU objects leak when the cleanup post is rejected | `AndroidVideoEngine.close` | **ACCEPTED (documented)** - the current tradeoff is already regression-tested (`rejectedCleanupHandlerStillQuitsAndRecordsUncertainGpuRelease`: threads quit, root released, failure marked uncertain); never releasing root would leak the EGL context for the process lifetime |
 | F14 | P3 | Invitation expiry was not tracked locally | `CallInvite` had no `expires_at` | **VERIFIED FIX** `06ed61a` - expires_at parsed, stale invites filtered and the dialog dropped at its deadline (`CallInviteTest` 2/2) |
-| F15 | P3 | FGS notification starts as "Microphone muted" | `CallForegroundService` | **OPEN** (cosmetic) |
+| F15 | P3 | FGS notification starts as "Microphone muted" | `CallForegroundService` | **ACCEPTED (documented)** - the call starts muted by design, so the initial text is accurate and is updated on the first microphone change |
 | F16 | P3 | Back on the call screen ended the call while Home kept it | `FlintApp` BackHandler | **VERIFIED FIX** `06ed61a` - Back is consumed during a call (`FlintUiTest#backKeepsAConnectedCallInsteadOfFinishingTheActivity`) |
 | F17 | P3 | Dead input-route integration; `stopMicrophoneTest` no-op | `CallSession.audioRoute`, `FlintActivity` | **OPEN** |
 | F18 | P3 | 5 s FGS acknowledgement timeout ends the call | `CallSession.requireForeground` | **OPEN** (pre-existing) |
