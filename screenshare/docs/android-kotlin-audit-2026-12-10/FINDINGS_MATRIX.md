@@ -30,7 +30,7 @@ MEASURED (number recorded, no change needed), OPEN (not addressed), NEEDS-DEVICE
 | K9 | P3 | A cancelled history request could clear the spinner of a newer one; a failed first page showed the empty-chat greeting with no retry | `select()` finally guarded only by conversation id | No request token, no error state | Chat history | **VERIFIED** `c4fbf47`; `historyRevision` + `historyError` + Retry; `FlintUiTest#failedHistoryShowsAnErrorWithRetryInsteadOfTheGreeting` |
 | K10 | P3 | Presence dot was colour-only for accessibility | `Avatar` drew an unlabelled dot | Missing semantics | A11y | **VERIFIED** `c4fbf47`; `FlintUiTest#presenceIsExposedToAccessibility` |
 | K11 | P2 | Claim: the 960x540 frame copy on the UI thread is a P2 | `FramePreview` tick runs on the main looper | 2 MB copy per frame | Call preview | **MEASURED / downgraded**: `MediaCopyTest` = 0.37 ms per copy on this AVD (debug), ~1.5% of the UI thread at 40 fps; not worth a risky refactor without a real call |
-| K12 | P2 | Claim: allocating a fresh 2 MB `ByteArray` per emitted frame (up to 60 fps) | `AndroidVideoEngine.kt` `GpuFrames.renderLatest` | GC churn | Video receive | **OPEN** - a bounded `FramePool` with consumer recycling exists in the archive (`16f88f9`); porting it needs a verified consumer lifetime and a real call to measure, neither available here. Documented, not ported. |
+| K12 | P2 | Fresh 2 MB `ByteArray` per emitted frame (up to 60 fps) | `AndroidVideoEngine.kt` `GpuFrames.renderLatest` | GC churn | Video receive | **VERIFIED** `50250eb` - bounded `FramePool` + consumer recycling; GC events per 20 s in the two-client video call: 14 -> 0 (`FramePoolTest` 3/3) |
 | K13 | P3 | Media files opened in the viewer stay in `cacheDir/media/<owner>` forever; orphaned draft imports survive process death | `FlintModel.open/closeMedia`, `stage` | No explicit cache lifecycle | Storage | **OPEN** - OS-managed cache; cleanup plan: delete the previous file on open and on sign out, guard `saveMedia` with a save counter |
 | K14 | P3 | Shared media grid issues one `GET messages/{id}` per visible cell with no cache, sharing the 2-permit preview semaphore | `ChatPages.kt` `produceState`, `FlintModel.sharedAttachments` | No memoisation | Shared media | **OPEN** - plan: bounded LRU keyed by message id and a separate semaphore |
 | K15 | P3 | Messages older than the newest page keep stale edited/deleted content after cross-device changes | `synchronize()` window merge | No per-id reconciliation | Chat sync | **OPEN** - needs server event payloads to reconcile by id; `mergeLatestPage` keeps the existing window semantics |
@@ -83,8 +83,8 @@ under `localFrameLock` -> `localFrame()` handed out once.
 | F6 | P2 | `FramePreview` polled forever while the window was invisible; a tick during transient invisibility never re-posted | `OtherScreens.kt` tick guard | **VERIFIED FIX** `106a382` - `isShown` guard + window/visibility restart |
 | F7 | P2 | Any permission result (camera 74, notifications 76) resolved the pending microphone wait | `FlintActivity.onRequestPermissionsResult` ignored the code | **VERIFIED FIX** `c1f51c3` - only code 75 |
 | F8 | P2 | Bridge error from the volume slider threw out of a Compose callback | `FlintModel.setVolume` called `bridge` outside `action` | **VERIFIED FIX** `106a382` - guarded `action(report=false)` |
-| F4/K12 | P2 | 2 MB `ByteArray` allocated per emitted remote frame (~130 MB/s at 60 fps) | `AndroidVideoEngine.renderLatest` | **OPEN** - needs pool + consumer recycling + a real call to measure |
-| F5 | P2 | Identity-based newness (`pixels !== previous`) is correct only while buffers are never reused | `OtherScreens.kt` | **OPEN/latent** - documented; sequence token recommended with any pooling |
+| F4/K12 | P2 | 2 MB `ByteArray` allocated per emitted remote frame (~130 MB/s at 60 fps) | `AndroidVideoEngine.renderLatest` | **VERIFIED FIX** `50250eb` - pool + recycling measured in a real two-client call: GC 14 -> 0 per 20 s |
+| F5 | P2 | Identity-based newness (`pixels !== previous`) is correct only while buffers are never reused | `OtherScreens.kt` | **VERIFIED FIX** `50250eb` - identity check removed; both preview sources hand each buffer out exactly once |
 | F9 | P2 | Full LiveKit teardown runs synchronously on Main under the bridge monitor | `RealtimeBridge.close/releaseResources` | **OPEN** - needs off-main teardown and a measured Main-thread budget |
 | F10 | P3 | Codec enumeration/encoder factory creation on Main | `rtcCodecs`, `encoderCodecs` | **OPEN** |
 | F11 | P3 | "Fullscreen" only hides the overlay | `CallScreen` | **OPEN** |
@@ -120,3 +120,24 @@ pointed at it (`-PflintLocalStack=true`; production origins stay the default). T
 | C6 | P1 | Answer a second invitation during an active call (F1 fix) | A answered C -> B's call ended (B Home, server "ended"), A connected to C | **VERIFIED** at runtime |
 | C7 | P2 | Video frames reach the peer | Screen share refused: "No confirmed common codec. Select H.264 or update the receiver." (no hardware H.264 encoder on the AVD); camera did not start | **NEEDS-DEVICE** (emulator limitation, documented) |
 | C8 | P3 | Audible audio | Not checkable without a human listener; publication and ICE verified instead | **NOT VERIFIED** |
+
+## Video path end to end (2026-12-10, later round)
+
+The screen-share refusal was a codec-capability bug, not an emulator dead end:
+
+- `nativeEncoderCodecs` listed codecs from a hardware-only factory while the publish path
+  uses `DefaultVideoEncoderFactory` (hardware preferred, software fallback).
+- The codec choice only tried `h264`. This AVD has no H.264 encoder at all (hardware or
+  software: WebRTC's software factory offers VP8/VP9), so the client now tries
+  `h264 -> vp8 -> vp9` and picks the first codec supported by the sender and every receiver.
+
+Result on the two-client call (A shares the screen, B receives), verified by pixel analysis of
+B's screenshot because the call window captures appear dark: A logged
+`encoder codec=VP8`, B logged `decoder codec=VP8 implementation=VideoDecoderFallback`, and the
+preview area of B went from all-black (max channel value 23) to bright content (max 255) once
+the shared app was in the foreground. The full path
+`GpuFrames -> ByteArray -> FramePreview -> Bitmap` is therefore exercised with real frames.
+
+Frame pool measurement in the same call (screen share of an animating stopwatch, 20 s window,
+B's logcat): before `50250eb` 14 GC events with 2 MB large-object-space churn and 1.5-6.3 ms
+pauses; after, 0 GC events, with the video still displayed.
