@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 internal val LocalFlintModel = staticCompositionLocalOf<FlintModel> { error("Flint model unavailable") }
@@ -242,12 +243,13 @@ private fun SignedIn(state: FlintState, model: FlintModel, setDrawerEdge: (Boole
             model.clearNotice()
         }
     }
-    BackHandler(drawer.open || state.page != Page.Home || state.media != null) {
+    BackHandler(drawer.open || state.page != Page.Home || state.media != null || state.call != null) {
         when {
             drawer.open -> drawer.settle(false)
             state.media != null -> model.closeMedia()
             state.page.isChatDetail -> model.page(Page.Chats)
-            else -> model.page(Page.Home)
+            state.page != Page.Home -> model.page(Page.Home)
+            // Back inside a call must not finish the activity and silently drop it.
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -297,6 +299,12 @@ private fun SignedIn(state: FlintState, model: FlintModel, setDrawerEdge: (Boole
         model.startCall(it)
     }
     state.incoming?.let { invite ->
+        LaunchedEffect(invite.id, invite.expiresAt) {
+            val deadline = runCatching { java.time.Instant.parse(invite.expiresAt) }.getOrNull() ?: return@LaunchedEffect
+            val wait = deadline.toEpochMilli() - System.currentTimeMillis()
+            if (wait > 0) delay(wait)
+            model.expireInvitation(invite.id)
+        }
         val caller = state.conversations.firstOrNull { it.id == invite.conversation }?.person?.name ?: "Incoming call"
         AlertDialog(onDismissRequest = { model.answer(false) }, title = { Text(caller) },
             text = { Text("Voice or video call") },

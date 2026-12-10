@@ -170,6 +170,11 @@ internal class FlintModel private constructor(application: Application, initial:
         answer(false)
     }
 
+    /** The server already stopped ringing: drop the dialog without another request. */
+    fun expireInvitation(id: String) {
+        if (current.incoming?.id == id) current = current.copy(incoming = null)
+    }
+
     private fun checkConnection() {
         if (!foreground || current.user == null) {
             events?.cancel()
@@ -218,7 +223,7 @@ internal class FlintModel private constructor(application: Application, initial:
             }
             if (epoch != started) return
             current = current.copy(incoming = invitations.firstOrNull {
-                it.state == "ringing" && it.caller != user.id && it.id != handledInvitation
+                it.state == "ringing" && it.caller != user.id && it.id != handledInvitation && !it.expired()
             })
             val active = current.call
             if (active != null) {

@@ -472,6 +472,32 @@ class FlintUiTest {
         check(!orphan.exists()) { "orphan import survived model start" }
     }
 
+    @Test
+    fun backKeepsAConnectedCallInsteadOfFinishingTheActivity() {
+        val me = Person("me", "sam", "Sam", "", "")
+        val other = Person("peer", "lee", "Lee", "", "")
+        val thread = Conversation("thread", other)
+        show(FlintState(restoring = false, user = me, call = CallInvite("call", thread.id, other.id, "accepted"),
+            connected = true, callStatus = "Connected", conversations = listOf(thread)))
+        compose.onNodeWithText("Connected").assertIsDisplayed()
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        compose.waitForIdle()
+        compose.onNodeWithText("Connected").assertIsDisplayed()
+    }
+
+    @Test
+    fun anExpiredInvitationClosesItsDialog() {
+        val me = Person("me", "sam", "Sam", "", "")
+        val other = Person("peer", "lee", "Lee", "", "")
+        val thread = Conversation("thread", other)
+        val expires = java.time.Instant.now().plusSeconds(5).toString()
+        val model = show(FlintState(restoring = false, user = me, conversations = listOf(thread),
+            incoming = CallInvite("call", thread.id, other.id, "ringing", expires)))
+        compose.onNodeWithText("Voice or video call").assertIsDisplayed()
+        compose.runOnIdle { model.expireInvitation("call") }
+        compose.onNodeWithText("Voice or video call").assertDoesNotExist()
+    }
+
     private fun show(state: FlintState): FlintModel {
         val model = FlintModel(ApplicationProvider.getApplicationContext<Application>(), state)
         compose.setContent { FlintApp(model) {} }

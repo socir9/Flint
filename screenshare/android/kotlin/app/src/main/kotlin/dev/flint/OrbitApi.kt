@@ -86,10 +86,14 @@ internal data class ChatMessage(
 }
 internal data class MessagePage(val messages: List<ChatMessage>, val cursor: String)
 internal data class StagedFile(val file: File, val name: String, val type: String, val sha: String)
-internal data class CallInvite(val id: String, val conversation: String, val caller: String, val state: String) {
+internal data class CallInvite(val id: String, val conversation: String, val caller: String, val state: String,
+    val expiresAt: String = "") {
+    /** The server filters expired ringing calls; a shown invitation must not outlive its deadline. */
+    fun expired(now: java.time.Instant = java.time.Instant.now()): Boolean =
+        expiresAt.isNotBlank() && runCatching { java.time.Instant.parse(expiresAt) }.getOrNull()?.isBefore(now) == true
     companion object {
         fun from(json: JSONObject) = CallInvite(json.getString("call_id"), json.getString("conversation_id"),
-            json.string("caller_id"), json.getString("state"))
+            json.string("caller_id"), json.getString("state"), json.string("expires_at"))
     }
 }
 internal class HttpFailure(val status: Int, message: String) : IOException(message)
