@@ -343,3 +343,12 @@ The receiver-side FFT capture is still pending: the emulator gRPC token file (`r
 was not present when the capture was attempted, so `capture_output.py` could not authenticate.
 Next: restart the emulator with `-grpc-use-token false` (or read the token while fresh), replay
 the tone and capture B's playout for the FFT with a no-tone control.
+
+## Review of 580145b (camera switch) - findings to address
+
+The independent review found no P0/P1 but two P2s:
+1. Device-id mapping is not portable: `switchCamera` flips hard-coded "0"/"1", while the initial camera is chosen by `CameraPosition.FRONT` and camera ids differ per device (and Camera1 uses names like "Camera 0, Facing back"). The first tap can be a visible no-op or never reach the front camera. Fix: toggle `CameraPosition.FRONT/BACK` (or enumerate cameras) instead of hard-coded ids.
+2. A failed or superseded `rtcVideo` can leave the capture fence in "requested", so the UI shows the camera as active while nothing captures; `captureGeneration` is model-local and not seeded from `rtcState`.
+Also P3: the UI test only asserts that the control renders and is clickable (the click's coroutine fails with "Wait for the media connection"), and there is no test for the `device` payload or generation ordering.
+
+Status: camera switching is IMPLEMENTED but NOT VERIFIED on a device; the mapping fix above is required before it can be called correct.
