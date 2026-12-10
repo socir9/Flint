@@ -296,3 +296,14 @@ an instance defect, to be rechecked on a fresh emulator, not as a server bug).
 
 Added a compact `FlintEvents` debug log of each realtime event type and sequence to make future
 delivery problems diagnosable from logcat.
+
+## Realtime recovery - root cause (2026-12-10)
+
+The missing invitation on the emulator was NOT a realtime defect. With the FlintEvents sync
+diagnostic: `sync user=01a25d61-6555-... ringing=<call>/caller=01a25d61-6555-... handled=false
+expired=false incoming=null`. The emulator client was signed in as the SAME account (flint_test_a)
+that was placing the call, and a client correctly ignores its own outgoing call. The WebSocket
+was accepted, events were delivered, and the phone client completed an invite/answer/end cycle.
+
+Action for the two-participant test: sign the emulator out and in as flint_test_b. The
+FlintEvents diagnostics (event type/sequence and the sync decision) stay as debug-level logs.
