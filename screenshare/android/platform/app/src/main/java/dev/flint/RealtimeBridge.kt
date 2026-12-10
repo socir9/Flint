@@ -30,7 +30,6 @@ import io.livekit.android.room.track.screencapture.ScreenCaptureParams
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
-import livekit.org.webrtc.VideoFrame
 import livekit.org.webrtc.VideoSink
 import livekit.org.webrtc.DefaultVideoDecoderFactory
 import livekit.org.webrtc.DefaultVideoEncoderFactory
@@ -51,7 +50,7 @@ private fun nativeEncoderCodecs(@Suppress("UNUSED_PARAMETER") camera: Boolean): 
 
 /** Credentials remain in memory, and every command is scoped to one Rust call id. */
 class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
-    private val encoderCodecs: (Boolean) -> List<String> = ::nativeEncoderCodecs) : VideoSink {
+    private val encoderCodecs: (Boolean) -> List<String> = ::nativeEncoderCodecs) {
     // The encoder codec list only depends on the capture kind: cache it per bridge.
     private val encoderCodecCache = HashMap<Boolean, List<String>>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -106,8 +105,9 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
     private fun attachLocalPreview(track: VideoTrack) {
         detachLocalPreview()
         val epoch = previewEpoch.get()
+        val engine = videoEngine
         val sink = VideoSink { input ->
-            if (epoch == previewEpoch.get() && activity.isRtcPreviewVisible()) videoEngine?.preview(input)
+            if (epoch == previewEpoch.get() && activity.isRtcPreviewVisible()) engine?.preview(input)
         }
         localVideo = track; localSink = sink; track.addRenderer(sink)
     }
@@ -117,7 +117,12 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
         if (video !== next) {
             remoteSink?.let { sink -> video?.removeRenderer(sink) }
             video = next; frame.set(null)
-            val sink = next?.let { owner -> VideoSink { input -> if (video === owner) onFrame(input) } }
+            val engine = videoEngine
+            val sink = next?.let { owner ->
+                VideoSink { input ->
+                    if (video === owner && activity.isRtcPreviewVisible()) engine?.receive(input)
+                }
+            }
             remoteSink = sink
             if (sink != null) next?.addRenderer(sink)
         }
@@ -896,7 +901,6 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
         }
         return result.toString()
     }
-    override fun onFrame(input: VideoFrame) { if(activity.isRtcPreviewVisible()) videoEngine?.receive(input) }
     @Synchronized fun closeIfOwned(owner: String) { if (owner.isNotEmpty() && id == owner) close() }
     @Synchronized internal fun closeIfOwned(owner: String, completed: () -> Unit) {
         if (owner.isNotEmpty() && id == owner) close(completed)
