@@ -238,3 +238,20 @@ The control excludes a local source or a false positive: with the same tone stil
 A but no screen-audio transmission, B''s playout is silent. Raw WAV files and the spectrum CSV
 are kept next to the analysis script. This proves audio transmission objectively; subjective
 audibility and speech quality still need a human.
+
+## Physical device validation - baseline (2026-12-10)
+
+Samsung SM-S938B (`R3CY403Z6EP`), Android 17 (SDK 37), arm64-v8a, Adreno, ~11.4 GB RAM,
+120 Hz display modes. The installed pre-existing app was the Slint client (`dev.flint`); the
+Kotlin/Compose client (`dev.flint.kotlin`) was built from HEAD and installed alongside it.
+
+| Metric | Value |
+|--------|-------|
+| Cold start (`am start -W`) | 264 ms (WaitTime 265 ms) |
+| Warm start | resumed, 0 ms (WaitTime 3 ms) |
+| TOTAL PSS / RSS | 162 MB / 283 MB |
+| Java heap / native heap | 14.2 MB / 11.2 MB |
+
+Evidence: `E:\Temp\opencode\evidence\phone-baseline.md`. Emulator comparison: emulator numbers
+exist for first composition in the Compose harness (1450-1550 ms cold, process warm-up bound) but
+no `am start -W` figures, so the phone is the first real startup baseline.
