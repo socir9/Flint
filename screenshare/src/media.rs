@@ -1412,6 +1412,7 @@ mod tests {
             author: "Fixture".into(),
             body: String::new(),
             time: "12:00".into(),
+            sent_at: None,
             outgoing: false,
             edited: false,
             attachment: Some(Attachment {
