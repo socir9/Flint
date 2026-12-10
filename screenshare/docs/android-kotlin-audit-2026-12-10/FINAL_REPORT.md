@@ -19,7 +19,7 @@ Stara gałąź `release/flint-0.2.30` (baefca3, 78 unikalnych commitów) został
 następnie usunięta lokalnie (tylko ta jedna gałąź):
 
 - Bundle: `I:\OrbitChat-cache\archives\flint-release-0.2.30-20261209.bundle` (58 212 698 B,
-  SHA-256 `3195589046FD0E1E6FB4ECEA4F6183A468BF2CD01D0BD50B27D1752B40D39166`).
+  SHA-256 `56ECE303F51529CFA2ABAE8D951FE7C7D542B1951FC775345C5260DA6F384162`).
 - Zawiera `refs/heads/release/flint-0.2.30` i `refs/archive/release-flint-0.2.30-20261209` (oba
   `baefca3`) oraz `refs/archive/stash-ac98415-20261209` (`ac98415`).
 - `git bundle verify` -> kompletna historia, bundle poprawny; odtworzenie sprawdzone w osobnym
