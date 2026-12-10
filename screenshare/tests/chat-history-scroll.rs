@@ -33,6 +33,37 @@ fn message(id: i32) -> ChatMessage {
     }
 }
 #[test]
+fn desktop_audio_rows_stay_compact_with_and_without_a_cached_file()
+    -> Result<(), Box<dyn std::error::Error>>
+{
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Headless(window.clone())))?;
+    let app = AppWindow::new()?;
+    app.set_login_visible(false);
+    app.set_page(1);
+    window.set_size(slint::LogicalSize::new(1000.0, 740.0));
+    app.show()?;
+    let messages = |path: &str| {
+        ModelRc::new(VecModel::from((0..24).map(|id| ChatMessage {
+            id,
+            grouped: true,
+            attachment: "Voice message.wav".into(),
+            attachment_kind: "audio".into(),
+            attachment_path: path.into(),
+            ..Default::default()
+        }).collect::<Vec<_>>()))
+    };
+    app.set_chat_messages(messages(""));
+    draw(&window);
+    let unloaded = app.get_chat_scroll_range();
+    assert!(unloaded > 0.0 && unloaded <= 1400.0, "oversized audio rows: {unloaded}");
+    app.set_chat_messages(messages("/tmp/flint-test-voice.wav"));
+    draw(&window);
+    assert_eq!(app.get_chat_scroll_range(), unloaded, "loading a recording must preserve row height");
+    Ok(())
+}
+
+#[test]
 fn prepend_preserves_anchor_and_top_scroll_requests_next_page(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);

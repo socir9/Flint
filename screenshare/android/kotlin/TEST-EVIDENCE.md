@@ -1,4 +1,4 @@
-# Flint Android verification
+# Flint client verification
 
 The Kotlin client builds from `screenshare/android/kotlin` with JDK 17, Android SDK 35, build tools 35.0.0, and Gradle 8.11.1. The debug build uses Android application ID `dev.flint.kotlin`.
 
@@ -59,6 +59,16 @@ The Kotlin client builds from `screenshare/android/kotlin` with JDK 17, Android 
       "artifact": "Local ARM64 libflint_android.so."
     },
     {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --offline --locked --manifest-path screenshare/Cargo.toml --test chat-history-scroll",
+      "environment": "Linux, Rust 1.100.1, headless Slint software renderer",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "Four Rust integration tests passed. The audio layout test checks the compact height before and after the attachment is available."
+    },
+    {
       "platform": "Windows",
       "kind": "automated",
       "area": "client",
@@ -67,12 +77,13 @@ The Kotlin client builds from `screenshare/android/kotlin` with JDK 17, Android 
       "result": "NOT RUN",
       "source": "self-reported",
       "artifact": "none",
-      "reason": "Verification used the Linux Android toolchain."
+      "reason": "Verification ran on Linux and Android."
     }
   ],
   "limitations": [
     "The first streaming build failed at compilation because its cancellation callback could receive a null call. The corrected build and tests passed.",
     "The phone check verified installation and launch. Video rendering and WAV recording used synthetic emulator media, and upload and download contracts used a test server.",
+    "The first desktop layout check failed because its viewport allowance excluded the measured compact height. The corrected threshold and the full chat-history test suite passed.",
     "These are local results. Hosted CI and signed release packaging are outside this evidence."
   ]
 }
