@@ -193,3 +193,19 @@ Why not done: step 3 builds Skia from source through `skia-bindings` for the new
 (`i-slint-renderer-skia`), which is a multi-hour build even on strong hardware, and this session had
 already run out of budget. Acceptance: the Slint UI renders on the x86_64 emulator and a call
 from its UI reaches the local SFU.
+
+## Audio FFT check - exact implementation plan (not executed)
+
+Preconditions verified: the receiver playout can be captured objectively with the emulator gRPC
+`streamAudio` (a `tinyplay` tone was captured with a clear ~436 Hz peak), and the screen-audio
+path already exposes `rtcState.screenAudioFrames/screenAudioNonzero` on the receiver.
+What is missing is a deterministic tone inside the sender app:
+1. Add a debug-only tone trigger (e.g. an intent extra `dev.flint.TONE_HZ=1000` handled in
+   FlintActivity) that plays a 1 kHz `AudioTrack` loop (USAGE_MEDIA) while the call is up.
+2. On the sender: share the screen with "Capture device audio" (Settings toggle).
+3. On the receiver: poll `rtcState` for `screenAudioNonzero` growth.
+4. On the host: capture the receiver playout with the gRPC `streamAudio` client (token in
+   `%LOCALAPPDATA%\Temp\avd\running\pid_<qemu>.ini`), then FFT the WAV.
+Acceptance: dominant peak at the tone frequency (SNR clearly above the noise floor) AND
+`screenAudioNonzero` strictly increasing on the receiver. This proves transmission, not
+subjective quality.
