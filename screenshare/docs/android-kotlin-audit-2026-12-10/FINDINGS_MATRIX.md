@@ -103,3 +103,20 @@ wrong colour order/flip/stride, `VideoFrame` leaks on normal paths, lock-order d
 `ConcurrentModificationException` on `remoteSound`, `AtomicReference` ABA today, suspend calls
 under a JVM monitor, identity checks hidden in `derivedStateOf`, frames dropped by the identity
 check today.
+
+## Two-client call scenario on the local stack (2026-12-10, later round)
+
+Local compose stack (Postgres/Redis/MinIO/LiveKit/API) with controlled accounts and a debug build
+pointed at it (`-PflintLocalStack=true`; production origins stay the default). Two AVD instances
+(emulator-5554 = A, emulator-5556 = B). Evidence: `E:\Temp\opencode\evidence\two-client-call.md`.
+
+| # | Pri | Criterion | Result | Status |
+|---|-----|-----------|--------|--------|
+| C1 | P1 | Login against a real backend works | Both clients signed in and reached Home | **VERIFIED** |
+| C2 | P1 | A chat message reaches the server and the peer | "Hello world from A" stored and read back as B | **VERIFIED** |
+| C3 | P1 | Two clients connect a real call | Both "Connected"; LiveKit logged UDP ICE for both and MICROPHONE tracks published | **VERIFIED** |
+| C4 | P1 | Reconnect during a call | Airplane mode 12 s -> "Connecting…", restore -> "Connected", call alive | **VERIFIED** (emulator) |
+| C5 | P1 | Close the call | End call -> both clients Home, server record "ended" | **VERIFIED** |
+| C6 | P1 | Answer a second invitation during an active call (F1 fix) | A answered C -> B's call ended (B Home, server "ended"), A connected to C | **VERIFIED** at runtime |
+| C7 | P2 | Video frames reach the peer | Screen share refused: "No confirmed common codec. Select H.264 or update the receiver." (no hardware H.264 encoder on the AVD); camera did not start | **NEEDS-DEVICE** (emulator limitation, documented) |
+| C8 | P3 | Audible audio | Not checkable without a human listener; publication and ICE verified instead | **NOT VERIFIED** |

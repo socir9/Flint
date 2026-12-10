@@ -4,7 +4,7 @@ Data: 2026-12-10. Repozytorium: `I:\orbi chat`, gałąź `work/android-kotlin-au
 
 - Baza audytu (przypięta): `origin/integration` = `140eb934a05a80898311593ffa0c921e14f23261`
   (zawiera `43f02f2` dodanie klienta Kotlin i `140eb93` poprawki legacy).
-- Ostatni commit kodu: `9a87262aaf1720ef27d629ac4670d490136cc766`. APK poniżej pochodzą dokładnie
+- Ostatni commit kodu: `3111a101e38ab9b19fae384c680f5680b755a843`. APK poniżej pochodzą dokładnie
   z tego stanu kodu; commity dokumentacyjne są nałożone na niego. Faktyczny HEAD sesji jest w
   handoffie: `E:\Temp\opencode\handoff\HANDOFF-2026-12-10-android-kotlin.md` (raport w Git nie może
   podać własnego commita).
@@ -81,7 +81,7 @@ Wyniki końcowe (stan kodu `69112bd`):
 
 | Zestaw | Wynik |
 |--------|-------|
-| Unit testy klienta Kotlin (`CallSoundsTest`, `ChatMergeTest`, `OrbitApiTest`) | 20/20 PASS |
+| Unit testy klienta Kotlin (`CallSoundsTest`, `ChatMergeTest`, `OrbitApiTest`, `OriginsTest`) | 23/23 PASS |
 | Instrumentacja na `emulator-5554` (`FlintUiTest`, `ChatScaleTest`, `MediaCopyTest`, `MediaAndLifecycleTest`, `ActivityRecreationTest`) | 25/25 PASS (`OK (25 tests)`) |
 | Unit testy współdzielonego modułu | 124/124 PASS |
 | `assembleRelease` klienta Kotlin | BUILD SUCCESSFUL |
@@ -90,13 +90,36 @@ Wyniki końcowe (stan kodu `69112bd`):
 
 | Wariant | Ścieżka | SHA-256 |
 |---------|---------|---------|
-| debug x86_64 | `screenshare/android/kotlin/app/build/outputs/apk/debug/app-x86_64-debug.apk` | `E4C05FBE59B121413BFD143E42DAA9A79912EE7FCE887EDB34BE4472AAC972EC` |
-| release x86_64, podpisany lokalnie kluczem debug (nieopublikowany) | `E:\Temp\opencode\flint-release-x86_64-signed.apk` | `55A7E792266B56F610F560343233198046F2BD20133A0D52643115C798577D2E` |
+| debug x86_64 | `screenshare/android/kotlin/app/build/outputs/apk/debug/app-x86_64-debug.apk` | `EBE8315CF4ECF1A7068973EA20D8DE46338B202433265E0B0FF3F353AD792FD0` |
+| release x86_64, podpisany lokalnie kluczem debug (nieopublikowany) | `E:\Temp\opencode\flint-release-x86_64-signed.apk` | `415325CE35D3C3F7090C2AEAD0F4E356FE2333F97E5254DFD8EECC96CAFE56A6` |
 
 Pakiet `dev.flint.kotlin`, versionCode 20230, versionName `0.2.30-kotlin`, native-code x86_64,
 minSdk 28, targetSdk 35. Oba warianty zainstalowano na `emulator-5554` i uruchomiono do ekranu
-logowania (pid żywy, brak `FATAL`/`AndroidRuntime`; zrzuty `E:\Temp\opencode\flint-release-final3.png`).
+logowania (pid żywy, brak `FATAL`/`AndroidRuntime`; zrzuty `E:\Temp\opencode\flint-release-final5.png`).
 `apksigner verify` OK.
+
+## Test rozmowy dwóch klientów (lokalny stack, kontrolowane konta)
+
+Zbudowano i uruchomiono lokalny, izolowany backend (docker compose: Postgres, Redis, MinIO,
+LiveKit 1.13.3, API) z kontami testowymi `flint_test_a/b/c` - żadne dane produkcyjne nie były użyte.
+Klient dostał debugowy override endpointów (`-PflintLocalStack=true`, domyślnie produkcja bez zmian).
+
+Wynik na dwóch instancjach AVD (`emulator-5554` = A, `emulator-5556` = B), pełny zapis dowodów w
+`E:\Temp\opencode\evidence\two-client-call.md`:
+
+- logowanie obu klientów do lokalnego API - OK;
+- czat: wiadomość A zapisana na serwerze i odczytana jako B - OK;
+- rozmowa A↔B: obie strony „Connected", LiveKit pokazał połączenie UDP obu uczestników i publikację
+  ścieżek mikrofonu - OK;
+- reconnect: tryb samolotowy na A przez ~12 s → „Connecting…", po przywróceniu sieci → „Connected" - OK;
+- zamknięcie: „End call" na A → oba klienty wróciły do Home, rekord rozmowy na serwerze „ended" - OK;
+- odpowiedź na drugie zaproszenie w trakcie rozmowy (naprawa P1): A odpowiedział C → rozmowa z B
+  zakończona (B wrócił do Home, rekord „ended"), A połączył się z C - OK.
+
+Nie zweryfikowano: słyszalności dźwięku i obrazu wideo - udostępnianie ekranu jest odrzucane na tym
+AVD komunikatem aplikacji „No confirmed common codec. Select H.264 or update the receiver."
+(emulator nie ma sprzętowego enkodera H.264, wymaganego przez ścieżkę screen-share), a kamera na tym
+AVD nie wystartowała. To pozostaje pozycją NEEDS-DEVICE dla ścieżki klatek.
 
 ## Ustalenia review (pełne teksty w artefaktach)
 
@@ -107,12 +130,11 @@ logowania (pid żywy, brak `FATAL`/`AndroidRuntime`; zrzuty `E:\Temp\opencode\fl
 
 ## Otwarte pozycje i ograniczenia
 
-- **Brak realnego połączenia dwóch klientów**: klient ma zaszyte produkcyjne endpointy
-  (`OrbitApi`, kontrola origin mediów w `FlintModel.join`, host/port uploadu), a nie ma kontrolowanych kont testowych.
-  Ścieżki RTC zweryfikowane przez review kodu, współdzielony zestaw JVM (124 testy) i kompilację
-  obu konsumentów, nie przez rozmowę. Aby to domknąć: nadpisywalny endpoint debug (BuildConfig),
-  lokalny stack `compose.yaml` (Postgres/Redis/MinIO/LiveKit/API) z kontami testowymi i druga
-  instancja AVD dla drugiego klienta. Nie używać kont produkcyjnych.
+- **Wideo w rozmowie**: udostępnianie ekranu na tym AVD jest odrzucane przez aplikację
+  („No confirmed common codec…" - emulator nie ma sprzętowego H.264 wymaganego przez ścieżkę
+  screen-share), a kamera nie wystartowała. Ścieżka klatek (GpuFrames → ByteArray → FramePreview)
+  pozostaje zweryfikowana tylko statycznie i testami jednostkowymi; potrzebne fizyczne urządzenie
+  z kamerą. Audio i połączenie/reconnect/zamknięcie zostały zweryfikowane w realnej rozmowie.
 - **P2/P3 otwarte** (szczegóły i plany w macierzy): pula klatek `FramePool` + recykling (K12/F4),
   tożsamość `ByteArray` jako ukryta zależność (F5), teardown LiveKit na wątku głównym (F9),
   enumeracja kodeków na głównym wątku (F10), pełny ekran w rozmowie (F11), wyciek obiektów GPU przy
@@ -132,6 +154,7 @@ logowania (pid żywy, brak `FATAL`/`AndroidRuntime`; zrzuty `E:\Temp\opencode\fl
 
 Zrealizowano i zweryfikowano: przygotowanie repozytorium i archiwizację, usunięcie starej gałęzi,
 świeży audyt nowego klienta, listę ustaleń, naprawy P1/P2 z testami, build release, APK z finalnego
-commita i pełne suite'y na wskazanym AVD. Niezrealizowane w pełni: rzeczywisty test rozmowy
-dwóch klientów oraz podgląd/dźwięk na fizycznym urządzeniu - brak backendu testowego w tym
-środowisku; plan domknięcia powyżej i w handoffie.
+commita, pełne suite'y na wskazanym AVD oraz realny scenariusz rozmowy dwóch klientów (połączenie,
+reconnect, zamknięcie, przełączenie na inne zaproszenie) na lokalnym, kontrolowanym backendzie.
+Pozostają: obraz wideo w rozmowie (ograniczenie emulatora - brak sprzętowego H.264/kamery) i
+pozycje P2/P3 wyliczone powyżej z planami domknięcia.
