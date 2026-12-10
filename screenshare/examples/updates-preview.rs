@@ -10,6 +10,7 @@ use slint::{
     ComponentHandle,
 };
 use std::{
+    cell::Cell,
     rc::Rc,
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -20,10 +21,17 @@ use std::{
 slint::include_modules!();
 #[path = "../src/updates.rs"]
 pub mod updates;
-struct Headless(Rc<MinimalSoftwareWindow>);
+struct Headless {
+    window: Rc<MinimalSoftwareWindow>,
+    time: Rc<Cell<Duration>>,
+}
 impl Platform for Headless {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
-        Ok(self.0.clone())
+        Ok(self.window.clone())
+    }
+
+    fn duration_since_start(&self) -> Duration {
+        self.time.get()
     }
 }
 fn click(app: &AppWindow, x: f32, y: f32) {
@@ -41,22 +49,29 @@ fn click(app: &AppWindow, x: f32, y: f32) {
             button: slint::platform::PointerEventButton::Left,
         });
 }
-fn pump(ms: u64) {
-    let until = Instant::now() + Duration::from_millis(ms);
-    while Instant::now() < until {
+fn pump(time: &Cell<Duration>, ms: u64) {
+    let start = Instant::now();
+    let window_time = time.get();
+    while start.elapsed() < Duration::from_millis(ms) {
         std::thread::sleep(Duration::from_millis(20));
+        time.set(window_time + start.elapsed());
         slint::platform::update_timers_and_animations();
     }
 }
-fn render(window: &MinimalSoftwareWindow, path: impl AsRef<std::path::Path>) {
+fn draw(window: &MinimalSoftwareWindow) -> Vec<slint::Rgb8Pixel> {
     let size = window.window().size();
     let mut pixels = vec![slint::Rgb8Pixel::default(); size.width as usize * size.height as usize];
     window.window().request_redraw();
     window.draw_if_needed(|r| {
         r.render(&mut pixels, size.width as usize);
     });
+    pixels
+}
+
+fn render(window: &MinimalSoftwareWindow, path: impl AsRef<std::path::Path>) {
+    let size = window.window().size();
     let mut output = format!("P6\n{} {}\n255\n", size.width, size.height).into_bytes();
-    for pixel in pixels {
+    for pixel in draw(window) {
         output.extend_from_slice(&[pixel.r, pixel.g, pixel.b]);
     }
     preview_outputs::save(path, &output).unwrap();
@@ -86,7 +101,11 @@ impl updates::UpdateChecker for Available {
 }
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-    slint::platform::set_platform(Box::new(Headless(window.clone())))?;
+    let time = Rc::new(Cell::new(Duration::ZERO));
+    slint::platform::set_platform(Box::new(Headless {
+        window: window.clone(),
+        time: time.clone(),
+    }))?;
     let app = AppWindow::new()?;
     let runtime = updates::setup_with_checker(&app, Arc::new(Rejected));
     window.set_size(slint::LogicalSize::new(1200.0, 800.0));
@@ -99,7 +118,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     click(&app, 1050.0, 230.0);
     assert!(app.get_updates_scanning());
-    pump(160);
+    pump(&time, 160);
     assert!(!app.get_updates_scanning());
     assert!(app
         .get_updates_status()
@@ -118,7 +137,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     app.invoke_updates_scan();
     assert!(app.get_updates_scanning());
-    pump(180);
+    pump(&time, 180);
     assert!(app
         .get_updates_status()
         .contains("0.3.0 is verified and ready"));
@@ -130,7 +149,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     app.set_call_active(true);
     app.invoke_updates_install();
-    pump(100);
+    pump(&time, 100);
     assert_eq!(
         installs.load(Ordering::SeqCst),
         0,
@@ -140,7 +159,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.set_call_active(false);
     active_work.store(true, Ordering::SeqCst);
     app.invoke_updates_install();
-    pump(100);
+    pump(&time, 100);
     assert_eq!(
         installs.load(Ordering::SeqCst),
         0,
@@ -152,6 +171,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     active_work.store(false, Ordering::SeqCst);
     app.set_updates_status("".into());
     window.set_size(slint::LogicalSize::new(720.0, 560.0));
+    // The first frame starts the 105 ms compact layout animation.
+    // Click the narrow button after the transition, regardless of render speed.
+    draw(&window);
+    time.set(time.get() + Duration::from_millis(150));
+    slint::platform::update_timers_and_animations();
     render(
         &window,
         std::env::temp_dir().join("screenshare-updates-narrow.ppm"),
@@ -160,19 +184,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(app.get_updates_scanning());
     // Transfer starts after preparation was requested, before the UI commits.
     active_work.store(true, Ordering::SeqCst);
-    pump(180);
+    pump(&time, 180);
     assert!(!app.get_updates_scanning());
     assert_eq!(installs.load(Ordering::SeqCst), 1);
     assert!(!app.get_updates_restarting());
     assert!(app.get_updates_status().contains("guard blocked commit"));
     active_work.store(false, Ordering::SeqCst);
     app.invoke_updates_install();
-    pump(180);
+    pump(&time, 180);
     assert_eq!(installs.load(Ordering::SeqCst), 2);
     assert!(app.get_updates_restarting());
     assert!(runtime.restart_requested());
     app.invoke_updates_install();
-    pump(100);
+    pump(&time, 100);
     assert_eq!(
         installs.load(Ordering::SeqCst),
         2,
