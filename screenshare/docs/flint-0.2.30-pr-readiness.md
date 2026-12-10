@@ -51,6 +51,8 @@ Podpisane ZIP i instalator Windows oraz pakiety Arch przebudowano z wejść tego
 
 Kontrolowany przebieg Windows odtworzył błąd przed przesunięciem zegara i przeszedł po poprawce.
 
+Końcowy Ubuntu host potwierdził test FFmpeg i wszystkie 117 aktywnych testów biblioteki. Testy binarne trafiły następnie na brak ekranu podczas inicjalizacji Qt xcb. Workflow używa teraz dostępnego pluginu offscreen przez całe zadanie Linux. Nie zmieniono poleceń, asercji ani binariów. Syntetyczny proces Qt potwierdził tryb offscreen w kontenerze Arch bez sieci. [Log Ubuntu CI](https://github.com/socir9/OrbitChat/actions/runs/48664255288/job/149573569633)
+
 ## Test Evidence
 
 ```json
@@ -231,6 +233,17 @@ Kontrolowany przebieg Windows odtworzył błąd przed przesunięciem zegara i pr
       "result": "PASS",
       "source": "self-reported",
       "artifact": "screenshare/docs/flint-0.2.30-pr-readiness.md"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "cargo +1.98.0 test --workspace --locked --manifest-path screenshare/Cargo.toml --all-targets",
+      "environment": "GitHub Actions Ubuntu 24.04, przed ustawieniem Qt offscreen w całym zadaniu",
+      "result": "FAIL",
+      "reason": "Wykonano 117 testów biblioteki. Binarny zestaw testów zatrzymał się przy uruchomieniu xcb bez dostępnego ekranu.",
+      "source": "self-reported",
+      "artifact": "https://github.com/socir9/OrbitChat/actions/runs/48664255288/job/149573569633"
     }
   ],
   "limitations": [
