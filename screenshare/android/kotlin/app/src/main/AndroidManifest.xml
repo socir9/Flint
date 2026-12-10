@@ -10,7 +10,7 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <application android:label="Flint" android:icon="@drawable/ic_flint"
         android:theme="@android:style/Theme.Material.NoActionBar"
-        android:allowBackup="false" android:usesCleartextTraffic="false"
+        android:allowBackup="false" android:usesCleartextTraffic="${usesCleartextTraffic}"
         android:enableOnBackInvokedCallback="true">
         <activity android:name=".FlintActivity" android:exported="true"
             android:windowSoftInputMode="adjustResize" android:launchMode="singleTask">

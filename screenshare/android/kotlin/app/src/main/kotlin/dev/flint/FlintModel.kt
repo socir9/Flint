@@ -842,10 +842,9 @@ internal class FlintModel private constructor(application: Application, initial:
             val grant = api.mediaToken(invite.conversation, codecs)
             if (current.call?.id != invite.id || epoch != started) return
             check(foreground) { "Open Flint to join the call." }
-            val origin = Uri.parse(grant.getString("server_url"))
-            if (origin.scheme != "wss" || origin.host != "ghostdrive.zapto.org" || origin.port != 9447 ||
-                origin.userInfo != null || origin.query != null || origin.fragment != null)
-                throw IOException("Untrusted media server")
+            val serverUrl = grant.getString("server_url")
+            if (!isTrustedMediaOrigin(serverUrl, BuildConfig.MEDIA_ORIGIN)) throw IOException("Untrusted media server")
+            val origin = Uri.parse(serverUrl)
             bridge("rtcConnect", JSONObject().put("id", invite.id).put("url", origin.toString())
                 .put("token", grant.getString("participant_token")).put("microphone", false)
                 .put("inputVolume", current.inputVolume))

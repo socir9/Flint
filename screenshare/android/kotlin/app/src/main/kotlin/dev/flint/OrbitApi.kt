@@ -96,7 +96,7 @@ internal class HttpFailure(val status: Int, message: String) : IOException(messa
 
 internal class OrbitApi(
     private val sessions: SessionPersistence,
-    private val root: HttpUrl = "https://ghostdrive.zapto.org/api/v1/".toHttpUrl(),
+    private val root: HttpUrl = BuildConfig.API_BASE_URL.toHttpUrl(),
     private val http: OkHttpClient = OkHttpClient.Builder()
         .followRedirects(false).followSslRedirects(false)
         .connectTimeout(12, TimeUnit.SECONDS).readTimeout(45, TimeUnit.SECONDS)
@@ -292,7 +292,7 @@ internal class OrbitApi(
         try {
             withContext(Dispatchers.IO) {
                 val target = prepared.getString("upload_url").toHttpUrl()
-                if (!target.isHttps || target.host != root.host || target.port != 9443 || target.username.isNotEmpty() || target.password.isNotEmpty())
+                if (!isTrustedStorageOrigin(target, BuildConfig.STORAGE_ORIGIN))
                     throw IOException("Untrusted upload target")
                 val fields = prepared.getJSONObject("upload_fields")
                 val form = MultipartBody.Builder().setType(MultipartBody.FORM)
