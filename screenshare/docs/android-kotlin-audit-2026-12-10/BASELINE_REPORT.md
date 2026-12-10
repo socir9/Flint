@@ -89,9 +89,9 @@ main-thread copy is documented and not treated as a P2.
 
 | Variant | Path | SHA-256 |
 |---------|------|---------|
-| debug x86_64 | `screenshare/android/kotlin/app/build/outputs/apk/debug/app-x86_64-debug.apk` | `E4C05FBE59B121413BFD143E42DAA9A79912EE7FCE887EDB34BE4472AAC972EC` |
-| release x86_64, signed locally with the debug key (never published) | `E:\Temp\opencode\flint-release-x86_64-signed.apk` | `55A7E792266B56F610F560343233198046F2BD20133A0D52643115C798577D2E` |
+| debug x86_64 | `screenshare/android/kotlin/app/build/outputs/apk/debug/app-x86_64-debug.apk` | `EBE8315CF4ECF1A7068973EA20D8DE46338B202433265E0B0FF3F353AD792FD0` |
+| release x86_64, signed locally with the debug key (never published) | `E:\Temp\opencode\flint-release-x86_64-signed.apk` | `415325CE35D3C3F7090C2AEAD0F4E356FE2333F97E5254DFD8EECC96CAFE56A6` |
 
 The release APK is signed with the local debug keystore only to install it on the AVD; no release
 key was used and nothing was published. Launch on `emulator-5554`: process started, login screen
-rendered, no `FATAL`/`AndroidRuntime` (screenshot `E:\Temp\opencode\flint-release-final4.png`).
+rendered, no `FATAL`/`AndroidRuntime` (screenshot `E:\Temp\opencode\flint-release-final5.png`).
