@@ -255,3 +255,17 @@ Kotlin/Compose client (`dev.flint.kotlin`) was built from HEAD and installed alo
 Evidence: `E:\Temp\opencode\evidence\phone-baseline.md`. Emulator comparison: emulator numbers
 exist for first composition in the Compose harness (1450-1550 ms cold, process warm-up bound) but
 no `am start -W` figures, so the phone is the first real startup baseline.
+
+## Physical device - chat scale (2026-12-10)
+
+`ChatScaleTest` on the phone (Android 17, after bumping espresso-core to 3.7.0, which fixed
+`NoSuchMethodException: InputManager.getInstance`):
+
+| Messages | First frame | Scroll to oldest | Scroll back | 10 keystrokes at oldest | at bottom |
+|----------|-------------|------------------|-------------|------------------------|-----------|
+| 100 | 120 ms | 106 ms | 107 ms | 1554 ms | 1355 ms |
+| 1000 | 105 ms | 98 ms | 91 ms | 1529 ms | 1312 ms |
+| 10000 | 280 ms | 162 ms | 83 ms | 1595 ms | 1463 ms |
+
+Same conclusion as the emulator: no history-size dependent cost. Evidence:
+`E:\Temp\opencode\evidence\phone-chat-scale.md`.
