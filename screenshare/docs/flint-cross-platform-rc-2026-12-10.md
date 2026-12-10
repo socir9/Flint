@@ -1,6 +1,6 @@
 # Flint 0.2.30 — lokalna integracja i walidacja RC
 
-Kod artefaktów `826da5a80e119e38dabff9a7556202f6cadbe847`. Gałąź `work/flint-cross-platform-integration-20261210` i worktree `I:/OrbitChat-worktrees/flint-cross-platform-integration-20261210`.
+Kod aktualnych artefaktów `776c4495bb262227bba23712955e265c28d20715`. Bazowy RC `826da5a80e119e38dabff9a7556202f6cadbe847`. Gałąź `work/flint-cross-platform-integration-20261210` i worktree `I:/OrbitChat-worktrees/flint-cross-platform-integration-20261210`.
 
 ## Integracja
 
@@ -13,6 +13,24 @@ Kod artefaktów `826da5a80e119e38dabff9a7556202f6cadbe847`. Gałąź `work/flint
 
 Merge `79c754e` rozwiązał pięć konfliktów Androida z aktualnym upstream. Zachowano edycję tekstu podczas wysyłania, blokady przypisane do rozmowy, kontrolki 48 dp, nowe motywy, pełny ekran, wygaśnięcie zaproszeń oraz zakresy wideo z ETag. Merge `6356758` dołączył desktop i zachował kompaktowe karty audio w wirtualizowanej historii. Obie gałęzie i aktualne `origin/integration` są przodkami kodu wydania. `49b2795` podniósł numer desktopu do 0.2.30. Review wykryło, że pełne pobranie awaryjne wideo omijało odłączanie pliku podglądu. `826da5a` przypisał plik do konkretnego podglądu, zabezpieczył zakończenie pobierania po zmianie podglądu oraz uwzględnił aktywne zapisy przy wylogowaniu.
 
+## Domknięcie udostępniania Android → Windows
+
+1. **Regresje jednostkowe.** Bazowy Android przekazywał do SDK 0 × 0 i początkowe 15 FPS przy żądaniu 60 FPS. Test RED wykazał te wartości. `776c449` przekazuje dodatnie wymiary wyświetlacza w kolejności wymaganej przez LiveKit i ustawia żądany FPS przed publikacją. Usunięto opóźniony reset powierzchni. Test po poprawce sprawdza pierwszą publikację i ponowny start. Przeszło 28/28 testów celowanych i 131/131 całego modułu shared. Starszy test DeviceChecks skompilowano po pobraniu brakującej zależności. [Kod publikacji LiveKit 2.29.0](https://raw.githubusercontent.com/livekit/client-sdk-android/v2.29.0/livekit-android-sdk/src/main/java/io/livekit/android/room/participant/LocalParticipant.kt) · [Kod przechwytywania LiveKit 2.29.0](https://github.com/livekit/client-sdk-android/blob/v2.29.0/livekit-android-sdk/src/main/java/io/livekit/android/room/track/LocalScreencastVideoTrack.kt)
+2. **Przewód między klientami.** Poprzedni peer testowy nie ogłaszał listy obsługiwanych kodeków, więc próba AVD zatrzymywała się przed systemowym oknem zgody. Peer ogłasza teraz zdolności własnej fabryki WebRTC tak samo jak produkcyjny klient. Bazowy APK z poprawionym peerem odebrał 14 i 19 klatek, co oddziela problem konfiguracji testu od poprawki parametrów Androida. Finalny wariant przeszedł systemową zgodę, uruchomienie usługi pierwszoplanowej, publikację, subskrypcję, zmiany RGB, zwolnienie klatki po zatrzymaniu i powtórny start z nową zgodą.
+3. **Niezależny przegląd.** Sprawdzono diff, dobór formatu i FPS, zachowanie zgody i generacji przy zatrzymaniu oraz indeksowanie bufora RGBA. Przegląd nie wykazał blokującej regresji. Próbę renderowania wykonano oddzielnie na Windows w AppWindow z rendererem Slint offscreen.
+
+| Środowisko, finalny kod | Android → Windows w dwóch cyklach | Wynik |
+| --- | --- | --- |
+| Izolowany AVD | VP8, 1080 × 2400, 20 i 12 nowych klatek | Wszystkie cztery fazy kolorów w każdym cyklu |
+| Fizyczny Samsung SM-S938B | H.264, 1440 × 3120, 13 i 12 nowych klatek | Wszystkie cztery fazy kolorów w każdym cyklu |
+| AVD i renderer Windows Slint | VP8, 11 i 12 nowych klatek | Wszystkie cztery fazy kolorów w pikselach renderowanego AppWindow |
+
+Licznik obejmuje próbkę do chwili spełnienia kryterium kolorów, więc nie jest pomiarem FPS. W kierunku Windows → Android również potwierdzono dekoder H.264. Testy ruchu izolowały wideo od przechwytywania dźwięku urządzenia. Render Windows wykonano bez fizycznego okna i GPU.
+
+Na Samsungu starszy `dev.flint.kotlin` i testowy `dev.flint.kotlin.rc` były zainstalowane jednocześnie pod odrębnymi UID. Użytkownik dwukrotnie wskazał osobną aplikację Flint Pattern Lab. Odczyt systemu potwierdził dla obu prób typ RECORD_CONTENT_TASK i UID wzorca. Stosowano systemową zgodę przy każdym starcie. [Kod wyboru aplikacji w AOSP](https://github.com/aosp-mirror/platform_frameworks_base/blob/main/packages/SystemUI/src/com/android/systemui/mediaprojection/appselector/MediaProjectionAppSelectorActivity.kt)
+
+Surowe wyniki, pokwitowania i narzędzia prób są w `I:/OrbitChat-worktrees/flint-rc-closure-artifacts`. Zatrzymano własny AVD i Compose, usunięto tylko tymczasowe pakiety z Samsunga, a stary UID i gotowość oryginalnego backendu zweryfikowano ponownie.
+
 ## Kontrakty i macierz testów
 
 | Obszar | Kryterium i wynik |
@@ -20,11 +38,11 @@ Merge `79c754e` rozwiązał pięć konfliktów Androida z aktualnym upstream. Za
 | Logowanie, REST i tekst | **PASS** na lokalnym Compose i bezokienkowym kliencie Rust Windows. Wiadomość Windows dotarła do aktywnego UI Androida, a odpowiedź Androida do odczytu Rust. |
 | WebSocket i synchronizacja | Zdarzenia posługują się wspólnymi identyfikatorami wiadomości i sesji. Aktywny czat otrzymał tekst i załącznik lokalnego peera. Przegląd wskazał potencjalną utratę różnych ID starszych wiadomości w szybkim przebiegu `conflate()`; ten szczególny scenariusz pozostaje NOT RUN. |
 | Multimedia | **PASS** w AVD i SM-S938B dla obrazu PNG 650 B. Rodzimy klient Rust przesłał plik przez MinIO, Android pobrał identyczne bajty SHA-256 i usunął plik podglądu po zamknięciu. Upstream Range/ETag i ścisłe originy zachowano. |
-| Rozmowy, obraz i dźwięk | **PASS** dla sygnalizacji i wspólnego H.264 w kierunku Windows → AVD i SM-S938B. Próbki pikseli z własnego okna AVD odzyskały kolejność czerwony–zielony–niebieski–szary ze wzorca przesyłanego przez Windows. Powtórka udostępniania AVD nie potwierdziła kompletu wideo i dźwięku po stronie Rust. Odczyt błędu lub licznika w dowodzie `interop-avd-media.log`. Fizyczna próba Android → Windows pozostaje niezaliczona. MediaProjection w odczycie celu przypisał udostępnienie do UID starszego Flinta, mimo wyboru wariantu RC. Zatrzymano projekcję. W ostatniej próbie wstrzymano ton; nie zapisano obrazu z fizycznego telefonu. |
+| Rozmowy, obraz i dźwięk | **PASS** obrazu w obu kierunkach. Windows → AVD i SM-S938B H.264; Android → Windows VP8 na AVD i H.264 na Samsungu. Cztery fazy kolorów potwierdzono po obu startach na każdym urządzeniu. Odsłuch Windows → Samsung ma odrębne potwierdzenie użytkownika z bazowego RC. |
 | Reconnect | **PASS** dla rozłączenia natywnego klienta Rust i ponownego wejścia do tej samej rozmowy z generacją 2. Android utrzymał kontrolki rozmowy i wrócił do Home po zakończeniu. Utrata sieci po stronie telefonu pozostaje poza bieżącym przebiegiem. |
 | Długa historia | **PASS** w testach skali i nawigacji Windows oraz instrumentacji Android. Na Linuksie trzy testy modułu układu obejmują kotwicę prepend, zmienną wysokość i ograniczony zakres dużej historii. Przebieg między urządzeniami z odzyskiwaniem wielu stron pozostaje NOT RUN. |
 | Odsłuch fizyczny | **PASS** dla Windows → SM-S938B. Użytkownik potwierdził wyraźną słyszalność syntetycznych tonów. |
-| Testy kodu | Windows 141 PASS w regresjach czatu, historii, miniaturek, mediów i klienta, oraz 103 PASS w zestawach aktualizacji/wydania. Linux 3 PASS układu historii, headless UI, dekodowanie próbki i okno Qt/X11 w Xvfb. Android shared 130/130, Kotlin 30/30, instrumentacja 38/38 po ostatniej zmianie. |
+| Testy kodu | Z bazowego RC zachowano dowód 141 regresji Windows, 103 testów aktualizacji/wydania i trzech testów układu historii Linux. W aktualnym RC powtórzono headless UI i media na Windows i Linuksie oraz Qt/X11 w Xvfb. Android shared 131/131, Kotlin 30/30, instrumentacja 38/38 na aktualnym kodzie. |
 | Aktualizacje | **PASS** dla podpisu i powiązania natywnego manifestu Ed25519 z ZIP Windows i pakietem przejściowym Arch. Istniejący kanał mobilny obsługuje `dev.flint`. Kotlin `dev.flint.kotlin` wymaga własnego kanału aktualizacji. Instalacja aktualizacji na stanowisku produkcyjnym pozostaje NOT RUN. |
 | Konfiguracja wydania | **PASS** przypiętej konfiguracji produkcyjnej, ABI, SHA-256 i podpisów. Android release nie zawiera debugowego tonu ani endpointów LAN; cleartext i debuggable są wyłączone. Androidowe APK mają przypięty certyfikat, a Windows podpisy Authenticode zatwierdzone przez lokalny łańcuch zaufania. |
 
@@ -32,7 +50,7 @@ Próby działają na izolowanej usłudze testowej. Czytanie wersji endpointów p
 
 ## Artefakty
 
-Wszystkie podmanifesty wskazują `826da5a80e119e38dabff9a7556202f6cadbe847`. Manifest zbiorczy i podpisany manifest aktualizacji znajdują się w `I:/OrbitChat-worktrees/flint-cross-platform-rc-artifacts/release-826da5a80e11-manifests-r1`.
+Wszystkie aktualne podmanifesty wskazują `776c4495bb262227bba23712955e265c28d20715`. Manifest zbiorczy i podpisany manifest aktualizacji są w `I:/OrbitChat-worktrees/flint-rc-closure-artifacts/release-776c4495bb26-manifests-r1`. Zestaw bazowy zachowano oddzielnie.
 
 - **Windows x86_64**. Podpisany ZIP runtime, podpisane Setup i Uninstall oraz zweryfikowane identyczne aliasy Flint. Próby UI i mediów wykonano bez instalatora.
 - **Linux x86_64**. ELF i pakiety `flint-chat` i `orbitchat-rust` Arch. Podpis Ed25519 manifestu obejmuje skróty pakietu przejściowego updatera. Osobny podpis pakietu PGP nie stanowi części tego lokalnego kanału.
@@ -40,6 +58,7 @@ Wszystkie podmanifesty wskazują `826da5a80e119e38dabff9a7556202f6cadbe847`. Man
 
 ## Changelog
 
+- Domknięcie RC. Android ustala dodatnie wymiary wyświetlacza i żądany FPS przed publikacją. Peer testowy deklaruje kodeki własnego dekodera. Ruchomy wzorzec przechodzi start, Stop i ponowny start na AVD i Samsungu.
 - Desktop 0.2.30. Bufor renderuje ograniczony wycinek historii, zachowuje pozycję czytania, przewijanie, skoki i miniatury. Kompaktowe karty audio korzystają z mierzonej geometrii listy.
 - Android 0.2.30-kotlin. Utrzymanie połączenia i właściciela klatek, rzeczywiste przełączanie kamery, odtwarzanie wideo z zakresów oraz porządkowanie pełnych pobrań podglądu. Szybszy czat, odtwarzacz nagrań i kontrolki dostępności zachowują poprawki audytu.
 - RC. Podpisane artefakty desktop i trzy ABI Kotlin, z lokalnym testem zgodności ruchu między klientami i przypiętym manifestem aktualizacji desktopu.
@@ -183,13 +202,146 @@ Zamknięto nowy projekt Compose i odłączono jego porty, zatrzymano własny AVD
       "result": "PASS",
       "source": "self-reported",
       "artifact": "I:/OrbitChat-worktrees/flint-cross-platform-rc-artifacts/evidence/interop-avd-media.json"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cmd.exe\",\"/d\",\"/c\",\"I:\\\\OrbitChat-cache\\\\tools\\\\gradle-8.11.1\\\\bin\\\\gradle.bat\",\"-p\",\"screenshare/android/platform\",\"--offline\",\"--no-daemon\",\"--console=plain\",\"--max-workers=3\",\":app:testReleaseUnitTest\",\"--tests\",\"dev.flint.MediaIsolationTest.sourceScreenPublishesNativeDimensionsAndRequestedFpsOnEachStart\"]",
+      "environment": "Android JVM, tryb source przed poprawką",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "I:/OrbitChat-worktrees/flint-rc-closure-artifacts/evidence/android-screen-sizing-red.json",
+      "reason": "Oczekiwane RED. Stare źródło publikuje 0 × 0 i początkowe 15 FPS."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cmd.exe\",\"/d\",\"/c\",\"I:\\\\OrbitChat-cache\\\\tools\\\\gradle-8.11.1\\\\bin\\\\gradle.bat\",\"-p\",\"screenshare/android/platform\",\"--offline\",\"--no-daemon\",\"--console=plain\",\"--max-workers=3\",\":app:testReleaseUnitTest\",\"--tests\",\"dev.flint.MediaIsolationTest\"]",
+      "environment": "Android JVM, 28 testów celowanych",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:/OrbitChat-worktrees/flint-rc-closure-artifacts/evidence/android-screen-sizing-green-targeted.json"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cmd.exe\",\"/d\",\"/c\",\"I:\\\\OrbitChat-cache\\\\tools\\\\gradle-8.11.1\\\\bin\\\\gradle.bat\",\"-p\",\"screenshare/android/platform\",\"--offline\",\"--no-daemon\",\"--console=plain\",\"--max-workers=3\",\":app:testReleaseUnitTest\"]",
+      "environment": "Android JVM, 131 testów wspólnych",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:/OrbitChat-worktrees/flint-rc-closure-artifacts/evidence/android-screen-sizing-shared-final.json"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cmd.exe\",\"/d\",\"/c\",\"I:\\\\OrbitChat-cache\\\\tools\\\\gradle-8.11.1\\\\bin\\\\gradle.bat\",\"-p\",\"screenshare/android/platform\",\"--no-daemon\",\"--console=plain\",\"--max-workers=2\",\":app:compileReleaseAndroidTestJavaWithJavac\"]",
+      "environment": "Kompilacja starszego DeviceChecks",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:/OrbitChat-worktrees/flint-rc-closure-artifacts/evidence/android-screen-sizing-devicechecks-compile.json"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cmd.exe\",\"/d\",\"/c\",\"I:\\\\OrbitChat-cache\\\\tools\\\\gradle-8.11.1\\\\bin\\\\gradle.bat\",\"-p\",\"screenshare/android/kotlin\",\"--offline\",\"--no-daemon\",\"--console=plain\",\"--max-workers=3\",\":app:testDebugUnitTest\",\":app:assembleDebug\",\":app:assembleDebugAndroidTest\"]",
+      "environment": "Kotlin/Compose, 30 unit testów",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:/OrbitChat-worktrees/flint-rc-closure-artifacts/evidence/android-kotlin-final.json"
+    },
+    {
+      "platform": "Other",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\",\"-NoProfile\",\"-File\",\"I:\\\\OrbitChat-worktrees\\\\flint-rc-closure-artifacts\\\\android-instrumentation.ps1\",\"-Exact\"]",
+      "environment": "Android AVD API 36, 38 testów",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:/OrbitChat-worktrees/flint-rc-closure-artifacts/evidence/android-instrumentation-final.json"
+    },
+    {
+      "platform": "Other",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"python\",\"-B\",\"I:\\\\OrbitChat-worktrees\\\\flint-rc-closure-artifacts\\\\closure.py\"]",
+      "environment": "Bazowy APK z poprawionym peerem Windows",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:/OrbitChat-worktrees/flint-rc-closure-artifacts/evidence/avd-corrected-peer-baseline-app.json"
+    },
+    {
+      "platform": "Other",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"python\",\"-B\",\"I:/OrbitChat-worktrees/flint-rc-closure-artifacts/closure.py\"]",
+      "environment": "Finalny RC debug, AVD i natywny odbiorca Windows",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:/OrbitChat-worktrees/flint-rc-closure-artifacts/evidence/avd-final-motion.json"
+    },
+    {
+      "platform": "Other",
+      "kind": "automated",
+      "area": "integration",
+      "command": "[\"python\",\"-B\",\"I:\\\\OrbitChat-worktrees\\\\flint-rc-closure-artifacts\\\\closure.py\",\"--physical\"]",
+      "environment": "Finalny RC debug na Samsungu, dwie zgody i kontrola UID",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:/OrbitChat-worktrees/flint-rc-closure-artifacts/evidence/samsung-final-motion-retry.json"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "visual",
+      "command": "[\"python\",\"-B\",\"I:/OrbitChat-worktrees/flint-rc-closure-artifacts/closure.py\"]",
+      "environment": "Rzeczywiste klatki AVD w komponencie AppWindow Slint offscreen",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:/OrbitChat-worktrees/flint-rc-closure-artifacts/evidence/avd-final-render-motion.json"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "[\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\",\"-NoProfile\",\"-File\",\"I:/OrbitChat-worktrees/flint-rc-closure-artifacts/release-tools/release-manifests.ps1\",\"-SourceSha\",\"776c4495bb262227bba23712955e265c28d20715\"]",
+      "environment": "SHA-256 wszystkich platform i podpis Ed25519",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:/OrbitChat-worktrees/flint-rc-closure-artifacts/evidence/manifest-final.json"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "[\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\",\"-NoProfile\",\"-File\",\"I:\\\\OrbitChat-worktrees\\\\flint-rc-closure-artifacts\\\\cleanup.ps1\"]",
+      "environment": "Zamknięcie własnego Compose i AVD, kontrola stanu Samsunga",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:/OrbitChat-worktrees/flint-rc-closure-artifacts/evidence/fixture-restore.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "visual",
+      "command": "[\"python\", \"-B\", \"/audit/linux-x11-probe.py\", \"/out/linux-release/screenshare\", \"/out/native-x11\"]",
+      "environment": "Finalny Arch Linux x86_64, Qt/X11 w izolowanym Xvfb",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:/OrbitChat-worktrees/flint-rc-closure-artifacts/release-776c4495bb26-linux-r1/evidence/linux-release-native-x11.json"
     }
   ],
   "limitations": [
     "Próby transportu korzystały z klientów testowych i lokalnych danych. Windows Rust działał headless.",
     "Podpisane artefakty wskazują wspólny commit kodu. Raport jest osobnym commitem dokumentacji.",
     "Fizyczne udostępnianie pozostaje niezaliczone. Odsłuch Windows → Samsung potwierdził użytkownik.",
-    "Instalacja na stanowiskach produkcyjnych i kanał aktualizacji Kotlin poza wykonaną walidacją."
+    "Instalacja na stanowiskach produkcyjnych i kanał aktualizacji Kotlin poza wykonaną walidacją.",
+    "Próba fizyczna przechwytuje osobną aplikację z czterema kolorami, po normalnej zgodzie Androida.",
+    "Test renderowania dotyczy produkcyjnego komponentu Slint działającego offscreen na Windows."
   ]
 }
 ```
