@@ -18,11 +18,12 @@ Odczyt rzeczywistego APK `dev.flint` 0.2.29 potwierdził ten sam odcisk certyfik
 
 ## Aktualny snapshot PR i przebudowa
 
-Zdalny HEAD PR #249 to `3992cda12325295881432e80422b44542a784acb`, a lokalny kod i testy odpowiadają `571f6a6bcb3cb6de6d058d4083f224288a5624f5`. Porównanie całych drzew wykazało różnice tylko w dokumentacji. Wcześniejszy stan `4dd15d9` opisany powyżej zachowano jako checkpoint diagnozy.
+Zdalny HEAD PR #249 to `8898c2ae8b85246abba0cf6be42114501f16cbd5`, a lokalny kod i testy odpowiadają `71568851e62d43aaa07063f2ea28550e3e23a09f`. Porównanie całych drzew wykazało różnice tylko w dokumentacji. Wcześniejszy stan `4dd15d9` opisany powyżej zachowano jako checkpoint diagnozy.
 
 - Ubuntu po włączeniu Clang 21 zgłosiło próbę użycia zewnętrznego wejścia przez lokalny demukser. `61ae224` ogranicza lokalne demuksery oraz protokoły. Windows 2/2, próbki dekodowania Windows 35/35, FFplay PCM przez stdin i Arch 4/4 przeszły. Arch użył izolowanego harnessu z tym samym modułem. [Dowód hosted](https://github.com/socir9/OrbitChat/actions/runs/48656690735/job/149547009264)
 - Windows hosted zaliczył pełny workspace, a osobny headless test aktualizatora nie trafiał w przycisk podczas animacji zwężania. Lokalny test z kontrolowanym zegarem odtworzył asercję kodem 101. `571f6a6` doprowadza animację do końca przed kliknięciem. GREEN i trzy powtórki dały kod 0. Zmiana dotyczy wyłącznie przykładu testowego. [Dowód hosted](https://github.com/socir9/OrbitChat/actions/runs/48656690735/job/149547009837)
-- Niezależne review objęło nowy kod, test aktualizatora i zgodność podpisanych artefaktów z produkcyjnymi wejściami. [Bieżące natywne CI dla 3992cda](https://github.com/socir9/OrbitChat/actions/runs/48664255288)
+- Ubuntu po poprawce mediów zaliczyło 117 testów biblioteki i potwierdziło ograniczenia FFmpeg. Binarne testy przerwał brak ekranu przy inicjalizacji xcb. `7156885` stosuje istniejący plugin Qt offscreen w całym zadaniu Linux. Kontrolowana próba procesu Qt w kontenerze bez sieci przeszła w trybie offscreen, a z `xcb` zakończyła się kodem 134. [Dowód hosted](https://github.com/socir9/OrbitChat/actions/runs/48664255288/job/149573569633)
+- Niezależne review objęło nowy kod, test aktualizatora i zgodność podpisanych artefaktów z produkcyjnymi wejściami. [Bieżące natywne CI dla 8898c2a](https://github.com/socir9/OrbitChat/actions/runs/48668270412)
 
 Pakiety Windows i Arch, weryfikowane pod przypiętą polityką, przebudowano z `61ae224954363361637c4ad82a714d8e122f6ac5`. Trzy produkcyjnie podpisane ABI APK odpowiadają `c34410f101291b52f8688b3a969b9bc898830163`. W `I:/OrbitChat-worktrees/flint-rc-closure-artifacts/pr-artifact-source-binding.json` znajdują się sumy, przypięty kod dla każdej platformy i ponowny readback podpisów. Manifest 0.2.30 jest lokalny. Instalacja aktualizacji na kopii dotychczasowego klienta stanowi osobną bramę zgodnie z `PLAN-wydania-po-PR-249.md`.
 
