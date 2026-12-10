@@ -2,6 +2,18 @@
 
 Kod aktualnych artefaktów `776c4495bb262227bba23712955e265c28d20715`. Bazowy RC `826da5a80e119e38dabff9a7556202f6cadbe847`. Gałąź `work/flint-cross-platform-integration-20261210` i worktree `I:/OrbitChat-worktrees/flint-cross-platform-integration-20261210`.
 
+## Preflight PR #249
+
+Bazą PR jest `origin/integration` na `2825ec7390930d71de2ab58b53393f592bd07992`. Wysłany snapshot `6872d5a13050fbab550fafe150b2adb9ceea00d3` ma poza dokumentacją tę samą treść co lokalny kod `c34410f101291b52f8688b3a969b9bc898830163`. Archiwalne dokumenty z identyfikatorami prób pozostały w lokalnej historii. Wysłano tylko zdalną gałąź RC. [PR](https://github.com/socir9/OrbitChat/pull/249)
+
+Końcowy przegląd wskazał regresję importu A → B → A. Test instrumentacyjny bazowej wersji zwrócił kod 1, ponieważ import B zwalniał blokadę A. Poprawka przypisuje blokadę każdej rozmowie. Test celowany przeszedł, a pełna instrumentacja na odłączonym AVD zakończyła się **39/39 PASS**. Kotlin unit przeszedł 30/30. RED i GREEN są w `I:/OrbitChat-worktrees/flint-rc-closure-artifacts/pr-import-fix`.
+
+Ponownie zbudowane i podpisane APK trzech ABI odpowiadają kodowi `c34410f101291b52f8688b3a969b9bc898830163`. Ich manifest jest w `I:/OrbitChat-worktrees/flint-rc-closure-artifacts/release-c34410f10129-android-r1/artifact.json`. Nagłówki produkcyjne Windows i Linux pozostały w źródłach takie same, więc zachowano ich podpisaną referencję `776c4495bb262227bba23712955e265c28d20715`.
+
+Publiczny kanał natywny już zawiera inne 0.2.30 pod tym samym URL Windows. Porównanie żywego pliku wykonywalnego i RC wykazało zgodny przypięty certyfikat Authenticode. Zweryfikowano rzeczywiste publiczne pakiety przejściowe Arch 0.2.29-21 i 0.2.30-22, każdy z podpisanym manifestem Ed25519 i pasującymi SHA-256/SHA-512. Lokalny 0.2.30-21 ma niższy `pkgrel`. Publikacja natywna wymaga nowego wolnego SemVer, ponownego zbudowania i oddzielnego testu instalacji oraz rollbacku. [Native stable](https://ghostdrive.zapto.org/native/native-update-manifest.json) · [Manifest 0.2.30](https://ghostdrive.zapto.org/native/releases/0.2.30/native-update-manifest.json)
+
+Odczyt rzeczywistego APK `dev.flint` 0.2.29 potwierdził ten sam odcisk certyfikatu co w nowym Kotlin APK, ale `dev.flint.kotlin` jest inną aplikacją. Obecny użytkownik wymaga odrębnego wydania `dev.flint` lub zatwierdzonej i zweryfikowanej migracji. [Manifest mobilny](https://ghostdrive.zapto.org/native/android/mobile-update-manifest.json)
+
 ## Integracja
 
 | Źródło | Przypięty HEAD |
