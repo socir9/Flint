@@ -226,7 +226,9 @@ private fun FramePreview(frame: () -> ByteArray?, modifier: Modifier, width: Int
             private var previous: ByteArray? = null
             private val tick = object : Runnable {
                 override fun run() {
-                    if (!isAttachedToWindow || visibility != View.VISIBLE) return
+                    // isShown covers window visibility: a stopped activity keeps the
+                    // view attached, and polling there would only wake the UI thread.
+                    if (!isAttachedToWindow || !isShown) return
                     val pixels = nextFrame()
                     if (pixels != null && pixels !== previous && pixels.size == width * height * 4) {
                         val target = bitmap ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap = it }
@@ -245,6 +247,16 @@ private fun FramePreview(frame: () -> ByteArray?, modifier: Modifier, width: Int
                 bitmap = null
                 previous = null
                 super.onDetachedFromWindow()
+            }
+            override fun onWindowVisibilityChanged(visibility: Int) {
+                super.onWindowVisibilityChanged(visibility)
+                removeCallbacks(tick)
+                if (visibility == View.VISIBLE && isAttachedToWindow) post(tick)
+            }
+            override fun onVisibilityChanged(changedView: View, visibility: Int) {
+                super.onVisibilityChanged(changedView, visibility)
+                removeCallbacks(tick)
+                if (visibility == View.VISIBLE && isAttachedToWindow && windowVisibility == View.VISIBLE) post(tick)
             }
         }.apply { scaleType = ImageView.ScaleType.FIT_CENTER }
     }, modifier = modifier)
