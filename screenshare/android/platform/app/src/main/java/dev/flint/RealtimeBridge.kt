@@ -615,7 +615,10 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                                     if (captures.state(source).phase == "stopping") captures.complete(source,requestGeneration,"idle")
                                     return@withLock
                                 }
-                                check(current.localParticipant.isCameraEnabled) { "Camera is not published" }
+                                // isCameraEnabled mirrors an asynchronously updated StateFlow and is
+                                // still false right after a successful publication: check the
+                                // synchronous publication instead.
+                                check(current.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track != null) { "Camera is not published" }
                                 captures.complete(source, requestGeneration, "active")
                                 refreshPreview(current)
                             } else {
