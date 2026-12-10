@@ -394,7 +394,7 @@ internal class OrbitApi(
                 if (text.length > 1024 * 1024) { webSocket.close(1009, "Event too large"); return }
                 val event = runCatching { JSONObject(text) }.getOrNull() ?: return
                 val type = event.string("type")
-                android.util.Log.d("FlintEvents", "realtime type=$type sequence=${event.optLong("sequence")}")
+                runCatching { android.util.Log.d("FlintEvents", "realtime type=$type sequence=${event.optLong("sequence")}") }
                 when (type) {
                     "connection.ready" -> trySend(RealtimeEvent("connected"))
                     "connection.resync_required" -> lastEvent.set(event.optJSONObject("data")?.optLong("current_sequence") ?: 0)
