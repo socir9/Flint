@@ -2,6 +2,7 @@ package dev.flint
 
 import android.app.Activity
 import android.content.Intent
+import android.util.DisplayMetrics
 import io.livekit.android.audio.AudioBufferCallback
 import io.livekit.android.room.Room
 import io.livekit.android.room.participant.*
@@ -77,9 +78,9 @@ class MediaIsolationTest {
         fun request(source:String,generation:Long) {
             bridge.request("rtcCaptureRequest","""{"id":"fixture","source":"$source","generation":$generation}""")
         }
-        fun start(source:String,generation:Long) {
+        fun start(source:String,generation:Long,resolution:String="640x480",fps:Int=30) {
             request(source,generation)
-            bridge.request("rtcVideo","""{"id":"fixture","camera":${source=="camera"},"generation":$generation,"device":"","resolution":"640x480","fps":30,"bitrate":1000000,"codec":"h264","captureAudio":false}""")
+            bridge.request("rtcVideo","""{"id":"fixture","camera":${source=="camera"},"generation":$generation,"device":"","resolution":"$resolution","fps":$fps,"bitrate":1000000,"codec":"h264","captureAudio":false}""")
         }
         fun consent(generation:Long,result:Int=Activity.RESULT_OK) {
             bridge.screenResult("fixture",generation,result,if(result==Activity.RESULT_OK) mock(Intent::class.java) else null)
@@ -130,6 +131,41 @@ class MediaIsolationTest {
         assertTrue(f.screenPublished);assertFalse(f.cameraPublished)
         assertEquals("active",f.state().getJSONObject("screen").getString("phase"))
         verify(f.participant,never()).setMicrophoneEnabled(anyBoolean())
+        f.bridge.destroy()
+    }
+
+    @Test fun sourceScreenPublishesNativeDimensionsAndRequestedFpsOnEachStart() = runTest {
+        val f = Fixture(this)
+        f.publications()
+        val metrics = DisplayMetrics().apply { widthPixels = 1080; heightPixels = 2340 }
+        `when`(f.activity.displayMetrics()).thenReturn(metrics)
+
+        f.start("screen", 1, resolution = "source", fps = 60)
+        f.consent(1)
+        advanceUntilIdle()
+        assertTrue(f.screenPublished)
+        verify(f.participant).screenShareTrackCaptureDefaults = LocalVideoTrackOptions(
+            isScreencast = true,
+            position = CameraPosition.FRONT,
+            captureParams = VideoCaptureParameter(2340, 1080, 60, false)
+        )
+        verify(f.participant).screenShareTrackPublishDefaults = VideoTrackPublishDefaults(
+            videoCodec = "h264", simulcast = false, videoEncoding = VideoEncoding(1_000_000, 60)
+        )
+
+        f.stop("screen", 1)
+        assertFalse(f.screenPublished)
+        metrics.widthPixels = 1920
+        metrics.heightPixels = 1080
+        f.start("screen", 2, resolution = "source", fps = 30)
+        f.consent(2)
+        advanceUntilIdle()
+        assertTrue(f.screenPublished)
+        verify(f.participant).screenShareTrackCaptureDefaults = LocalVideoTrackOptions(
+            isScreencast = true,
+            position = CameraPosition.FRONT,
+            captureParams = VideoCaptureParameter(1920, 1080, 30, false)
+        )
         f.bridge.destroy()
     }
     @Test fun screenStopLeavesCameraAndVoicePublishedAndMutedStateSurvivesCameraStop()=runTest {

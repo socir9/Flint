@@ -136,9 +136,7 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
     }
     private val lastFrame = AtomicLong(0)
     private var screenJob: Job? = null
-    private var screenWarmup: Job? = null
     private var screenTargetFps = 30
-    @Volatile private var screenWarmupComplete = false
     @Volatile private var streamAudio: StreamAudio? = null
     @Volatile private var microphoneWanted = false
     private var captureAudio = false
@@ -248,7 +246,6 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
             check(current.localParticipant.setCameraEnabled(false))
             cameraOwner = 0
         } else {
-            screenWarmup?.cancel(); screenWarmup = null
             stopStreamAudio(current)
             check(current.localParticipant.setScreenShareEnabled(false))
             screenOwner = 0
@@ -350,7 +347,7 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
             .put("screenAudioActive",streamAudio?.active == true)
             .put("camera", captureState("camera")).put("screen", captureState("screen"))
             .put("staleCaptureCallbacks", captures.rejected).put("inputGainPercent",microphoneGain.percent)
-            .put("screenAudioCapture",streamAudio?.stats() ?: JSONObject()).put("screenWarmupComplete",screenWarmupComplete).put("screenTargetFps",screenTargetFps)
+            .put("screenAudioCapture",streamAudio?.stats() ?: JSONObject()).put("screenTargetFps",screenTargetFps)
             .put("microphonePrivacyEpoch", microphonePrivacyEpoch.get())
             .put("microphoneRequiresUserAction", microphoneRequiresUserAction)
             .put("microphoneFailureRequest", microphoneFailureRequest)
@@ -622,15 +619,26 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                                 captureAudio = data.optBoolean("captureAudio", false)
                                 screenAudioBitrate = data.optInt("audioBitrate",128000)
                             }
-                            val dimensions=data.getString("resolution").split('x').mapNotNull{it.toIntOrNull()}
-                            val fps=data.getInt("fps").coerceIn(1,120)
-                            if (!camera) { screenTargetFps=fps;screenWarmupComplete=false }
-                            val width=dimensions.getOrNull(0) ?: if(camera)1280 else 0
-                            val height=dimensions.getOrNull(1) ?: if(camera)720 else 0
+                            val dimensions = data.getString("resolution").split('x').map { it.toIntOrNull() }
+                            val fps = data.getInt("fps").coerceIn(1, 120)
+                            var width = dimensions.getOrNull(0) ?: if (camera) 1280 else 0
+                            var height = dimensions.getOrNull(1) ?: if (camera) 720 else 0
+                            val adaptOutput = width > 0 && height > 0
+                            if (!camera) {
+                                screenTargetFps = fps
+                                if (!adaptOutput) {
+                                    // LiveKit needs positive dimensions to select sender encodings.
+                                    // Its screen capturer takes longest side first and handles rotation.
+                                    val display = activity.displayMetrics()
+                                    val hasDisplaySize = display.widthPixels > 0 && display.heightPixels > 0
+                                    width = if (hasDisplaySize) maxOf(display.widthPixels, display.heightPixels) else 1280
+                                    height = if (hasDisplaySize) minOf(display.widthPixels, display.heightPixels) else 720
+                                }
+                            }
                             val capture=LocalVideoTrackOptions(isScreencast=!camera,
                                 deviceId=data.optString("device").takeIf{camera&&it.isNotEmpty()},
                                 position=if(data.optString("position")=="back") io.livekit.android.room.track.CameraPosition.BACK else io.livekit.android.room.track.CameraPosition.FRONT,
-                                captureParams=VideoCaptureParameter(width,height,if(camera)fps else minOf(fps,15),width!=0))
+                                captureParams=VideoCaptureParameter(width, height, fps, adaptOutput))
                             val publish=VideoTrackPublishDefaults(videoCodec=data.getString("selectedCodec"),simulcast=false,
                                 videoEncoding=VideoEncoding(data.optInt("bitrate").takeIf{it>0} ?: 5000000,fps))
                             if(camera){current.localParticipant.videoTrackCaptureDefaults=capture;current.localParticipant.videoTrackPublishDefaults=publish}
@@ -784,24 +792,6 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                     }
                     captures.complete("screen",request,"active")
                     refreshPreview(current)
-                    screenWarmup=scope.launch {
-                        delay(2000)
-                        mediaMutex.withLock {
-                            if(room === current && callId == id && epoch == connectionEpoch.get() && screenOwner == request && captures.live("screen",request)) {
-                                val screen=track as? io.livekit.android.room.track.LocalVideoTrack
-                                if(screen!=null) {
-                                    val metrics=activity.displayMetrics()
-                                    val parameters=screen.options.captureParams
-                                    val portrait=metrics.widthPixels<metrics.heightPixels
-                                    val width=if(parameters.width==0)metrics.widthPixels else if(portrait)parameters.height else parameters.width
-                                    val height=if(parameters.height==0)metrics.heightPixels else if(portrait)parameters.width else parameters.height
-                                    screen.options=screen.options.copy(captureParams=parameters.copy(maxFps=screenTargetFps))
-                                    screen.capturer.changeCaptureFormat(width,height,screenTargetFps)
-                                    screenWarmupComplete=true
-                                }
-                            }
-                        }
-                    }
                     error = ""
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: Exception) {
@@ -933,7 +923,6 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
         microphoneGain.retire()
         microphoneIntent.incrementAndGet(); previewEpoch.incrementAndGet()
         val oldCaptures = captures
-        val warmup = screenWarmup; screenWarmup = null
         val screen = screenJob; screenJob = null
         val events = eventJob; eventJob = null
         val cancellation = microphoneCancellation; microphoneCancellation = CompletableDeferred()
@@ -966,7 +955,6 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                 admDisabled = true
             }
             .step("capture.invalidate") { oldCaptures.close() }
-            .step("warmup.cancel") { warmup?.cancel() }
             .step("screen.cancel") { screen?.cancel() }
             .step("microphone.cancel") { cancellation.complete(Unit) }
             .step("permission.cancel") { permission?.complete(false) }
