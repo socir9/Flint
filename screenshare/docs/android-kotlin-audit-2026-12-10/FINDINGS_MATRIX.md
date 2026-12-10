@@ -96,7 +96,7 @@ under `localFrameLock` -> `localFrame()` handed out once.
 | F17 | P3 | Dead input-route integration; `stopMicrophoneTest` no-op | `CallSession.audioRoute`, `FlintActivity` | **DECISION (deferred feature)** - the shared engine supports input selection but the Compose client has no device-picker design; plan: a Settings section listing `AudioManager` input devices and calling `audioRoute`. Not a regression of the audit scope |
 | F18 | P3 | 5 s FGS acknowledgement timeout ends the call | `CallSession.requireForeground` | **OPEN** (pre-existing) |
 | F19 | P3 | Capturer can be released while its audio callback is in flight (hypothesis) | `StreamAudio` | **OPEN** - shared, unchanged |
-| F20 | P3 | Render thread reads `CallSession.ownership` 60x/s | `isRtcPreviewVisible` | **OPEN** - contention on a call-path lock |
+| F20 | P3 | Render thread read `CallSession.ownership` 60x/s | `isRtcPreviewVisible` | **VERIFIED FIX** `66b4b83` - @Volatile activity reference read without the lock (a cached boolean was rejected: the value tracks live lifecycle/model state); instrumentation 31/31 on emulator-5556 |
 
 Ruled out by the review (with reasons): missing mediaProjection FGS (LiveKit AAR provides it),
 wrong colour order/flip/stride, `VideoFrame` leaks on normal paths, lock-order deadlocks,
