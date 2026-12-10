@@ -68,6 +68,9 @@ jobs:
     name: Headless ubuntu-24.04
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    env:
+      CC: clang-21
+      CXX: clang++-21
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -80,7 +83,21 @@ jobs:
         run: rustup toolchain install 1.98.0 --profile minimal
       - name: Linux native test dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y build-essential clang pkg-config libdbus-1-dev libglib2.0-dev libxkbcommon-dev libxcb1-dev libfontconfig1-dev qt6-base-dev qt6-wayland ffmpeg
+        run: |
+          # The pinned prebuilt WebRTC archive requires Clang 21 for its libc++ headers.
+          key="$RUNNER_TEMP/llvm-archive-key.asc"
+          curl --proto '=https' --fail --silent --show-error https://apt.llvm.org/llvm-snapshot.gpg.key --output "$key"
+          fingerprints="$(gpg --batch --show-keys --with-colons "$key" | awk -F: '
+            $1 == "pub" { primary = 1; next }
+            $1 == "fpr" && primary { print $10; primary = 0 }
+          ')"
+          test "$fingerprints" = '6084F3CF814B57C1CF12EFD515CF4D18AF4F7421'
+          sudo install -m 0644 "$key" /usr/share/keyrings/orbitchat-llvm.asc
+          echo 'deb [signed-by=/usr/share/keyrings/orbitchat-llvm.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main' |
+            sudo tee /etc/apt/sources.list.d/orbitchat-llvm.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang-21 pkg-config libdbus-1-dev libglib2.0-dev libxkbcommon-dev libxcb1-dev libfontconfig1-dev qt6-base-dev qt6-wayland ffmpeg
+          clang++-21 --version
       - name: Windows synthetic media dependency
         if: runner.os == 'Windows'
         run: choco install ffmpeg --version=8.1.0 --yes --no-progress
@@ -90,7 +107,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             screenshare/target
-          key: screenshare-${{ runner.os }}-rust198-${{ hashFiles('screenshare/Cargo.lock', '.cargo/config.toml') }}
+          key: screenshare-${{ runner.os }}-rust198-clang21-${{ hashFiles('screenshare/Cargo.lock', '.cargo/config.toml') }}
       - name: Workspace tests (synthetic media only)
         env:
           ORBITCHAT_EVIDENCE_SUITE: workspace
