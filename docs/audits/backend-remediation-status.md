@@ -1,5 +1,7 @@
 # OrbitChat — status napraw backendu
 
+> Uzupełnienie 2026-12-11. Poniższe wyniki zachowują stan historycznego audytu. Aktualny odczyt stanu PR, baza i nowe dowody są w [raporcie remediacji](backend-remediation-4dffeb9.md).
+
 Stan: 2026-10-15. Źródło: [pełny audyt i CSV, PR #195](https://github.com/socir9/OrbitChat/pull/195).
 Początkowa baza: `fa1e5d8c113d6d2308b0c910d17156345aeb5dd1`; przed commitami
 zaktualizowano do aktualnego `integration` — `8519943ccc4be10b15fbba2317c19f1937feb5ea`.

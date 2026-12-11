@@ -105,3 +105,17 @@ change does not attest to any running scanner. See `server/README.md` for the
 large-file policy. The one-shot MinIO initializer provisions a bucket-scoped API
 user; see `infra/minio/README.md`. Review example changes before applying them to
 an existing installation. No running production stack is changed by this work.
+
+## Object storage on a fresh host
+
+The Compose definitions build two local images from `infra/minio/Dockerfile`. The inputs
+are digest-pinned Chainguard MinIO and mc images plus a BusyBox health/bootstrap executable.
+MinIO is still AGPLv3. The distribution change does not add commercial support or attest
+to production's custom builds. See [the licensing architecture](../docs/LICENSING_ARCHITECTURE.md).
+
+Test the exact builds and scoped bucket credentials on a new stack before a deployment.
+New named volumes inherit UID/GID 65532 from the storage image. An existing data volume
+may use a different owner. Take a recoverable, verified backup and test a restored copy
+with the candidate image. Start the new image against the copied volume and validate
+multipart, Range and access policy before scheduling any cutover. Retain the old image
+and unchanged volume as the fallback. The example alone is not a storage migration.
