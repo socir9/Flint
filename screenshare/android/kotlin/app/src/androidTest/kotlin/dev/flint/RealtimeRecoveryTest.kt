@@ -12,6 +12,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.net.InetAddress
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
@@ -65,10 +67,15 @@ class RealtimeRecoveryTest {
     @Test
     fun deletingAnUnloadedOriginalEvictsItsCachedAttachment() = exerciseHistory(recover = false)
 
-    private fun exerciseHistory(recover: Boolean) = runBlocking {
+    @Test
+    fun paginatingDoesNotDiscardAnAcknowledgedEdit() = exerciseHistory(recover = false, paginateDuringEdit = true)
+
+    private fun exerciseHistory(recover: Boolean, paginateDuringEdit: Boolean = false) = runBlocking {
         startServer().use { server ->
             val socket = CompletableDeferred<WebSocket>()
             val changed = AtomicBoolean(false)
+            val editReadStarted = CountDownLatch(1)
+            val releaseEditRead = CountDownLatch(1)
             fun message(id: String, time: String, extra: String = "") =
                 """{"id":"$id","author_id":"peer","created_at":"$time","direct_conversation_id":"room",
                     "content":"${if (changed.get()) "new" else "old"}"$extra}"""
@@ -82,13 +89,21 @@ class RealtimeRecoveryTest {
                         "auth/login" -> answer("""{"access_token":"fixture","expires_in":900}""")
                         "users/me" -> answer("""{"id":"me","username":"fixture"}""")
                         "direct-conversations/room/messages" -> when (request.requestUrl!!.queryParameter("cursor")) {
-                            "older" -> answer("""{"items":[${message("a", a)},${message("b", b)}]}""")
+                            "older" -> if (paginateDuringEdit && changed.get()) {
+                                answer("""{"items":[${message("oldest", "2026-01-01T09:00:00Z")}]}""")
+                            } else answer("""{"items":[${message("a", a)},${message("b", b)}]}""")
                             else -> answer("""{"items":[${message("tail", tail)}],"next_cursor":"older"}""")
                         }
                         "messages/outside" -> if (changed.get()) answer("{}", 404) else answer(
                             message("outside", a, ""","attachments":[{"upload_id":"image","filename":"fixture","content_type":"image/png"}]""")
                         )
-                        "messages/a" -> answer(message("a", a))
+                        "messages/a" -> {
+                            if (paginateDuringEdit && changed.get()) {
+                                editReadStarted.countDown()
+                                if (!releaseEditRead.await(12, TimeUnit.SECONDS)) return answer("{}", 503)
+                            }
+                            answer(message("a", a))
+                        }
                         "messages/b" -> answer(message("b", b))
                         "realtime" -> MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
                             override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
@@ -115,12 +130,22 @@ class RealtimeRecoveryTest {
                     connection.send("""{"type":"connection.resync_required","data":{"current_sequence":20}}""")
                     await { model.state.value.messages.filter { it.id != "tail" }.let { it.size == 2 && it.all { row -> row.body == "new" } } }
                     assertTrue(withContext(Dispatchers.Main) { model.sharedAttachments("outside").isEmpty() })
+                } else if (paginateDuringEdit) {
+                    connection.send("""{"type":"message.updated","sequence":1,"data":{"message_id":"a"}}""")
+                    assertTrue(editReadStarted.await(10, TimeUnit.SECONDS))
+                    withContext(Dispatchers.Main) { model.older() }
+                    await { model.state.value.messages.any { it.id == "oldest" } }
+                    releaseEditRead.countDown()
+                    await { model.state.value.messages.any { it.id == "a" && it.body == "new" } }
                 } else {
                     connection.send("""{"type":"message.deleted","sequence":1,"data":{"message_id":"outside"}}""")
                     await { withContext(Dispatchers.Main) { model.sharedAttachments("outside").isEmpty() } }
                 }
-                assertEquals("older", model.state.value.older)
-            } finally { withContext(Dispatchers.Main) { model.viewModelScope.cancel() } }
+                assertEquals(if (paginateDuringEdit) "" else "older", model.state.value.older)
+            } finally {
+                releaseEditRead.countDown()
+                withContext(Dispatchers.Main) { model.viewModelScope.cancel() }
+            }
         }
         Unit
     }
@@ -229,4 +254,3 @@ class RealtimeRecoveryTest {
         Unit
     }
 }
-

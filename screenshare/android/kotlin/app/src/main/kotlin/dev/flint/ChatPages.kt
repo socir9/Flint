@@ -192,9 +192,10 @@ internal fun SharedMediaGrid(state: FlintState, model: FlintModel) {
             }
         }
     }
-    val scope = rememberCoroutineScope()
-    val files = remember(state.active?.id) { mutableStateMapOf<String, List<Attachment>>() }
-    val loading = remember(state.active?.id) { mutableSetOf<String>() }
+    val attachmentRevision by model.attachmentChanges.collectAsState()
+    val scope = key(state.active?.id, attachmentRevision) { rememberCoroutineScope() }
+    val files = remember(state.active?.id, attachmentRevision) { mutableStateMapOf<String, List<Attachment>>() }
+    val loading = remember(state.active?.id, attachmentRevision) { mutableSetOf<String>() }
 
     LazyVerticalGrid(GridCells.Adaptive(minSize = 100.dp), Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -217,6 +218,7 @@ internal fun SharedMediaGrid(state: FlintState, model: FlintModel) {
                     }
                 }
                 val file = files[entry.messageId]?.getOrNull(entry.index)
+                if (file == null && entry.messageId in files) return@items
                 MediaSquare(file?.name ?: entry.name, file, model, palette, jump = {
                     model.page(Page.Chats)
                     model.jump(entry.messageId)

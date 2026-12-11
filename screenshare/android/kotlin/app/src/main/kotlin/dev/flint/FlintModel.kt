@@ -88,7 +88,6 @@ internal class FlintModel private constructor(
     private var notifiedIncoming = ""
     private val attachmentRevision = MutableStateFlow(0L)
     val attachmentChanges = attachmentRevision.asStateFlow()
-    private var attachmentRequests = 0
     private val mutable = MutableStateFlow(initial ?: FlintState(
         theme = ThemeMode.entries.firstOrNull { it.name == prefs.getString("theme", null) }
             ?: if (!prefs.contains("light")) ThemeMode.System
@@ -112,6 +111,7 @@ internal class FlintModel private constructor(
     private var callJoining: String? = null
     private var handledInvitation: String? = null
     private var epoch = 0
+    private var conversationRevision = 0
     private var historyRevision = 0
     private var captureGeneration = 0L
     private var lastRead: String? = null
@@ -237,13 +237,19 @@ internal class FlintModel private constructor(
                         if (foreground && batch.any { it.type.startsWith("friend.") || it.type == "connected" })
                             refreshFriends(report = false)
                         val ids = batch.mapNotNullTo(linkedSetOf()) { it.messageId.takeIf(String::isNotEmpty) }
+                        val deleted = batch.filter { it.type == "message.deleted" }
+                            .mapNotNullTo(hashSetOf()) { it.messageId.takeIf(String::isNotEmpty) }
+                        if (deleted.isNotEmpty()) forgetDeletedMessages(deleted)
+                        val alteredAttachments = batch.filter { it.type == "message.updated" || it.type == "message.deleted" }
+                            .mapNotNullTo(hashSetOf()) { it.messageId.takeIf(String::isNotEmpty) }
+                        invalidateAttachmentCache(alteredAttachments)
                         val resync = batch.any { it.type == "resync" }
                         if (foreground || resync || batch.any { it.type.startsWith("call.") || it.type == "connected" }) {
                             synchronize(
                                 full = batch.any { !it.type.startsWith("message.") && !it.type.startsWith("reaction.") },
                                 recoverHistory = resync, changedIds = ids
                             )
-                        } else invalidateAttachmentCache(ids)
+                        }
                     }
                 } catch (failure: CancellationException) { throw failure }
                 catch (_: Exception) { current = current.copy(online = false) }
@@ -255,17 +261,25 @@ internal class FlintModel private constructor(
     }
 
     private fun invalidateAttachmentCache(ids: Set<String>? = null) {
-        val hadCached = if (ids == null) {
-            (sharedAttachmentsCache.size() != 0).also { sharedAttachmentsCache.evictAll() }
-        } else {
-            ids.map(sharedAttachmentsCache::remove).any { it != null }
+        if (ids?.isEmpty() == true) return
+        if (ids == null) sharedAttachmentsCache.evictAll()
+        else ids.forEach { sharedAttachmentsCache.remove(it) }
+        // The visible grid may hold a copy even if the bounded LRU evicted the key.
+        attachmentRevision.value++
+    }
+
+    private fun forgetDeletedMessages(ids: Set<String>) {
+        val state = current
+        val removed = state.messages.filter { it.id in ids && !it.deleted }
+            .associate { it.id to it.copy(deleted = true, attachments = emptyList()) }
+        val search = state.search.filterNot { it.id in ids }.takeUnless { it.size == state.search.size }
+        if (removed.isNotEmpty() || search != null) {
+            current = state.copy(messages = reconcileMessages(state.messages, removed), search = search ?: state.search)
         }
-        if (hadCached || (attachmentRequests != 0 && (ids == null || ids.isNotEmpty())))
-            attachmentRevision.value++
     }
 
     private suspend fun synchronize(full: Boolean, recoverHistory: Boolean = false, changedIds: Set<String> = emptySet()) {
-        invalidateAttachmentCache(changedIds.takeUnless { recoverHistory })
+        if (recoverHistory) invalidateAttachmentCache()
         val user = current.user ?: return
         val started = epoch
         if (full) {
@@ -300,9 +314,9 @@ internal class FlintModel private constructor(
             }
         }
         val active = current.active?.takeIf { foreground } ?: return
-        val revision = historyRevision
+        val revision = conversationRevision
         val latest = api.messages(active.id)
-        if (epoch != started || current.active?.id != active.id || revision != historyRevision) return
+        if (epoch != started || current.active?.id != active.id || revision != conversationRevision) return
         val freshIds = latest.messages.mapTo(hashSetOf(), ChatMessage::id)
         val needed = current.messages.filter { it.id !in freshIds && (recoverHistory || it.id in changedIds) }
         val merged = mergeLatestPage(current.messages, latest.messages, latest.cursor, current.older)
@@ -330,9 +344,10 @@ internal class FlintModel private constructor(
             updates[id] = try { ChatMessage.from(api.call("GET", "messages/$id")) }
             catch (failure: HttpFailure) { if (failure.status == 404) null else throw failure }
         }
-        if (epoch != started || current.active?.id != active.id || revision != historyRevision) return
+        if (epoch != started || current.active?.id != active.id || revision != conversationRevision) return
         val messages = reconcileMessages(current.messages, updates)
         if (messages !== current.messages) current = current.copy(messages = messages)
+        if (recoverHistory) invalidateAttachmentCache()
     }
 
     fun signIn(name: String, password: String, remember: Boolean, register: Boolean) {
@@ -394,6 +409,7 @@ internal class FlintModel private constructor(
 
     fun select(conversation: Conversation) {
         if (current.active?.id == conversation.id) return
+        ++conversationRevision
         history?.cancel()
         current = current.copy(active = conversation, messages = emptyList(), older = "", loadingHistory = true,
             historyError = false, draft = drafts[conversation.id] ?: Draft(), search = emptyList(), searchTarget = "")
@@ -578,6 +594,8 @@ internal class FlintModel private constructor(
         val thread = current.active?.id
         api.call("DELETE", "messages/${message.id}")
         if (started == epoch && current.active?.id == thread) {
+            forgetDeletedMessages(setOf(message.id))
+            invalidateAttachmentCache(setOf(message.id))
             current = current.copy(messages = current.messages.map {
                 if (it.id == message.id) it.copy(deleted = true, body = "", attachments = emptyList(),
                     reactions = emptyList(), quote = "", pinned = false) else it
@@ -656,7 +674,6 @@ internal class FlintModel private constructor(
             return if (it.deleted) emptyList() else it.attachments
         }
         sharedAttachmentsCache.get(messageId)?.let { return it }
-        attachmentRequests++
         return try {
             attachmentSlots.withPermit {
                 val revision = attachmentRevision.value
@@ -671,7 +688,6 @@ internal class FlintModel private constructor(
             }
         } catch (failure: CancellationException) { throw failure }
         catch (_: Exception) { emptyList() }
-        finally { attachmentRequests-- }
     }
 
     fun jump(id: String) {

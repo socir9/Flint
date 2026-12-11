@@ -107,6 +107,9 @@ internal fun FlintApp(model: FlintModel, setDrawerEdge: (Boolean) -> Unit) {
         }
     }
     val activity = LocalContext.current as? FlintActivity
+    LaunchedEffect(activity, state.user?.id) {
+        if (state.user != null) activity?.offerIncomingCallAlerts()
+    }
     SideEffect {
         activity?.window?.let { window ->
             WindowCompat.getInsetsController(window, window.decorView).apply {

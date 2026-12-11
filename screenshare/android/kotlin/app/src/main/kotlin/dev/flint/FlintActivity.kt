@@ -1,6 +1,7 @@
 package dev.flint
 
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Rect
 import android.media.projection.MediaProjectionManager
@@ -19,6 +20,7 @@ class FlintActivity : ComponentActivity() {
     private lateinit var calls: CallSession
     private var drawerEdge = false
     private var shareTicket: Pair<String, Long>? = null
+    private val alertPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val isRtcPreviewVisible: Boolean
         get() = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
             model.state.value.let { it.page == Page.Home && it.call != null && it.media == null }
@@ -84,6 +86,16 @@ class FlintActivity : ComponentActivity() {
     override fun onStart() { super.onStart(); calls.visibility(this, true); model.setForeground(true) }
     override fun onStop() { model.setForeground(false); calls.visibility(this, false); super.onStop() }
     override fun onDestroy() { tone?.release(); tone = null; calls.detach(this, isFinishing); super.onDestroy() }
+
+    internal fun offerIncomingCallAlerts() {
+        if (Build.VERSION.SDK_INT < 33 || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return
+        val permission = android.Manifest.permission.POST_NOTIFICATIONS
+        if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) return
+        val preferences = getSharedPreferences("appearance", MODE_PRIVATE)
+        if (preferences.getBoolean("askedIncomingCallAlerts", false)) return
+        preferences.edit().putBoolean("askedIncomingCallAlerts", true).apply()
+        alertPermission.launch(permission)
+    }
 
     fun stopMicrophoneForCall() { model.stopMicrophoneTest() }
 
