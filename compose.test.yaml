@@ -7,7 +7,7 @@ services:
     networks: [test]
     security_opt: [no-new-privileges:true]
   redis-test:
-    image: redis@sha256:9d317178eceac8454a2284a9e6df2466b93c745529947f0cd42a0fa9609d7005
+    image: redis@sha256:4b830f6ad71812b89ad3b7763b41db50258020b466deed3be33cfd60b40a0180
     healthcheck: {test: ["CMD", "redis-cli", "ping"], interval: 3s, timeout: 2s, retries: 20}
     networks: [test]
     security_opt: [no-new-privileges:true]
