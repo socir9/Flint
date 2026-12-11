@@ -282,6 +282,10 @@ class MeasurementToolTests(unittest.TestCase):
             evidence, containers = compose_environment(self.directory, compose, project)
             self.assertTrue(evidence["isolated_test_network"])
             self.assertIn("api-test", containers)
+            live_api["Image"] = "sha256:replaced-tag"
+            with self.assertRaisesRegex(ValueError, "api-test.*image"):
+                compose_environment(self.directory, compose, project)
+            live_api["Image"] = "sha256:test-image"
             live_api["HostConfig"]["PortBindings"] = {"8000/tcp": [{"HostPort": "8080"}]}
             with self.assertRaisesRegex(ValueError, "api-test.*not isolated"):
                 compose_environment(self.directory, compose, project)

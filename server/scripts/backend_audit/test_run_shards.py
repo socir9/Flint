@@ -70,7 +70,10 @@ class ShardRunnerTests(unittest.TestCase):
         with (
             patch("run_shards.git_revision", return_value=SHA),
             patch("run_shards.requested_image", return_value=image),
-            patch("run_shards.validate_running_fixture"),
+            patch(
+                "run_shards.validate_running_fixture",
+                return_value={"api-test": IMAGE, "migrate-test": IMAGE},
+            ),
             patch("run_shards.inspect_pytest_container", return_value=container),
             patch("run_shards.execute", side_effect=runner),
         ):

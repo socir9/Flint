@@ -20,7 +20,7 @@ Przed wysłaniem pierwszego żądania runner porównuje definicje Compose z etyk
 
 ## Kwalifikacja równoległych shardów
 
-Zbuduj obraz `backend-test` z czystego checkoutu i nadaj mu `--label "org.opencontainers.image.revision=$sha"`, gdzie `$sha` pochodzi z `git rev-parse --verify HEAD`. W pliku nakładki Compose podaj lokalne nazwy gotowych obrazów metodą `services.<nazwa>.image` dla `api-test`, `migrate-test`, `backend-test`, `minio-test` i `minio-init-test`. Runner nie buduje obrazów. Każdy plik `.args` zawiera rozłączną listę pełnych identyfikatorów pytest `tests/...py::test_...`. Identyfikatory można zebrać z obrazu testowego poleceniem `pytest --collect-only -q`.
+Zbuduj obrazy `api-test`, `backend-test` i `migrate-test` z czystego checkoutu i oznacz je `--label "org.opencontainers.image.revision=$sha"`, gdzie `$sha` pochodzi z `git rev-parse --verify HEAD`. Migracja może używać obrazu `backend-test`. W nakładce Compose podaj lokalne nazwy gotowych obrazów w `services.<nazwa>.image` dla `api-test`, `migrate-test`, `backend-test`, `minio-test` i `minio-init-test`. Runner używa gotowych obrazów. Każdy plik `.args` zawiera rozłączną listę pełnych identyfikatorów pytest `tests/...py::test_...`. Identyfikatory można zebrać z obrazu testowego poleceniem `pytest --collect-only -q`.
 
 ```powershell
 python server/scripts/backend_audit/run_shards.py --compose-file compose.test.yaml --compose-file ../qualification-images.yaml --output-root ../evidence/qualification --shard-file ../evidence/shard-1.args --shard-file ../evidence/shard-2.args --jobs 2

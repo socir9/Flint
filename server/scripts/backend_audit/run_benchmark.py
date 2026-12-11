@@ -141,7 +141,6 @@ def compose_environment(
     config = json.loads(check_output([*compose, "config", "--format", "json"], workspace))
     validate_test_model(config, project_name)
     services = config["services"]
-    test = services["backend-test"]
     expected_hashes = dict(
         line.split()
         for line in check_output([*compose, "config", "--hash", "*"], workspace)
@@ -155,6 +154,22 @@ def compose_environment(
     if not containers:
         raise ValueError("Start the isolated stack before collecting measurements")
     running = json.loads(check_output(["docker", "inspect", *containers], workspace))
+    declared_image_ids = {
+        name: check_output(
+            [
+                "docker",
+                "image",
+                "inspect",
+                "--format",
+                "{{.Id}}",
+                services[name].get("image", f"{project_name}-{name}"),
+            ],
+            workspace,
+        )
+        .decode()
+        .strip()
+        for name in sorted(FIXTURE_SERVICES | {"backend-test"})
+    }
     image_ids, resources = {}, {}
     counts: dict[str, int] = {}
     fixtures: set[tuple[str, str]] = set()
@@ -169,6 +184,8 @@ def compose_environment(
             raise ValueError("The live project is not the expected test stack")
         counts[service] = counts.get(service, 0) + 1
         declared = services[service]
+        if item["Image"] != declared_image_ids[service]:
+            raise ValueError(f"{service} live image differs from the requested Compose image")
         live_env = dict(entry.split("=", 1) for entry in item["Config"].get("Env", []))
         if labels.get("com.docker.compose.config-hash") != expected_hashes[service] or any(
             live_env.get(key) != value for key, value in declared.get("environment", {}).items()
@@ -242,15 +259,7 @@ def compose_environment(
         ):
             raise ValueError("The live fixture volume is not owned by this project")
 
-    benchmark_image = test.get("image", f"{project_name}-backend-test")
-    image_ids["benchmark"] = (
-        check_output(
-            ["docker", "image", "inspect", "--format", "{{.Id}}", benchmark_image],
-            workspace,
-        )
-        .decode()
-        .strip()
-    )
+    image_ids["benchmark"] = declared_image_ids["backend-test"]
     image_evidence = {}
     image_revisions = {}
     for image_id in sorted(set(image_ids.values())):
@@ -260,6 +269,7 @@ def compose_environment(
         image_revisions[image_id] = labels.get("org.opencontainers.image.revision")
     return {
         "container_image_ids": image_ids,
+        "declared_image_ids": declared_image_ids,
         "image_repo_digests_by_id": image_evidence,
         "configured_images": {name: service.get("image") for name, service in services.items()},
         "declared_resource_limits": {

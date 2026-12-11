@@ -63,10 +63,31 @@ def requested_image(cmd: list[str], workspace: Path, project: str) -> dict:
     return json.loads(check_output(["docker", "image", "inspect", name], workspace))[0]
 
 
-def validate_running_fixture(cmd: list[str], workspace: Path, project: str, image_id: str) -> None:
+def validate_running_fixture(
+    cmd: list[str], workspace: Path, project: str, image_id: str, sha: str
+) -> dict[str, str]:
     evidence, _ = compose_environment(workspace, cmd, project)
     if evidence["container_image_ids"]["benchmark"] != image_id:
         raise ValueError("The live test image no longer matches the run identity")
+    api_image = evidence["declared_image_ids"]["api-test"]
+    if evidence["image_revisions_by_id"][api_image] != sha:
+        raise ValueError(f"api-test image label {REVISION_LABEL} must equal HEAD")
+    migrations = check_output([*cmd, "ps", "-aq", "migrate-test"], workspace).decode().split()
+    if len(migrations) != 1:
+        raise ValueError("Expected one completed migration container in this shard")
+    migration = json.loads(check_output(["docker", "inspect", migrations[0]], workspace))[0]
+    labels = migration["Config"]["Labels"]
+    if (
+        labels.get("com.docker.compose.project") != project
+        or labels.get("com.docker.compose.service") != "migrate-test"
+        or not labels.get("com.docker.compose.image")
+        or migration["Image"] != labels["com.docker.compose.image"]
+        or labels.get(REVISION_LABEL) != sha
+        or migration["State"]["Status"] != "exited"
+        or migration["State"]["ExitCode"] != 0
+    ):
+        raise ValueError("Could not verify completed migrations on the requested revision")
+    return {"api-test": api_image, "migrate-test": migration["Image"]}
 
 
 def inspect_pytest_container(name: str, workspace: Path, project: str) -> dict:
@@ -216,7 +237,9 @@ def run_shard(
         )
         if receipt["start_exit_code"] != 0:
             raise ValueError("Compose launch failed")
-        validate_running_fixture(cmd, options.workspace, project, image_id)
+        receipt["fixture_images"] = validate_running_fixture(
+            cmd, options.workspace, project, image_id, sha
+        )
         receipt["stop_exit_code"] = execute(
             [*cmd, "stop", "api-test"], options.workspace, shard / "stop-api.log", options.timeout
         )
