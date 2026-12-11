@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
-FROM python:3.12.13-alpine3.23@sha256:601d3d3797e90e2534782e69c85fafb7971b43f24c7b1b079b7e48dd435e458d
+FROM python:3.12.16-alpine3.25@sha256:5d6f524024bca435ef0e1202bdc601fa883718491fc0a53bd139d08aeef2d419
 
-RUN apk add --no-cache ffmpeg
+RUN apk add --no-cache ffmpeg=9.1-r0
 
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \

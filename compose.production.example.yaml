@@ -84,7 +84,7 @@ services:
 
   clamav:
     profiles: [scanner]
-    image: clamav/clamav@sha256:57deb108fc4c72778aa83eafbca7bb7153e28c3f57c005afd38d31f16da86f23
+    image: clamav/clamav@sha256:918b668d446b43590ab99ed418b987b38dd8785a938a8d6e15f6836961458a83
     restart: unless-stopped
     volumes:
       - clamav_database:/var/lib/clamav
