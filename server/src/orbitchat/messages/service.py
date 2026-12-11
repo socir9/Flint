@@ -8,7 +8,7 @@ from uuid import UUID
 
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
-from sqlalchemy import and_, exists, func, or_, select, text, tuple_
+from sqlalchemy import and_, exists, func, literal, or_, select, text, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -693,7 +693,8 @@ class MessageService:
         statement = select(Message).where(Message.scope_key == scope.key)
         if after_time is not None and after_id is not None:
             statement = statement.where(
-                tuple_(Message.created_at, Message.id) < tuple_(after_time, after_id)
+                tuple_(Message.created_at, Message.id)
+                < tuple_(literal(after_time), literal(after_id))
             )
         messages = list(
             (

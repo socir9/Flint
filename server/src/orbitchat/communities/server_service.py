@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import select, tuple_
+from sqlalchemy import literal, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -252,7 +252,10 @@ class ServerService:
             .order_by(ServerMember.joined_at, ServerMember.id)
         )
         if after is not None:
-            query = query.where(tuple_(ServerMember.joined_at, ServerMember.id) > tuple_(*after))
+            query = query.where(
+                tuple_(ServerMember.joined_at, ServerMember.id)
+                > tuple_(literal(after[0]), literal(after[1]))
+            )
         if fetch_limit is not None:
             query = query.limit(fetch_limit)
         rows = (await self.session.execute(query)).all()
