@@ -7,6 +7,12 @@ from typing import Literal, cast
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from fastapi import APIRouter, Request, Response, status
+from minio.error import InvalidResponseError, S3Error, ServerError
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
+from sqlalchemy.exc import InterfaceError, OperationalError
+from sqlalchemy.exc import TimeoutError as DatabasePoolTimeoutError
+from urllib3.exceptions import MaxRetryError, ProtocolError, ReadTimeoutError
 from pydantic import BaseModel, Field
 
 from orbitchat.config import Settings
@@ -81,7 +87,20 @@ async def _bounded_check(
         async with asyncio.timeout(timeout_seconds):
             result = await check
         return name, result
-    except (TimeoutError, OSError, ConnectionError, RuntimeError) as exc:
+    except (
+        OSError,
+        RedisConnectionError,
+        RedisTimeoutError,
+        DatabasePoolTimeoutError,
+        InterfaceError,
+        OperationalError,
+        InvalidResponseError,
+        S3Error,
+        ServerError,
+        MaxRetryError,
+        ProtocolError,
+        ReadTimeoutError,
+    ) as exc:
         return name, ComponentHealth(status="unavailable", detail=type(exc).__name__)
 
 
