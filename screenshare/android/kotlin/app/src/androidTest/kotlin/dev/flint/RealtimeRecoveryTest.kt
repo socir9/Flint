@@ -127,9 +127,9 @@ class RealtimeRecoveryTest {
                 }
             }
             try {
+                val connection = withTimeout(10_000) { socket.await() }
                 assertNull(withContext(Dispatchers.Main) { model.sharedAttachments("outside") })
                 assertEquals("image", withContext(Dispatchers.Main) { model.sharedAttachments("outside")?.single()?.id })
-                val connection = withTimeout(10_000) { socket.await() }
                 changed.set(true)
                 if (recover) {
                     connection.send("""{"type":"connection.resync_required","data":{"current_sequence":20}}""")
