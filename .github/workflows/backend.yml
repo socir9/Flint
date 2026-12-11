@@ -29,7 +29,7 @@ env:
   CI: "1"
   DISABLE_TELEMETRY: "1"
   PYTHON_VERSION: "3.12.16"
-  UV_VERSION: "0.11.8"
+  UV_VERSION: "0.13.14"
   POSTGRES_IMAGE: "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67"
   REDIS_IMAGE: "redis@sha256:4b830f6ad71812b89ad3b7763b41db50258020b466deed3be33cfd60b40a0180"
   MINIO_IMAGE: "orbitchat-minio:ci"
@@ -66,7 +66,7 @@ jobs:
 
       - name: Install locked dependencies
         run: |
-          python -m pip install --disable-pip-version-check "uv==${UV_VERSION}"
+          python -m pip install --disable-pip-version-check "pip==26.3.1" "uv==${UV_VERSION}"
           uv sync --frozen --no-editable
 
       - name: Prepare report directory

@@ -57,7 +57,9 @@ constraint-dependencies = [
   "certifi>=2026.10.19",
   "dnspython>=2.9.2,<3",
   "httpcore2>=2.10,<3",
+  "mako>=1.4.2,<2",
   "msgpack>=1.2.3,<2",
+  "nodejs-wheel-binaries>=24.19,<25",
   "multidict>=6.9.1,<7",
   "urllib3>=2.8,<3",
 ]
