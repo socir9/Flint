@@ -388,7 +388,7 @@ private fun MessageQuote(
     val media = if (original == null) {
         val revision by model.attachmentChanges.collectAsState()
         key(message.replyId, revision) {
-            produceState<Attachment?>(null) { value = model.sharedAttachments(message.replyId).replyMedia() }.value
+            produceState<Attachment?>(null) { value = model.sharedAttachments(message.replyId)?.replyMedia() }.value
         }
     } else if (original.deleted) null else original.attachments.replyMedia()
     Row(Modifier.padding(bottom = 5.dp).clip(RoundedCornerShape(6.dp)).background(palette.field)

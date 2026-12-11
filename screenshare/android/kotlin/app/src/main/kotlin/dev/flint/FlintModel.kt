@@ -317,8 +317,10 @@ internal class FlintModel private constructor(
         val revision = conversationRevision
         val latest = api.messages(active.id)
         if (epoch != started || current.active?.id != active.id || revision != conversationRevision) return
-        val freshIds = latest.messages.mapTo(hashSetOf(), ChatMessage::id)
-        val needed = current.messages.filter { it.id !in freshIds && (recoverHistory || it.id in changedIds) }
+        val needed = if (recoverHistory || changedIds.isNotEmpty()) {
+            val freshIds = latest.messages.mapTo(hashSetOf(), ChatMessage::id)
+            current.messages.filter { it.id !in freshIds && (recoverHistory || it.id in changedIds) }
+        } else emptyList()
         val merged = mergeLatestPage(current.messages, latest.messages, latest.cursor, current.older)
         if (merged.messages !== current.messages) {
             current = current.copy(messages = merged.messages, older = merged.older)
@@ -667,8 +669,9 @@ internal class FlintModel private constructor(
         }
     }
 
-    suspend fun sharedAttachments(messageId: String): List<Attachment> {
-        val conversation = current.active?.id ?: return emptyList()
+    // Null leaves the search placeholder in place when the attachment list is unavailable.
+    suspend fun sharedAttachments(messageId: String): List<Attachment>? {
+        val conversation = current.active?.id ?: return null
         val started = epoch
         current.messages.firstOrNull { it.id == messageId }?.let {
             return if (it.deleted) emptyList() else it.attachments
@@ -680,14 +683,15 @@ internal class FlintModel private constructor(
                 val message = api.call("GET", "messages/$messageId")
                 if (epoch != started || current.active?.id != conversation ||
                     revision != attachmentRevision.value ||
-                    message.string("direct_conversation_id") != conversation) return@withPermit emptyList()
+                    message.string("direct_conversation_id") != conversation) return@withPermit null
                 val original = ChatMessage.from(message)
                 (if (original.deleted) emptyList() else original.attachments).also {
                     sharedAttachmentsCache.put(messageId, it)
                 }
             }
         } catch (failure: CancellationException) { throw failure }
-        catch (_: Exception) { emptyList() }
+        catch (failure: HttpFailure) { if (failure.status == 404) emptyList() else null }
+        catch (_: Exception) { null }
     }
 
     fun jump(id: String) {

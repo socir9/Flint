@@ -4,8 +4,8 @@ import android.Manifest
 import android.app.Application
 import android.app.NotificationManager
 import android.content.ComponentName
+import android.content.Intent
 import android.os.Build
-import androidx.test.core.app.ActivityScenario
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
@@ -74,6 +74,7 @@ class RealtimeRecoveryTest {
         startServer().use { server ->
             val socket = CompletableDeferred<WebSocket>()
             val changed = AtomicBoolean(false)
+            val transientFailure = AtomicBoolean(true)
             val editReadStarted = CountDownLatch(1)
             val releaseEditRead = CountDownLatch(1)
             fun message(id: String, time: String, extra: String = "") =
@@ -94,9 +95,12 @@ class RealtimeRecoveryTest {
                             } else answer("""{"items":[${message("a", a)},${message("b", b)}]}""")
                             else -> answer("""{"items":[${message("tail", tail)}],"next_cursor":"older"}""")
                         }
-                        "messages/outside" -> if (changed.get()) answer("{}", 404) else answer(
-                            message("outside", a, ""","attachments":[{"upload_id":"image","filename":"fixture","content_type":"image/png"}]""")
-                        )
+                        "messages/outside" -> when {
+                            transientFailure.getAndSet(false) -> answer("{}", 503)
+                            changed.get() -> answer("{}", 404)
+                            else -> answer(message("outside", a,
+                                ""","attachments":[{"upload_id":"image","filename":"fixture","content_type":"image/png"}]"""))
+                        }
                         "messages/a" -> {
                             if (paginateDuringEdit && changed.get()) {
                                 editReadStarted.countDown()
@@ -123,13 +127,14 @@ class RealtimeRecoveryTest {
                 }
             }
             try {
-                assertEquals("image", withContext(Dispatchers.Main) { model.sharedAttachments("outside").single().id })
+                assertNull(withContext(Dispatchers.Main) { model.sharedAttachments("outside") })
+                assertEquals("image", withContext(Dispatchers.Main) { model.sharedAttachments("outside")?.single()?.id })
                 val connection = withTimeout(10_000) { socket.await() }
                 changed.set(true)
                 if (recover) {
                     connection.send("""{"type":"connection.resync_required","data":{"current_sequence":20}}""")
                     await { model.state.value.messages.filter { it.id != "tail" }.let { it.size == 2 && it.all { row -> row.body == "new" } } }
-                    assertTrue(withContext(Dispatchers.Main) { model.sharedAttachments("outside").isEmpty() })
+                    assertTrue(withContext(Dispatchers.Main) { model.sharedAttachments("outside")?.isEmpty() == true })
                 } else if (paginateDuringEdit) {
                     connection.send("""{"type":"message.updated","sequence":1,"data":{"message_id":"a"}}""")
                     assertTrue(editReadStarted.await(10, TimeUnit.SECONDS))
@@ -139,7 +144,7 @@ class RealtimeRecoveryTest {
                     await { model.state.value.messages.any { it.id == "a" && it.body == "new" } }
                 } else {
                     connection.send("""{"type":"message.deleted","sequence":1,"data":{"message_id":"outside"}}""")
-                    await { withContext(Dispatchers.Main) { model.sharedAttachments("outside").isEmpty() } }
+                    await { withContext(Dispatchers.Main) { model.sharedAttachments("outside")?.isEmpty() == true } }
                 }
                 assertEquals(if (paginateDuringEdit) "" else "older", model.state.value.older)
             } finally {
@@ -198,14 +203,21 @@ class RealtimeRecoveryTest {
                     ComponentName(context, IncomingCallAnswerActivity::class.java), 0).exported)
                 assertFalse(context.packageManager.getReceiverInfo(
                     ComponentName(context, IncomingCallDeclineReceiver::class.java), 0).exported)
-                ActivityScenario.launch(FlintActivity::class.java).use { activity ->
-                    activity.onActivity { calls.notification.actions[0].actionIntent.send() }
+                val instrumentation = InstrumentationRegistry.getInstrumentation()
+                val activity = instrumentation.startActivitySync(Intent(context, FlintActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                try {
+                    instrumentation.runOnMainSync { calls.notification.actions[0].actionIntent.send() }
                     withContext(Dispatchers.Main) { model.setForeground(true) }
-                    await {
-                        withContext(Dispatchers.Main) { model.answerFromNotification() }
-                        !actions.isEmpty
+                    val received = withTimeout(12_000) {
+                        var action = actions.tryReceive().getOrNull()
+                        while (action == null) {
+                            withContext(Dispatchers.Main) { model.answerFromNotification() }
+                            delay(20)
+                            action = actions.tryReceive().getOrNull()
+                        }
+                        action
                     }
-                    val received = actions.receive()
                     assertEquals("accept", received.getString("action"))
                     assertEquals("late-fixture", received.getString("call_id"))
 
@@ -222,6 +234,8 @@ class RealtimeRecoveryTest {
                     val declined = withTimeout(10_000) { actions.receive() }
                     assertEquals("decline", declined.getString("action"))
                     assertEquals("late-decline", declined.getString("call_id"))
+                } finally {
+                    instrumentation.runOnMainSync { activity.finishAndRemoveTask() }
                 }
             } finally {
                 withContext(Dispatchers.Main) { model.viewModelScope.cancel() }

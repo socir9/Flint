@@ -211,7 +211,7 @@ internal fun SharedMediaGrid(state: FlintState, model: FlintModel) {
                 LaunchedEffect(entry.messageId, files) {
                     if (entry.messageId !in files && loading.add(entry.messageId)) scope.launch {
                         try {
-                            files[entry.messageId] = model.sharedAttachments(entry.messageId)
+                            model.sharedAttachments(entry.messageId)?.let { files[entry.messageId] = it }
                         } finally {
                             loading.remove(entry.messageId)
                         }
