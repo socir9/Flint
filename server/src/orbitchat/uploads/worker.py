@@ -80,7 +80,7 @@ class MultipartWorker:
                     name=f"orbitchat-multipart-reader-{index}",
                 )
             tasks.create_task(
-                self._cleanup_loop(start_delay=0.25), name="orbitchat-multipart-cleanup"
+                self._cleanup_loop(start_delay=spacing / 2), name="orbitchat-multipart-cleanup"
             )
 
     async def _verification_loop(self, *, start_delay: float = 0.0) -> None:

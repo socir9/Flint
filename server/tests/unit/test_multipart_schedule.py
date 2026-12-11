@@ -7,10 +7,14 @@ from orbitchat.uploads.worker import MultipartWorker
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("concurrency", [4, 8])
 async def test_idle_multipart_polls_start_at_distinct_offsets(
     monkeypatch: pytest.MonkeyPatch,
+    concurrency: int,
 ) -> None:
-    worker = MultipartWorker(Mock(), Mock(), Settings(multipart_verification_concurrency=4))
+    worker = MultipartWorker(
+        Mock(), Mock(), Settings(multipart_verification_concurrency=concurrency)
+    )
     verify_offsets = []
     cleanup_offsets = []
 
@@ -23,5 +27,6 @@ async def test_idle_multipart_polls_start_at_distinct_offsets(
     monkeypatch.setattr(worker, "_verification_loop", verify)
     monkeypatch.setattr(worker, "_cleanup_loop", cleanup)
     await worker._run()
-    assert sorted(verify_offsets) == [0.0, 0.5, 1.0, 1.5]
-    assert cleanup_offsets == [0.25]
+    spacing = 2.0 / concurrency
+    assert sorted(verify_offsets) == [index * spacing for index in range(concurrency)]
+    assert cleanup_offsets == [spacing / 2]
