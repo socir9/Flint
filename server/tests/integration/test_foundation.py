@@ -11,7 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from orbitchat.api.health import EXPECTED_MIGRATION_REVISION
+from orbitchat.api.health import EXPECTED_MIGRATION_HEADS
 from orbitchat.app import create_app
 from orbitchat.config import Settings
 from orbitchat.core.ids import uuid7
@@ -24,7 +24,7 @@ pytestmark = pytest.mark.integration
 async def test_migration_is_at_expected_revision(integration_settings: Settings) -> None:
     database = Database(integration_settings)
     try:
-        assert await database.migration_revision() == EXPECTED_MIGRATION_REVISION
+        assert await database.migration_heads() == EXPECTED_MIGRATION_HEADS
     finally:
         await database.close()
 
@@ -43,6 +43,31 @@ def test_readiness_checks_real_dependencies(integration_settings: Settings) -> N
             "storage": {"status": "ready", "detail": None},
         },
     }
+
+
+async def test_readiness_rejects_an_unexpected_additional_head(
+    integration_settings: Settings,
+) -> None:
+    db = Database(integration_settings)
+    try:
+        try:
+            async with db.sessions.begin() as session:
+                await session.execute(
+                    text("INSERT INTO public.alembic_version (version_num) VALUES (:head)"),
+                    {"head": "readiness_extra_test_head"},
+                )
+            with TestClient(create_app(integration_settings)) as client:
+                response = client.get("/api/v1/health/ready")
+            assert response.status_code == 503
+            assert response.json()["components"]["database"]["status"] == "migration_required"
+        finally:
+            async with db.sessions.begin() as session:
+                await session.execute(
+                    text("DELETE FROM public.alembic_version WHERE version_num = :head"),
+                    {"head": "readiness_extra_test_head"},
+                )
+    finally:
+        await db.close()
 
 
 def test_request_size_security_headers_and_authenticated_metrics(

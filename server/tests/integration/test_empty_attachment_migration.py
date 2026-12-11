@@ -61,10 +61,11 @@ async def test_size_migration_preserves_objects_and_refuses_destructive_downgrad
     assert created.status_code == 201, created.text
     database = Database(integration_settings)
     try:
-        head_before = await database.migration_revision()
+        head_before = await database.migration_heads()
         exit_code = await migrate("20260928_0012", "downgrade")
         assert exit_code == (0 if data else 1)
-        assert await database.migration_revision() == ("20260928_0012" if data else head_before)
+        expected = frozenset({"20260928_0012"}) if data else head_before
+        assert await database.migration_heads() == expected
         assert await migrate("head", "upgrade") == 0
         async with database.sessions() as session:
             row = await session.get(StorageObject, UUID(metadata["id"]))

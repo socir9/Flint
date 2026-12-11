@@ -14,7 +14,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from orbitchat.adapters.redis import RedisAdapter
 from orbitchat.adapters.storage import StorageAdapter
-from orbitchat.api.health import EXPECTED_MIGRATION_REVISION, ready
+from orbitchat.api.health import EXPECTED_MIGRATION_HEADS, ready
 from orbitchat.config import Settings
 from orbitchat.core.errors import internal_error_handler
 from orbitchat.core.metrics import HttpMetrics
@@ -88,8 +88,8 @@ class ReadyDatabase:
     async def ping(self) -> None:
         return None
 
-    async def migration_revision(self) -> str:
-        return "outdated-revision"
+    async def migration_heads(self) -> frozenset[str]:
+        return frozenset({"outdated-revision"})
 
 
 class FailingRedis:
@@ -136,9 +136,10 @@ async def test_readiness_reports_migration_and_dependency_failures_without_leaki
     assert response.status_code == 503
     assert result.status == "degraded"
     assert result.components is not None
+    expected = ", ".join(sorted(EXPECTED_MIGRATION_HEADS))
     assert result.components["database"].model_dump() == {
         "status": "migration_required",
-        "detail": f"expected {EXPECTED_MIGRATION_REVISION}, found outdated-revision",
+        "detail": f"expected {expected}, found outdated-revision",
     }
     assert result.components["redis"].model_dump() == {
         "status": "unavailable",
@@ -251,12 +252,12 @@ class MissingRevisionEngine:
         return ConnectionContext(self.connection)
 
 
-async def test_migration_revision_is_none_when_version_table_does_not_exist() -> None:
+async def test_migration_heads_is_empty_when_version_table_does_not_exist() -> None:
     connection = MissingRevisionConnection()
     database = Database.__new__(Database)
     database.engine = cast(AsyncEngine, MissingRevisionEngine(connection))
 
-    assert await database.migration_revision() is None
+    assert await database.migration_heads() == frozenset()
     assert len(connection.statements) == 1
     assert "to_regclass('public.alembic_version')" in connection.statements[0]
 

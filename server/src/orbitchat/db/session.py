@@ -87,15 +87,15 @@ class Database:
         async with self.engine.connect() as connection:
             await connection.execute(text("SELECT 1"))
 
-    async def migration_revision(self) -> str | None:
+    async def migration_heads(self) -> frozenset[str]:
         async with self.engine.connect() as connection:
             exists = await connection.scalar(
                 text("SELECT to_regclass('public.alembic_version') IS NOT NULL")
             )
             if not exists:
-                return None
-            revision = await connection.scalar(text("SELECT version_num FROM alembic_version"))
-            return str(revision) if revision is not None else None
+                return frozenset()
+            rows = await connection.scalars(text("SELECT version_num FROM public.alembic_version"))
+            return frozenset(str(version) for version in rows)
 
     async def close(self) -> None:
         await self.engine.dispose()

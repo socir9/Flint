@@ -6,6 +6,13 @@ from typing import Literal, cast
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
+from asyncpg import (
+    CannotConnectNowError,
+    InvalidAuthorizationSpecificationError,
+    InvalidCatalogNameError,
+    PostgresConnectionError,
+    TooManyConnectionsError,
+)
 from fastapi import APIRouter, Request, Response, status
 from minio.error import InvalidResponseError, S3Error, ServerError
 from pydantic import BaseModel, Field
@@ -18,8 +25,8 @@ from urllib3.exceptions import MaxRetryError, ProtocolError, ReadTimeoutError
 from orbitchat.config import Settings
 from orbitchat.resources import ApplicationResources
 
-EXPECTED_MIGRATION_REVISION = ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
-if EXPECTED_MIGRATION_REVISION is None:
+EXPECTED_MIGRATION_HEADS = frozenset(ScriptDirectory.from_config(Config("alembic.ini")).get_heads())
+if not EXPECTED_MIGRATION_HEADS:
     raise RuntimeError("backend migration head is missing")
 
 
@@ -51,11 +58,13 @@ async def live() -> HealthResponse:
 
 async def _check_database(resources: ApplicationResources) -> ComponentHealth:
     await resources.database.ping()
-    revision = await resources.database.migration_revision()
-    if revision != EXPECTED_MIGRATION_REVISION:
+    revisions = await resources.database.migration_heads()
+    if revisions != EXPECTED_MIGRATION_HEADS:
+        expected = ", ".join(sorted(EXPECTED_MIGRATION_HEADS))
+        actual = ", ".join(sorted(revisions)) or "none"
         return ComponentHealth(
             status="migration_required",
-            detail=f"expected {EXPECTED_MIGRATION_REVISION}, found {revision or 'none'}",
+            detail=f"expected {expected}, found {actual}",
         )
     return ComponentHealth(status="ready")
 
@@ -92,6 +101,11 @@ async def _bounded_check(
         RedisConnectionError,
         RedisTimeoutError,
         DatabasePoolTimeoutError,
+        PostgresConnectionError,
+        InvalidAuthorizationSpecificationError,
+        InvalidCatalogNameError,
+        CannotConnectNowError,
+        TooManyConnectionsError,
         InterfaceError,
         OperationalError,
         InvalidResponseError,

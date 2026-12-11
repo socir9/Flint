@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from aiohttp import ClientConnectionError
+from asyncpg import InvalidPasswordError, PostgresSyntaxError
 from fastapi import Response
 from fastapi.testclient import TestClient
 from minio.error import S3Error
@@ -12,7 +13,7 @@ from sqlalchemy.exc import OperationalError
 from orbitchat.adapters.livekit import LiveKitAdapter
 from orbitchat.api.auth import _clear_refresh_cookie, _set_refresh_cookie
 from orbitchat.api.dependencies import get_redis, get_session
-from orbitchat.api.health import EXPECTED_MIGRATION_REVISION
+from orbitchat.api.health import EXPECTED_MIGRATION_HEADS
 from orbitchat.app import create_app
 from orbitchat.config import Settings
 
@@ -188,6 +189,8 @@ def test_development_cors_keeps_the_loopback_origin_only_in_development() -> Non
     [
         ("redis", RedisConnectionError("private connection detail"), 503),
         ("database", OperationalError(None, None, OSError("private connection detail")), 503),
+        ("database", InvalidPasswordError("private connection detail"), 503),
+        ("database", PostgresSyntaxError("private connection detail"), 500),
         (
             "storage",
             S3Error("InternalError", "private connection detail", None, None, None, None),
@@ -207,7 +210,7 @@ def test_readiness_distinguishes_dependency_failures_from_programming_errors(
     app.state.resources = SimpleNamespace(
         database=SimpleNamespace(
             ping=ping("database"),
-            migration_revision=AsyncMock(return_value=EXPECTED_MIGRATION_REVISION),
+            migration_heads=AsyncMock(return_value=EXPECTED_MIGRATION_HEADS),
         ),
         redis=SimpleNamespace(ping=ping("redis")),
         storage=SimpleNamespace(ping=ping("storage")),
