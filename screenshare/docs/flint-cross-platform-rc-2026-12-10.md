@@ -27,6 +27,8 @@ Zdalny HEAD PR #249 to `c53b2439a10617dc73b37832838be0b00e38727e`, a lokalny kod
 - Ubuntu po ustawieniu Qt offscreen zaliczyło 123/124 testy binarne. Pozostały test głośności ujawnił przedwczesne zakończenie FFplay. Ten sam FFplay 6.1.1 w izolowanym Ubuntu wykazał brak ALSA ze standardową konfiguracją i odebrał syntetyczny PCM z SDL dummy bez błędu. `294f893` przenosi ustawienia istniejącego runnera headless do zadania Linux. [Dowód hosted](https://github.com/socir9/OrbitChat/actions/runs/48672272232/job/149601495145)
 - Niezależne review objęło nowy kod, test aktualizatora i zgodność podpisanych artefaktów z produkcyjnymi wejściami. [Bieżące natywne CI dla c53b243](https://github.com/socir9/OrbitChat/actions/runs/48676272297)
 
+Końcowe CI dla `c53b243` dało PASS na Windows i Ubuntu. Zapisano i odczytano cztery pokwitowania Windows z pierwszego podejścia oraz pięć Ubuntu z drugiego po zamknięciu runnera sygnałem systemowym. Zaliczone są też Android ARM64, Compose, format raportu i GitGuardian. PR ma tryb Ready for review. Publikacja pozostaje zablokowana do przydzielenia nowego wydania natywnego i decyzji o ścieżce Androida. [Końcowy ScreenShare](https://github.com/socir9/OrbitChat/actions/runs/48676272297)
+
 Pakiety Windows i Arch, weryfikowane pod przypiętą polityką, przebudowano z `61ae224954363361637c4ad82a714d8e122f6ac5`. Trzy produkcyjnie podpisane ABI APK odpowiadają `c34410f101291b52f8688b3a969b9bc898830163`. W `I:/OrbitChat-worktrees/flint-rc-closure-artifacts/pr-artifact-source-binding.json` znajdują się sumy, przypięty kod dla każdej platformy i ponowny readback podpisów. Manifest 0.2.30 jest lokalny. Instalacja aktualizacji na kopii dotychczasowego klienta stanowi osobną bramę zgodnie z `PLAN-wydania-po-PR-249.md`.
 
 ## Integracja
