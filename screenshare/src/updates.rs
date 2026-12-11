@@ -32,8 +32,24 @@ struct NativeChecker {
     helper: PathBuf,
     install: PathBuf,
     store: PathBuf,
+    #[cfg(target_os = "linux")]
+    profile_name: String,
     stage: Mutex<Option<Stage>>,
 }
+
+#[cfg(target_os = "linux")]
+pub fn linux_update_profile() -> Result<(String, PathBuf), String> {
+    let data = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
+        .ok_or("Missing Linux private data directory")?;
+    let name = std::env::var("ORBITCHAT_PROFILE").unwrap_or_else(|_| "default".into());
+    let api = screenshare::network::endpoints::Endpoints::from_environment()?.api;
+    let directory = orbitchat_update_core::pacman::scoped_profile_directory(&data, &name, &api)
+        .map_err(|error| error.to_string())?;
+    Ok((name, directory))
+}
+
 impl NativeChecker {
     fn new() -> Result<Self, String> {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -41,7 +57,10 @@ impl NativeChecker {
             .parent()
             .ok_or("Missing application directory")?
             .to_path_buf();
-        let data = if cfg!(windows) {
+        #[cfg(target_os = "linux")]
+        let (profile_name, profile) = linux_update_profile()?;
+        #[cfg(not(target_os = "linux"))]
+        let profile = if cfg!(windows) {
             std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
         } else {
             std::env::var_os("XDG_DATA_HOME")
@@ -50,21 +69,17 @@ impl NativeChecker {
                     std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share"))
                 })
         }
-        .ok_or("Private application data directory is unavailable")?;
+        .ok_or("Private application data directory is unavailable")?
+        .join("orbitchat-native/profiles/default");
         // Fresh accounts may lack ~/.local/share. Create each missing component
         // through the audited no-follow boundary instead of create_dir_all.
-        let mut ancestors: Vec<_> = data
+        let mut ancestors: Vec<_> = profile
             .ancestors()
             .filter(|path| path.parent().is_some())
             .collect();
         ancestors.reverse();
         for ancestor in ancestors {
             orbitchat_update_core::release_fs::open(ancestor, true).map_err(|e| e.to_string())?;
-        }
-        let mut profile = data;
-        for component in ["orbitchat-native", "profiles", "default"] {
-            profile.push(component);
-            orbitchat_update_core::release_fs::open(&profile, true).map_err(|e| e.to_string())?;
         }
         Ok(Self {
             helper: install.join(if cfg!(windows) {
@@ -74,6 +89,8 @@ impl NativeChecker {
             }),
             install,
             store: profile.join("updates"),
+            #[cfg(target_os = "linux")]
+            profile_name,
             stage: Mutex::new(None),
         })
     }
@@ -198,9 +215,8 @@ impl UpdateChecker for NativeChecker {
             );
         }
         prepare.arg(std::process::id().to_string());
-        if !cfg!(windows) {
-            prepare.arg("default");
-        }
+        #[cfg(target_os = "linux")]
+        prepare.arg(&self.profile_name);
         let reply = self.reply(&mut prepare)?;
         if reply["status"] != "prepared" {
             return Err("Update installation was not prepared.".into());
@@ -221,9 +237,8 @@ impl UpdateChecker for NativeChecker {
             restart.arg(&self.install);
         }
         restart.arg(std::process::id().to_string());
-        if !cfg!(windows) {
-            restart.arg("default");
-        }
+        #[cfg(target_os = "linux")]
+        restart.arg(&self.profile_name);
         restart
             .arg("--controlled-handoff")
             .stdin(Stdio::piped())
@@ -451,16 +466,11 @@ pub fn acknowledge_startup(args: &[String]) -> Result<(), String> {
             .ok_or("Missing Linux startup challenge")?
             .parse()
             .map_err(|_| "Invalid Linux startup challenge")?;
-        let data = std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share"))
-            })
-            .ok_or("Missing Linux private data directory")?;
+        let (profile, directory) = linux_update_profile()?;
         let identity = orbitchat_update_core::config::identity().map_err(|e| e.to_string())?;
         println!(
             "{}",
-            serde_json::json!({"schema":1,"pid":std::process::id(),"nonce":nonce,"version":env!("CARGO_PKG_VERSION"),"update_trust_identity":identity,"user_profile":"default","profile_directory":data.join("orbitchat-native/profiles/default")})
+            serde_json::json!({"schema":1,"pid":std::process::id(),"nonce":nonce,"version":env!("CARGO_PKG_VERSION"),"update_trust_identity":identity,"user_profile":profile,"profile_directory":directory})
         );
         std::io::stdout().flush().map_err(|e| e.to_string())?;
     }

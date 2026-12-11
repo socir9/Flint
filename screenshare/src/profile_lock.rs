@@ -1,16 +1,6 @@
 //! One running client per profile and API endpoint; credentials stay in the vault.
 use std::{fs, io, path::Path};
 pub struct ProfileLock(fs::File);
-#[cfg(target_os = "linux")]
-pub fn updater_profile_directory() -> io::Result<std::path::PathBuf> {
-    let data = std::env::var_os("XDG_DATA_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".local/share"))
-        })
-        .ok_or_else(|| io::Error::other("Missing Linux private data directory"))?;
-    Ok(data.join("orbitchat-native/profiles/default"))
-}
 impl ProfileLock {
     pub fn acquire(path: &Path) -> io::Result<Self> {
         fs::create_dir_all(path)?;

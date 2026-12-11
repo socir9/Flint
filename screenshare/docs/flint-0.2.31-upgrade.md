@@ -4,7 +4,8 @@ Lokalny kandydat w `work/flint-cross-platform-integration-20261210`, na podstawi
 
 ## Changelog
 
-- Windows i Arch Linux mają wersję 0.2.31. Arch zwiększa wersję pakietu z 0.2.30-22 do 0.2.31-1.
+- Windows i Arch Linux mają wersję 0.2.31. Most aktualizacji Arch przechodzi z `orbitchat-rust 0.2.30-22` na `0.2.31-21`. Odrębny pakiet `flint-chat` do instalacji bezpośredniej ma wersję `0.2.31-1`.
+- Linux dzieli regułę wyznaczania katalogu aktualizatora między aplikacją i helperem. Ścieżka uwzględnia nazwę profilu oraz adres API przy przygotowaniu transakcji i potwierdzaniu gotowości po starcie.
 - Wydanie Android Kotlin/Compose zachowuje identyfikator Slinta `dev.flint` i zwiększa kod do 20231. Wydanie debug zachowuje osobną tożsamość `dev.flint.kotlin`.
 - Kotlin odczytuje istniejący sejf sesji i zapisuje po odświeżeniu format zgodny ze Slintem. Błędy przejściowe dostępu pozostawiają sejf. Znany uszkodzony format i definitywne wygaśnięcie wymagają nowego logowania.
 - Pierwszy start importuje motyw, obsługiwane preferencje przechwytywania i audio oraz zapamiętaną nazwę i wybór zapamiętywania. Każdy jawny wybór Kotlin ma pierwszeństwo, a znacznik i ustawienia są zapisywane jedną transakcją. Oryginalne pliki aplikacji pozostają dostępne przy odzyskaniu Slinta.

@@ -33,7 +33,6 @@ pub struct RestartContext {
 }
 impl RestartContext {
     pub fn expected_profile_directory(&self) -> Result<PathBuf> {
-        use sha2::{Digest, Sha256};
         let development = self
             .environment
             .get("ORBITCHAT_DEVELOPMENT")
@@ -91,11 +90,41 @@ impl RestartContext {
             .get("XDG_DATA_HOME")
             .map(PathBuf::from)
             .unwrap_or_else(|| self.home.join(".local/share"));
-        Ok(base
-            .join("orbitchat-native/profiles")
-            .join(self.profile.to_ascii_lowercase())
-            .join(format!("{:x}", Sha256::digest(url.as_str().as_bytes()))))
+        scoped_profile_directory(&base, &self.profile, &url)
     }
+}
+
+pub fn scoped_profile_directory(data: &Path, profile: &str, api: &url::Url) -> Result<PathBuf> {
+    use sha2::{Digest, Sha256};
+    if !data.is_absolute()
+        || profile.is_empty()
+        || profile.len() > 40
+        || !profile
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    {
+        return Err(Error::new("context", "Invalid updater profile path"));
+    }
+    Ok(data
+        .join("orbitchat-native/profiles")
+        .join(profile.to_ascii_lowercase())
+        .join(format!("{:x}", Sha256::digest(api.as_str().as_bytes()))))
+}
+
+#[cfg(test)]
+#[test]
+fn updater_profiles_are_isolated_by_api_and_name() {
+    let data = Path::new("/var/lib/flint-test");
+    let production = url::Url::parse("https://ghostdrive.zapto.org/api/v1/").unwrap();
+    let local = url::Url::parse("http://127.0.0.1:8000/api/v1/").unwrap();
+    let production_path = scoped_profile_directory(data, "Alice", &production).unwrap();
+    assert_eq!(
+        production_path.parent(),
+        Some(Path::new("/var/lib/flint-test/orbitchat-native/profiles/alice"))
+    );
+    assert_ne!(production_path, scoped_profile_directory(data, "Alice", &local).unwrap());
+    assert_ne!(production_path, scoped_profile_directory(data, "Bob", &production).unwrap());
+    assert!(scoped_profile_directory(data, "../escape", &production).is_err());
 }
 
 pub trait Manager {
