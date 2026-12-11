@@ -99,7 +99,7 @@ def validate_running_fixture(
     cmd: list[str], workspace: Path, project: str, image_id: str, sha: str
 ) -> dict[str, str]:
     evidence, _ = compose_environment(workspace, cmd, project)
-    if evidence["container_image_ids"]["benchmark"] != image_id:
+    if evidence["declared_image_ids"]["backend-test"] != image_id:
         raise ValueError("The live test image no longer matches the run identity")
     api_image = evidence["declared_image_ids"]["api-test"]
     if evidence["image_revisions_by_id"][api_image] != sha:

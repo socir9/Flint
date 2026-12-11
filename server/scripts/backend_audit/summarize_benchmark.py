@@ -152,6 +152,17 @@ def summarize_records(
 
 def summarize_run(run_dir: Path) -> dict:
     metadata = json.loads((run_dir / "metadata.json").read_text(encoding="utf-8"))
+    if metadata.get("attestation_required"):
+        attestation = metadata.get("attestation") or {}
+        probe = attestation.get("probe") or {}
+        if (
+            attestation.get("run_id") != metadata["run_id"]
+            or attestation.get("source_revision") != metadata.get("git_sha")
+            or probe.get("exit_code") != 0
+            or not probe.get("id")
+            or not attestation.get("fixture")
+        ):
+            raise ValueError("This benchmark run has no verified container attestation")
     for source in ("benchmark", "docker_stats"):
         code = metadata[f"{source}_exit_code"]
         if code != 0:

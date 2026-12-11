@@ -4,7 +4,7 @@ Sondy REST i WebSocket oparto na niezmienionym pakiecie audytu `OrbitChat-backen
 
 ## Nowy przebieg
 
-Uruchom wcześniej własny stos testowy Compose z gotowym `api-test` i obrazem `backend-test`. Runner używa istniejących obrazów i nie uruchamia serwisów zależnych. Uruchom w katalogu repozytorium i wybierz nową ścieżkę wyjściową dla każdej próby. Przebiegi A/B wykonuj kolejno, poza kompilacjami i innymi testami.
+Uruchom wcześniej własny stos testowy Compose z gotowym `api-test` i obrazem `backend-test`. Zbuduj oba obrazy z czystego checkoutu i nadaj im etykietę `org.opencontainers.image.revision` z pełnym SHA. Runner używa istniejących obrazów. Uruchom go w katalogu badanego checkoutu lub podaj ten katalog jako `--workspace` i wybierz nową ścieżkę wyjściową dla każdej próby. Przebiegi A/B wykonuj kolejno, poza kompilacjami i innymi testami.
 
 ```powershell
 python server/scripts/backend_audit/run_benchmark.py --kind rest --project-name orbitchat-local-audit --compose-file compose.test.yaml --output-dir ../evidence/run-a-rest
@@ -16,7 +16,7 @@ Powtórz `--compose-file` w kolejności plików użytych przy uruchomieniu stosu
 
 `benchmark.jsonl` i `benchmark.stderr.txt` zawierają odpowiednio stdout i stderr sondy. `docker-stats.jsonl` i `docker-stats.stderr.txt` zawierają dane oraz diagnostykę próbkowania. `metadata.json` zapisuje m.in. kod zakończenia obu procesów, konfigurację, SHA i digesty obrazów. `summary.json` powstaje po udanym odczycie właściwych wejść. Statystyki zasobów biorą próbki w oknie między rozpoczęciem właściwego pomiaru a końcowym rekordem sondy. P95 jest liczony metodą najbliższej rangi z surowych obserwacji w danej grupie. Porównanie maksymalnego RAM używa części przed ukośnikiem i normalizuje jednostki do bajtów. Limit pamięci nie uczestniczy w porównaniu.
 
-Przed wysłaniem pierwszego żądania runner porównuje definicje Compose z etykietami konfiguracji i zmiennymi działających kontenerów. Weryfikuje aktywną sieć wewnętrzną, aliasy, brak publikacji portów oraz własność wolumenów fixtures. Metadane rozdzielają deklarowane i działające limity zasobów. Dla obrazów bez etykiety rewizji pole `checkout_revision_matches_image_labels` ma wartość `false`. [Polecenie Docker Compose config](https://docs.docker.com/reference/cli/docker/compose/config/).
+Przed pomiarem runner sprawdza żywą konfigurację Compose, prywatną sieć, wolumeny, obraz i rewizję API. Po wykonaniu sondy odczytuje ID i kod wyjścia jej nazwanego kontenera, sprawdza obraz, środowisko i bindy, porównuje oba odczyty fixture oraz sprawdza zdarzenia Dockera między startem i wyjściem. Do zapisu trafiają identyfikatory, skróty konfiguracji, kody procesów i wymagane zdarzenia. Brak lub zmiana dowodu kończy przebieg błędem bez podsumowania. Docker zwraca najwyżej 256 historycznych zdarzeń. Jeśli ruch na tym demonie wyparł początek przebiegu, wykonaj krótszą próbę na spokojniejszym demonie. [Docker events](https://docs.docker.com/reference/cli/docker/system/events/).
 
 ## Kwalifikacja równoległych shardów
 

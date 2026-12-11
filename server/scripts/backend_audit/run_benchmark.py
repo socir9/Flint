@@ -9,7 +9,7 @@ import os
 import re
 import subprocess
 import threading
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -68,8 +68,16 @@ def collect_stats(
                     result.append(process.returncode)
                     return
                 sampled = now()
-                for line in process.stdout.splitlines():
-                    row = json.loads(line)
+                rows = [json.loads(line) for line in process.stdout.splitlines()]
+                if len(rows) != len(containers) or {row.get("Container") for row in rows} != set(
+                    containers
+                ):
+                    stderr.write(
+                        b"Docker stats did not identify every expected fixture container.\n"
+                    )
+                    result.append(1)
+                    return
+                for row in rows:
                     row.update(run_id=run_id, observed_utc=sampled)
                     stdout.write(json.dumps(row) + "\n")
                 stdout.flush()
@@ -133,14 +141,77 @@ def validate_test_model(config: dict, project_name: str) -> None:
 
 
 FIXTURE_SERVICES = {"api-test", "postgres-test", "redis-test", "minio-test", "livekit-test"}
+REVISION_LABEL = "org.opencontainers.image.revision"
+RUN_LABEL = "io.orbitchat.audit.run"
+SOURCE_LABEL = "io.orbitchat.audit.source"
+MUTATING_EVENTS = {
+    "create",
+    "destroy",
+    "start",
+    "stop",
+    "die",
+    "restart",
+    "kill",
+    "oom",
+    "pause",
+    "unpause",
+    "rename",
+    "update",
+}
+
+
+def configuration_sha256(value: object) -> str:
+    return sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode())
+
+
+def container_environment(container: dict) -> dict[str, str]:
+    return dict(entry.split("=", 1) for entry in container["Config"].get("Env", []))
+
+
+def mount_source(path: str) -> str:
+    # Docker Desktop may represent Windows bind sources under its Linux VM mount prefix.
+    path = path.replace("\\", "/")
+    match = re.fullmatch(r"/(?:run/desktop/mnt/host|host_mnt)/([A-Za-z])/(.*)", path)
+    if match:
+        path = f"{match[1]}:/{match[2]}"
+    return path.casefold() if re.match(r"^[A-Za-z]:/", path) else path
+
+
+def benchmark_source_model(services: dict) -> list[dict]:
+    for service_name in ("api-test", "backend-test"):
+        service = services[service_name]
+        if (
+            any(service.get(key) for key in ("entrypoint", "working_dir", "volumes_from", "tmpfs"))
+            or service.get("command") is not None
+            or any(
+                not name.startswith("ORBITCHAT_") and name != "DISABLE_TELEMETRY"
+                for name in service.get("environment", {})
+            )
+        ):
+            raise ValueError(f"{service_name} must execute the code from its declared image")
+    if services["api-test"].get("volumes"):
+        raise ValueError("api-test may not mount files over the benchmarked image")
+    mounts = []
+    for mount in services["backend-test"].get("volumes", []):
+        if mount["type"] != "bind" or mount["target"] not in {"/contracts", "/artifacts"}:
+            raise ValueError("backend-test has an unexpected mount")
+        mounts.append(
+            {
+                "source": mount_source(mount["source"]),
+                "target": mount["target"],
+                "read_only": mount.get("read_only", False),
+            }
+        )
+    return mounts
 
 
 def compose_environment(
-    workspace: Path, compose: list[str], project_name: str
+    workspace: Path, compose: list[str], project_name: str, *, benchmark: bool = False
 ) -> tuple[dict, list[str]]:
     config = json.loads(check_output([*compose, "config", "--format", "json"], workspace))
     validate_test_model(config, project_name)
     services = config["services"]
+    probe_mounts = benchmark_source_model(services) if benchmark else []
     expected_hashes = dict(
         line.split()
         for line in check_output([*compose, "config", "--hash", "*"], workspace)
@@ -170,7 +241,7 @@ def compose_environment(
         .strip()
         for name in sorted(FIXTURE_SERVICES | {"backend-test"})
     }
-    image_ids, resources = {}, {}
+    image_ids, resources, fixture_containers = {}, {}, {}
     counts: dict[str, int] = {}
     fixtures: set[tuple[str, str]] = set()
     for item in running:
@@ -236,6 +307,16 @@ def compose_environment(
             field: host_config.get(field)
             for field in ("Memory", "NanoCpus", "CpuQuota", "CpuPeriod")
         }
+        fixture_containers[item["Name"]] = {
+            "id": item["Id"],
+            "service": service,
+            "image_id": item["Image"],
+            "started_at": item["State"].get("StartedAt"),
+            "restart_count": item.get("RestartCount"),
+            "configuration_sha256": configuration_sha256(
+                [item["Config"], host_config, item["Mounts"], networks]
+            ),
+        }
 
     if set(counts) != FIXTURE_SERVICES or any(
         count != 1 for service, count in counts.items() if service != "api-test"
@@ -259,26 +340,220 @@ def compose_environment(
         ):
             raise ValueError("The live fixture volume is not owned by this project")
 
-    image_ids["benchmark"] = declared_image_ids["backend-test"]
-    image_evidence = {}
-    image_revisions = {}
-    for image_id in sorted(set(image_ids.values())):
-        image = json.loads(check_output(["docker", "image", "inspect", image_id], workspace))[0]
-        image_evidence[image_id] = image.get("RepoDigests") or []
-        labels = image.get("Config", {}).get("Labels") or {}
-        image_revisions[image_id] = labels.get("org.opencontainers.image.revision")
-    return {
+    images = {
+        image_id: json.loads(check_output(["docker", "image", "inspect", image_id], workspace))[0]
+        for image_id in sorted(set(declared_image_ids.values()))
+    }
+    evidence = {
         "container_image_ids": image_ids,
         "declared_image_ids": declared_image_ids,
-        "image_repo_digests_by_id": image_evidence,
+        "image_repo_digests_by_id": {
+            image_id: image.get("RepoDigests") or [] for image_id, image in images.items()
+        },
         "configured_images": {name: service.get("image") for name, service in services.items()},
         "declared_resource_limits": {
             name: service.get("deploy", {}).get("resources") for name, service in services.items()
         },
         "live_resource_limits": resources,
-        "image_revisions_by_id": image_revisions,
+        "image_revisions_by_id": {
+            image_id: (image["Config"].get("Labels") or {}).get(REVISION_LABEL)
+            for image_id, image in images.items()
+        },
+        "fixture_containers": fixture_containers,
+        "network_identity": {"name": network_name, "id": network.get("Id")},
         "isolated_test_network": True,
-    }, containers
+    }
+    if benchmark:
+
+        def image_environment(name: str) -> dict[str, str]:
+            return (
+                container_environment(images[declared_image_ids[name]])
+                | services[name]["environment"]
+            )
+
+        for api in (
+            item for item in running if fixture_containers[item["Name"]]["service"] == "api-test"
+        ):
+            default = images[api["Image"]]["Config"]
+            if (
+                api["Mounts"]
+                or container_environment(api) != image_environment("api-test")
+                or any(
+                    api["Config"].get(key) != default.get(key)
+                    for key in ("Cmd", "Entrypoint", "WorkingDir")
+                )
+            ):
+                raise ValueError("api-test effective execution differs from its image")
+        probe_defaults = images[declared_image_ids["backend-test"]]["Config"]
+        evidence["probe_service"] = {
+            "environment_sha256": configuration_sha256(
+                {
+                    key: value
+                    for key, value in image_environment("backend-test").items()
+                    if key != "DISABLE_TELEMETRY"
+                }
+            ),
+            "mounts": probe_mounts,
+            "entrypoint": probe_defaults.get("Entrypoint"),
+            "working_dir": probe_defaults.get("WorkingDir", ""),
+        }
+    return evidence, containers
+
+
+def audit_events(workspace: Path, probe: dict, fixture: dict) -> dict:
+    state = probe["State"]
+    since = datetime.fromisoformat(state["StartedAt"]) - timedelta(seconds=1)
+    finished = datetime.fromisoformat(state["FinishedAt"])
+    until = finished + timedelta(seconds=1)
+    command = [
+        "docker",
+        "events",
+        "--since",
+        since.isoformat(),
+        "--until",
+        until.isoformat(),
+        "--filter",
+        "type=container",
+        "--filter",
+        "type=network",
+        "--format",
+        "{{json .}}",
+    ]
+    for action in sorted(MUTATING_EVENTS | {"connect", "disconnect", "remove"}):
+        command.extend(("--filter", f"event={action}"))
+    feed = check_output(command, workspace)
+    labels = probe["Config"]["Labels"]
+    relevant = []
+    fixture_ids = {row["id"] for row in fixture["fixture_containers"].values()}
+    network_id = fixture["network_identity"]["id"]
+    for line in feed.splitlines():
+        event = json.loads(line)
+        actor_id = event["Actor"]["ID"]
+        attrs = event["Actor"]["Attributes"]
+        kind = event["Type"]
+        action = event["Action"]
+        belongs = actor_id == probe["Id"] or actor_id in fixture_ids
+        if (
+            kind == "container"
+            and action in MUTATING_EVENTS
+            and (
+                belongs
+                or attrs.get("com.docker.compose.project") == labels["com.docker.compose.project"]
+            )
+        ):
+            relevant.append((event["timeNano"], kind, action, actor_id, attrs.get("exitCode")))
+        if kind == "network" and actor_id == network_id:
+            relevant.append((event["timeNano"], kind, action, actor_id, attrs.get("container")))
+
+    start = [e for e in relevant if e[1:4] == ("container", "start", probe["Id"])]
+    die = [e for e in relevant if e[1:4] == ("container", "die", probe["Id"])]
+    if len(start) != 1 or len(die) != 1 or start[0][0] >= die[0][0]:
+        raise ValueError("Missing or repeated probe start/exit events in Docker history")
+    if str(die[0][4]) != str(state["ExitCode"]):
+        raise ValueError("Probe Docker exit event differs from its inspected exit code")
+    attachments = [e for e in relevant if e[1] == "network" and e[4] == probe["Id"]]
+    connections = [e for e in attachments if e[2] == "connect"]
+    if (
+        len(connections) != 1
+        or connections[0][0] >= start[0][0]
+        or sum(e[2] == "disconnect" for e in attachments) > 1
+    ):
+        raise ValueError("Missing or repeated probe attachment to the verified fixture network")
+    for timestamp, kind, action, actor, value in relevant:
+        if not start[0][0] <= timestamp <= die[0][0]:
+            continue
+        if kind == "container" and actor != probe["Id"] and action in MUTATING_EVENTS:
+            raise ValueError("Fixture container lifecycle changed during the benchmark")
+        # Docker can remove the probe endpoint after FinishedAt but before die.
+        if kind == "network" and (
+            value != probe["Id"]
+            or (action == "disconnect" and timestamp < round(finished.timestamp() * 1_000_000_000))
+        ):
+            raise ValueError("Fixture network changed during the benchmark")
+    return {
+        "start_ns": start[0][0],
+        "exit_ns": die[0][0],
+        "events": relevant,
+        "events_sha256": configuration_sha256(relevant),
+    }
+
+
+def inspect_probe(workspace: Path, name: str, project: str, run_id: str, revision: str) -> dict:
+    item = json.loads(check_output(["docker", "inspect", name], workspace))[0]
+    labels = item["Config"]["Labels"]
+    if (
+        item["Name"] != f"/{name}"
+        or not re.fullmatch(r"[a-f0-9]{64}", item["Id"])
+        or labels.get(RUN_LABEL) != run_id
+        or labels.get(SOURCE_LABEL) != revision
+        or labels.get("com.docker.compose.project") != project
+        or labels.get("com.docker.compose.service") != "backend-test"
+        or labels.get("com.docker.compose.oneoff", "").lower() != "true"
+    ):
+        raise ValueError("Docker did not attest the owned one-shot probe")
+    return item
+
+
+def prove_probe(
+    workspace: Path,
+    item: dict,
+    fixture: dict,
+    source: Path,
+    env: dict[str, str],
+    command: str,
+    exit_code: int,
+) -> dict:
+    config = item["Config"]
+    host = item["HostConfig"]
+    state = item["State"]
+    base_env = container_environment(item)
+    override = {key: base_env.pop(key, None) for key in env}
+    live_mounts = [
+        {
+            "source": mount_source(mount["Source"]),
+            "target": mount["Destination"],
+            "read_only": not mount["RW"],
+        }
+        for mount in item["Mounts"]
+        if mount["Type"] == "bind"
+    ]
+    expected = fixture["probe_service"]
+    mounts = [
+        *expected["mounts"],
+        {"source": mount_source(str(source)), "target": "/audit", "read_only": True},
+    ]
+    if (
+        item["Image"] != fixture["declared_image_ids"]["backend-test"]
+        or config["Labels"].get(REVISION_LABEL) != config["Labels"][SOURCE_LABEL]
+        or config["Cmd"] != ["python", command]
+        or config.get("Entrypoint") != expected.get("entrypoint")
+        or config.get("WorkingDir", "") != expected.get("working_dir", "")
+        or override != env
+        or configuration_sha256(base_env) != expected["environment_sha256"]
+        or len(live_mounts) != len(item["Mounts"])
+        or sorted(live_mounts, key=lambda mount: mount["target"])
+        != sorted(mounts, key=lambda mount: mount["target"])
+        or host["NetworkMode"] != fixture["network_identity"]["name"]
+        or any(host.get(key) for key in ("PortBindings", "PublishAllPorts", "Privileged"))
+    ):
+        raise ValueError("Live probe image or execution configuration does not match the preflight")
+    if (
+        state["Status"] != "exited"
+        or state["ExitCode"] != exit_code
+        or state["OOMKilled"]
+        or item["RestartCount"]
+    ):
+        raise ValueError("Probe container state does not attest exactly one matching process exit")
+    lifecycle = audit_events(workspace, item, fixture)
+    return {
+        "id": item["Id"],
+        "image_id": item["Image"],
+        "started_at": state["StartedAt"],
+        "finished_at": state["FinishedAt"],
+        "exit_code": state["ExitCode"],
+        "configuration_sha256": configuration_sha256([config, host, item["Mounts"]]),
+        **lifecycle,
+    }
 
 
 def run(args: argparse.Namespace) -> int:
@@ -290,6 +565,7 @@ def run(args: argparse.Namespace) -> int:
         raise ValueError(f"Run directory already exists: {output}") from error
 
     run_id = uuid4().hex
+    probe_name = f"orbitchat-audit-{run_id}"
     operations = (
         args.operations if args.operations is not None else (120 if args.kind == "rest" else 30)
     )
@@ -318,6 +594,7 @@ def run(args: argparse.Namespace) -> int:
         "project": args.project_name,
         "parameters": parameters,
         "metrics": METRICS,
+        "attestation_required": True,
         "docker_stats_exit_code": None,
         "benchmark_exit_code": None,
         "status": "FAILED",
@@ -336,25 +613,45 @@ def run(args: argparse.Namespace) -> int:
             },
             probe_sha256={
                 name: sha256((source / name).read_bytes())
-                for name in ("benchmark.py", "ws_probe.py", "summarize_benchmark.py")
+                for name in (
+                    "run_benchmark.py",
+                    "benchmark.py",
+                    "ws_probe.py",
+                    "summarize_benchmark.py",
+                )
             },
         )
-        config, containers = compose_environment(workspace, compose, args.project_name)
-        metadata["configuration"] = config
-        api_revisions = {
-            config["image_revisions_by_id"][image_id]
-            for name, image_id in config["container_image_ids"].items()
-            if name.startswith(f"/{args.project_name}-api-test-") or name == "benchmark"
-        }
-        metadata["checkout_revision_matches_image_labels"] = (
-            api_revisions == {metadata["git_sha"]} and not metadata["git_status"]
+        config, containers = compose_environment(
+            workspace, compose, args.project_name, benchmark=True
         )
-        if api_revisions - {None, metadata["git_sha"]}:
-            raise ValueError("Live API or benchmark image was built from another revision")
+        metadata["configuration"] = config
+        revision = metadata["git_sha"]
+        tested_images = {
+            entry["image_id"]
+            for entry in config["fixture_containers"].values()
+            if entry["service"] == "api-test"
+        }
+        tested_images.add(config["declared_image_ids"]["backend-test"])
+        if (
+            not re.fullmatch(r"[a-f0-9]{40,64}", revision)
+            or metadata["git_status"]
+            or {config["image_revisions_by_id"][image_id] for image_id in tested_images}
+            != {revision}
+            or not re.fullmatch(r"[a-f0-9]{64}", config["network_identity"]["id"] or "")
+            or not all(re.fullmatch(r"sha256:[a-f0-9]{64}", image_id) for image_id in tested_images)
+        ):
+            raise ValueError(
+                "A clean source checkout and API/probe OCI revision attestation are required"
+            )
         command = [
             *compose,
             "run",
-            "--rm",
+            "--name",
+            probe_name,
+            "--label",
+            f"{RUN_LABEL}={run_id}",
+            "--label",
+            f"{SOURCE_LABEL}={revision}",
             "--no-deps",
             "--pull",
             "never",
@@ -398,6 +695,48 @@ def run(args: argparse.Namespace) -> int:
             collector.join()
             metadata["finished_utc"] = now()
             metadata["docker_stats_exit_code"] = result[0] if result else 1
+        probe_item = inspect_probe(workspace, probe_name, args.project_name, run_id, revision)
+        try:
+            probe_evidence = prove_probe(
+                workspace,
+                probe_item,
+                config,
+                source,
+                probe_env,
+                f"/audit/{probe}",
+                metadata["benchmark_exit_code"],
+            )
+        finally:
+            check_output(["docker", "rm", "-f", probe_item["Id"]], workspace)
+        current, current_ids = compose_environment(
+            workspace, compose, args.project_name, benchmark=True
+        )
+        if current != config or set(current_ids) != set(containers):
+            raise ValueError(
+                "Fixture container identity or configuration changed during the benchmark"
+            )
+        if (
+            check_output(["git", "rev-parse", "HEAD"], workspace).decode().strip() != revision
+            or check_output(["git", "status", "--porcelain"], workspace).strip()
+            or any(
+                sha256((workspace / path).read_bytes()) != old
+                for path, old in metadata["compose_files"].items()
+            )
+            or any(
+                sha256((source / name).read_bytes()) != old
+                for name, old in metadata["probe_sha256"].items()
+            )
+        ):
+            raise ValueError("Source, Compose or probe files changed during the benchmark")
+        metadata["attestation"] = {
+            "run_id": run_id,
+            "source_revision": revision,
+            "probe": probe_evidence,
+            "fixture": config["fixture_containers"],
+            "network": config["network_identity"],
+        }
+        config["container_image_ids"]["benchmark"] = probe_evidence["image_id"]
+        metadata["checkout_revision_matches_image_labels"] = True
         (output / "metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
         summary = summarize_run(output)
         (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
