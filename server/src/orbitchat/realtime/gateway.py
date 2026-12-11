@@ -120,6 +120,8 @@ class RealtimeConnection:
         self.typing_timers: dict[str, asyncio.Task[None]] = {}
         self.typing_targets: dict[str, TypingTarget] = {}
         self.send_lock = asyncio.Lock()
+        self.transport_lock = asyncio.Lock()
+        self.closed = False
         self.metrics = getattr(getattr(resources, "database", None), "metrics", None)
 
     async def run(self) -> None:
@@ -137,16 +139,17 @@ class RealtimeConnection:
                 limit=self.settings.realtime_replay_limit,
             )
             if replay.resync_reason is not None:
-                await self._send_json(
-                    self._control_event(
+                await self._close(
+                    code=4409,
+                    reason="resync_required",
+                    payload=self._control_event(
                         "connection.resync_required",
                         {
                             "reason": replay.resync_reason,
                             "current_sequence": replay.current_sequence,
                         },
-                    ).model_dump(mode="json")
+                    ).model_dump(mode="json"),
                 )
-                await self.websocket.close(code=4409, reason="resync_required")
                 return
             # A ready frame is a lifecycle barrier: after clients observe it they
             # may immediately disconnect or reconnect. Finish database-backed
@@ -226,13 +229,35 @@ class RealtimeConnection:
 
     async def _send_json(self, payload: dict[str, Any]) -> None:
         async with self.send_lock:
-            await self.websocket.send_json(payload)
+            await self._write_frame(payload)
 
-    async def _send_event(self, event: RealtimeEvent) -> None:
+    async def _send_event(self, event: RealtimeEvent) -> bool:
         async with self.send_lock:
+            if self.closed:
+                return False
             async with self.resources.database.sessions() as session:
                 projected = await project_event(session, self.context.user.id, event)
-            await self.websocket.send_json(projected.model_dump(mode="json"))
+            return await self._write_frame(projected.model_dump(mode="json"))
+
+    async def _write_frame(self, payload: dict[str, Any]) -> bool:
+        async with self.transport_lock:
+            if self.closed:
+                return False
+            await self.websocket.send_json(payload)
+            return True
+
+    async def _close(
+        self, *, code: int, reason: str, payload: dict[str, Any] | None = None
+    ) -> None:
+        # Revocation must be able to close while an event is being projected in SQL.
+        # Only the actual ASGI writes share a lock with the terminal frame.
+        async with self.transport_lock:
+            if self.closed:
+                return
+            self.closed = True
+            if payload is not None:
+                await self.websocket.send_json(payload)
+            await self.websocket.close(code=code, reason=reason)
 
     async def _redis_listener(self) -> None:
         async for message in self.resources.redis.subscribe(
@@ -296,8 +321,7 @@ class RealtimeConnection:
     async def _sender(self) -> None:
         while True:
             event = await self.outgoing.get()
-            await self._send_event(event)
-            if event.sequence > 0:
+            if await self._send_event(event) and event.sequence > 0:
                 self.last_sent_sequence = event.sequence
 
     async def _receiver(self) -> None:
@@ -308,7 +332,7 @@ class RealtimeConnection:
                     timeout=self.settings.realtime_idle_timeout_seconds,
                 )
             except TimeoutError:
-                await self.websocket.close(code=4408, reason="idle_timeout")
+                await self._close(code=4408, reason="idle_timeout")
                 return
             except (WebSocketDisconnect, ClosedResourceError, EndOfStream):
                 return
@@ -447,24 +471,31 @@ class RealtimeConnection:
         if self.resync_reason is not None:
             if self.metrics is not None:
                 self.metrics.increment("websocket_resync_total")
-            await self._send_json(
-                self._control_event(
+            await self._close(
+                code=4409,
+                reason="resync_required",
+                payload=self._control_event(
                     "connection.resync_required",
                     {
                         "reason": self.resync_reason,
                         "current_sequence": self.resync_current_sequence,
                     },
-                ).model_dump(mode="json")
+                ).model_dump(mode="json"),
             )
-            await self.websocket.close(code=4409, reason="resync_required")
             return
-        await self.websocket.close(code=4408, reason="slow_consumer")
+        await self._close(code=4408, reason="slow_consumer")
 
     async def _token_expiry_guard(self) -> None:
         delay = max(0.0, self.context.claims.exp - datetime.now(UTC).timestamp())
         await asyncio.sleep(delay)
-        await self._send_error("token_expired", "Access token expired")
-        await self.websocket.close(code=4401, reason="token_expired")
+        error = RealtimeError(
+            code="token_expired", message="Access token expired", request_id=str(uuid7())
+        )
+        await self._close(
+            code=4401,
+            reason="token_expired",
+            payload=error.model_dump(mode="json", exclude_none=True),
+        )
 
     async def _session_guard(self) -> None:
         while True:
@@ -479,11 +510,11 @@ class RealtimeConnection:
                     await finish_owned_task(checking)
                 raise
             except ApiError:
-                await self.websocket.close(code=4401, reason="session_revoked")
+                await self._close(code=4401, reason="session_revoked")
                 return
             except Exception:
                 # Database outages must not prolong access after a possible revocation.
-                await self.websocket.close(code=1013, reason="authentication_unavailable")
+                await self._close(code=1013, reason="authentication_unavailable")
                 return
 
     async def _check_session(self) -> None:
