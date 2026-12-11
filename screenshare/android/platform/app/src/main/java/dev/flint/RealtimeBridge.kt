@@ -162,7 +162,9 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
         if (old != null) {
             // End/replacement must still capture this owner while close is in
             // SDK unpublish/dispose. Clearing first would let Room.release pass it.
-            old.close()
+            old.stopAcceptingCallbacks()
+            if (onMainThread()) withContext(Dispatchers.IO) { old.close() } else old.close()
+            old.awaitClosed()
             synchronized(this) { if (streamAudio === old) streamAudio = null }
             applyMicrophone(current, microphoneWanted)
         }
@@ -930,6 +932,7 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
         val preview = localVideo; val previewSink = localSink; localVideo = null; localSink = null
         val remote = video; val sink = remoteSink; video = null; remoteSink = null
         val audio = streamAudio; streamAudio = null
+        audio?.stopAcceptingCallbacks()
         val sound = remoteSound.keys.toList(); remoteSound.clear()
         val previousRoom = room; room = null
         val engine = synchronized(frameLock) {
@@ -961,7 +964,6 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
             .step("events.cancel") { events?.cancel() }
             .step("preview.remove", retry = true) { if (previewSink != null) preview?.removeRenderer(previewSink) }
             .step("renderer.remove", retry = true) { if (sink != null) remote?.removeRenderer(sink) }
-            .step("stream.close") { audio?.close() }
         sound.forEach { track -> cleanup.step("sink.remove", retry = true) { track.removeSink(screenAudioSink) } }
         cleanup.run()
         val release = SdkCleanup(cleanupDiagnostics).step("room.disconnect", retry = true) { previousRoom?.disconnect() }
@@ -975,9 +977,10 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
             }
             .step("engine.close") { engine?.close() }
             .step("media.complete", action = completed)
-        // Prefix cleanup (PCM/capturer/ADM/sinks) has completed. No Room/token or
-        // FGS teardown may overtake an unfinished publish's disposal owner.
+        // No Room/token or FGS teardown may overtake an accepted PCM callback
+        // or an unfinished publication's disposal owner.
         val pending: () -> Unit = {
+            SdkCleanup(cleanupDiagnostics).step("stream.close") { audio?.close() }.run()
             if (audio == null) release.run() else audio.beforeRoomRelease { release.run() }
         }
         val syncStarted = (System.nanoTime() / 1_000_000)

@@ -409,6 +409,7 @@ class StreamAudioDisposalTest {
         f.immediate(); f.begin(this); runCurrent()
         val entered = java.util.concurrent.CountDownLatch(1)
         val allowed = java.util.concurrent.CountDownLatch(1)
+        val released = java.util.concurrent.CountDownLatch(1)
         val buffer = java.nio.ByteBuffer.allocateDirect(4)
         // Raw arguments (no matchers): the mocked method has non-null Kotlin parameters and
         // matcher factories return null, which the runtime rejects before reaching Mockito.
@@ -417,21 +418,66 @@ class StreamAudioDisposalTest {
             allowed.await(10, java.util.concurrent.TimeUnit.SECONDS)
             null
         }.`when`(f.input).onBufferRequest(buffer, 2, 1, 48000, 4, 0)
+        doAnswer {
+            f.capturerReleases.incrementAndGet()
+            released.countDown()
+            null
+        }.`when`(f.input).releaseAudioResources()
         val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
         val closer = java.util.concurrent.Executors.newSingleThreadExecutor()
         try {
             worker.submit { f.callback.get().onBuffer(buffer, 2, 1, 48000, 4, 0) }
             assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
             val closed = closer.submit(java.util.concurrent.Callable { f.audio.close() })
-            Thread.sleep(250)
-            // The capturer must not be released while its callback is still running.
-            assertEquals(0, f.capturerReleases.get())
+            // Hold the real accepted callback past the previous one-second limit.
+            assertFalse("The capturer must remain owned by the running callback",
+                released.await(1500, java.util.concurrent.TimeUnit.MILLISECONDS))
             allowed.countDown()
             closed.get(10, java.util.concurrent.TimeUnit.SECONDS)
+            assertTrue(released.await(5, java.util.concurrent.TimeUnit.SECONDS))
             assertEquals(1, f.capturerReleases.get())
         } finally {
             allowed.countDown()
             worker.shutdownNow(); closer.shutdownNow()
+        }
+    }
+
+    @Test fun endingOnMainStopsAdmissionAndDefersRoomAndForegroundCleanup() = withOwner { session, _ ->
+        val service = running(session)
+        val f = Output(session)
+        f.immediate(); f.begin(this); runCurrent(); f.install()
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val endingStarted = java.util.concurrent.CountDownLatch(1)
+        val allowed = java.util.concurrent.CountDownLatch(1)
+        val buffer = java.nio.ByteBuffer.allocateDirect(4)
+        val late = java.nio.ByteBuffer.allocateDirect(8)
+        doAnswer {
+            entered.countDown()
+            allowed.await(10, java.util.concurrent.TimeUnit.SECONDS)
+            null
+        }.`when`(f.input).onBufferRequest(buffer, 2, 1, 48000, 4, 0)
+        val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+        val ui = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "main") }
+        try {
+            worker.submit { f.callback.get().onBuffer(buffer, 2, 1, 48000, 4, 0) }
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            val ending = ui.submit { endingStarted.countDown(); session.end("old") }
+            assertTrue(endingStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue("The UI must return while screen audio still owns the callback",
+                runCatching { ending.get(700, java.util.concurrent.TimeUnit.MILLISECONDS) }.isSuccess)
+            f.callback.get().onBuffer(late, 2, 1, 48000, 4, 0)
+            verify(f.input, never()).onBufferRequest(late, 2, 1, 48000, 4, 0)
+            verify(f.input, never()).releaseAudioResources()
+            verify(f.room, never()).release()
+            verify(service, never()).finish("old")
+            allowed.countDown()
+            verify(service, timeout(5000)).finish("old")
+            f.assertDisposed()
+            assertTrue(f.order.indexOf("capturer") < f.order.indexOf("room"))
+        } finally {
+            allowed.countDown()
+            worker.shutdownNow()
+            ui.shutdownNow()
         }
     }
 
