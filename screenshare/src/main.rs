@@ -132,7 +132,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let hub = backend::Hub::new(config_dir().join("screenshare")).map_err(std::io::Error::other)?;
     let _profile_lock = profile_lock::ProfileLock::acquire(&hub.profile)?;
     #[cfg(target_os = "linux")]
-    let _updater_profile_lock = profile_lock::ProfileLock::acquire(
+    let _updater_profile_lock = profile_lock::ProfileLock::acquire_updater(
         &updates::linux_update_profile().map_err(std::io::Error::other)?.1,
     )?;
     diagnostics::initialize(&hub.profile)?;

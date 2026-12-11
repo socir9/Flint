@@ -50,6 +50,15 @@ pub fn linux_update_profile() -> Result<(String, PathBuf), String> {
     Ok((name, directory))
 }
 
+pub fn ensure_profile_directories(profile: &std::path::Path) -> Result<(), String> {
+    // Fresh accounts may lack ~/.local/share. Open every component without following links.
+    let ancestors: Vec<_> = profile.ancestors().filter(|path| path.parent().is_some()).collect();
+    for ancestor in ancestors.into_iter().rev() {
+        orbitchat_update_core::release_fs::open(ancestor, true).map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
 impl NativeChecker {
     fn new() -> Result<Self, String> {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -71,16 +80,7 @@ impl NativeChecker {
         }
         .ok_or("Private application data directory is unavailable")?
         .join("orbitchat-native/profiles/default");
-        // Fresh accounts may lack ~/.local/share. Create each missing component
-        // through the audited no-follow boundary instead of create_dir_all.
-        let mut ancestors: Vec<_> = profile
-            .ancestors()
-            .filter(|path| path.parent().is_some())
-            .collect();
-        ancestors.reverse();
-        for ancestor in ancestors {
-            orbitchat_update_core::release_fs::open(ancestor, true).map_err(|e| e.to_string())?;
-        }
+        ensure_profile_directories(&profile)?;
         Ok(Self {
             helper: install.join(if cfg!(windows) {
                 "orbitchat-update.exe"
