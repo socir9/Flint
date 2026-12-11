@@ -295,6 +295,41 @@ fn nearby_scroll_keeps_rows_and_in_place_changes_reach_the_projection(
 
 #[test]
 #[cfg(not(flint_history_baseline))]
+fn an_offscreen_edit_replaces_measured_geometry_and_keeps_the_anchor(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut fixture = Fixture::new()?;
+    let model = history(1, 1000);
+    fixture.load(model.clone());
+    fixture.app.show()?;
+    fixture.settle();
+    fixture.jump(40);
+    fixture.settle();
+    fixture.settle();
+    assert!(fixture.app.get_chat_history_rows().iter().any(|row| row.id == 40));
+
+    fixture.jump(650);
+    fixture.settle();
+    fixture.settle();
+    assert!(!fixture.app.get_chat_history_rows().iter().any(|row| row.id == 40));
+    let before_height = fixture.app.get_chat_history_height();
+    let before_position = fixture.app.get_chat_scroll_position();
+    let mut edited = model.row_data(39).unwrap();
+    edited.body = "Additional line.\n".repeat(24).into();
+    edited.edited = true;
+    model.set_row_data(39, edited);
+    fixture.publish();
+    fixture.settle();
+
+    let growth = fixture.app.get_chat_history_height() - before_height;
+    assert!(growth > 250.0, "the resized row must update offscreen geometry: {growth}");
+    assert!((fixture.app.get_chat_scroll_position() - before_position + growth).abs() < 2.0);
+    assert!(fixture.app.get_chat_history_rows().iter().any(|row| row.id == 650));
+    assert!(!fixture.app.get_chat_history_rows().iter().any(|row| row.id == 40));
+    Ok(())
+}
+
+#[test]
+#[cfg(not(flint_history_baseline))]
 fn mounted_actions_are_rejected_after_scope_or_model_changes(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut fixture = Fixture::new()?;

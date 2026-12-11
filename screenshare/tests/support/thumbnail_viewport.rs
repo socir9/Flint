@@ -275,6 +275,9 @@ fn stage_c_real_viewport_500_rows_scroll_drafts_logout_and_ui_release() {
 #[test]
 fn projected_thumbnails_evict_canonical_pixels_after_indices_shift() {
     fn index(app: &AppWindow, id: i32) -> i32 {
+        if app.get_page() != 1 {
+            return -1;
+        }
         app.get_chat_messages()
             .row_data(0)
             .map_or(-1, |first| id - first.id)
@@ -361,10 +364,20 @@ fn projected_thumbnails_evict_canonical_pixels_after_indices_shift() {
     );
     assert!(has_preview(&app, 997));
 
+    // Hide the chat before the history index can reconcile a second prepend.
+    // The replacement canonical model carries the already decoded image.
+    let earlier = (-10..-5).map(|id| ChatMessage {
+        id,
+        ..Default::default()
+    });
+    let full = earlier
+        .chain(app.get_chat_messages().iter())
+        .collect::<Vec<_>>();
+    app.set_chat_messages(ModelRc::new(VecModel::from(full)));
     app.set_page(0);
     app.set_chat_media_epoch(1);
     tick();
-    assert_eq!(retained(&app), 0);
+    assert_eq!(retained(&app), 0, "hidden, shifted previews must be evicted");
 }
 
 fn cpu_ticks() -> u64 {

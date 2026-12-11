@@ -69,7 +69,7 @@ pub fn local_media_command(name: &str) -> std::process::Command {
     let mut command = command(name);
     // Local previews can decode still images, and ffplay consumes raw PCM.
     let demuxers = format!(
-        "{PLAYBACK_DEMUXERS},apng,bmp_pipe,gif,gif_pipe,jpeg_pipe,png_pipe,tiff_pipe,webp_pipe,s16le"
+        "{PLAYBACK_DEMUXERS},ac3,apng,bmp_pipe,gif,gif_pipe,jpeg_pipe,png_pipe,tiff_pipe,webp_pipe,s16le"
     );
     command.args([
         "-protocol_whitelist",

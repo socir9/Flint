@@ -4,6 +4,7 @@ use std::{collections::HashMap, ops::Range};
 struct Row {
     id: i32,
     estimate: f32,
+    geometry: u64,
     measured: Option<f32>,
 }
 
@@ -24,19 +25,27 @@ pub(super) struct HistoryLayout {
 }
 
 impl HistoryLayout {
-    pub(super) fn reconcile(&mut self, rows: &[(i32, f32)], reset: bool) {
+    /// Returns IDs whose old measurements no longer describe their content.
+    pub(super) fn reconcile(&mut self, rows: &[(i32, f32, u64)], reset: bool) -> Vec<i32> {
         if !reset
             && !self.rows.is_empty()
             && rows.len() >= self.rows.len()
-            && self.rows.iter().zip(rows).all(|(old, &(id, estimate))| {
-                old.id == id && old.estimate == estimate_height(estimate)
-            })
+            && self
+                .rows
+                .iter()
+                .zip(rows)
+                .all(|(old, &(id, estimate, geometry))| {
+                    old.id == id
+                        && old.estimate == estimate_height(estimate)
+                        && old.geometry == geometry
+                })
         {
-            for &(id, estimate) in &rows[self.rows.len()..] {
+            for &(id, estimate, geometry) in &rows[self.rows.len()..] {
                 let index = self.rows.len();
                 let row = Row {
                     id,
                     estimate: estimate_height(estimate),
+                    geometry,
                     measured: None,
                 };
                 let block_start = index + 1 - block_len(index + 1);
@@ -50,21 +59,33 @@ impl HistoryLayout {
                 self.rows.push(row);
                 self.sums.push(sum);
             }
-            return;
+            return Vec::new();
         }
 
+        let mut invalidated = Vec::new();
         self.rows = rows
             .iter()
-            .map(|&(id, estimate)| Row {
-                id,
-                estimate: estimate_height(estimate),
-                measured: if reset {
+            .map(|&(id, estimate, geometry)| {
+                let estimate = estimate_height(estimate);
+                let measured = if reset {
                     None
+                } else if let Some(&index) = self.indices.get(&id) {
+                    let old = self.rows[index];
+                    if old.geometry == geometry && old.estimate == estimate {
+                        old.measured
+                    } else {
+                        invalidated.push(id);
+                        None
+                    }
                 } else {
-                    self.indices
-                        .get(&id)
-                        .and_then(|&index| self.rows[index].measured)
-                },
+                    None
+                };
+                Row {
+                    id,
+                    estimate,
+                    geometry,
+                    measured,
+                }
             })
             .collect();
         self.indices.clear();
@@ -75,6 +96,7 @@ impl HistoryLayout {
                 .map(|(index, row)| (row.id, index)),
         );
         self.rebuild_sums();
+        invalidated
     }
 
     pub(super) fn clear_measurements(&mut self) {
@@ -221,7 +243,7 @@ mod tests {
     #[test]
     fn heterogeneous_rows_use_measured_geometry() {
         let mut layout = HistoryLayout::default();
-        layout.reconcile(&[(10, 30.0), (11, 40.0), (12, 24.0)], false);
+        layout.reconcile(&[(10, 30.0, 0), (11, 40.0, 0), (12, 24.0, 0)], false);
         assert!(layout.update_height(11, 180.0));
         assert!(!layout.update_height(11, f32::NAN));
         assert_eq!(layout.total_height(), 234.0);
@@ -236,12 +258,18 @@ mod tests {
     #[test]
     fn prepend_preserves_anchor_identity_and_within_row_distance() {
         let mut layout = HistoryLayout::default();
-        layout.reconcile(&[(10, 30.0), (11, 40.0), (12, 24.0)], false);
+        layout.reconcile(&[(10, 30.0, 0), (11, 40.0, 0), (12, 24.0, 0)], false);
         assert!(layout.update_height(10, 50.0));
         let (id, within) = layout.anchor(60.0).unwrap();
         assert_eq!((id, within), (11, 10.0));
 
-        let prepended = [(8, 77.0), (9, 23.0), (10, 30.0), (11, 40.0), (12, 24.0)];
+        let prepended = [
+            (8, 77.0, 0),
+            (9, 23.0, 0),
+            (10, 30.0, 0),
+            (11, 40.0, 0),
+            (12, 24.0, 0),
+        ];
         layout.reconcile(&prepended, false);
         let restored = layout.offset(id).unwrap() + within;
         assert_eq!(restored, 160.0);
@@ -255,7 +283,7 @@ mod tests {
     fn offscreen_range_stays_small_after_appending_to_large_history() {
         let mut layout = HistoryLayout::default();
         let rows: Vec<_> = (0..10_000)
-            .map(|id| (id, if id % 2 == 0 { 20.0 } else { 80.0 }))
+            .map(|id| (id, if id % 2 == 0 { 20.0 } else { 80.0 }, 0))
             .collect();
         layout.reconcile(&rows[..100], false);
         assert!(layout.update_height(25, 100.0));
@@ -267,5 +295,18 @@ mod tests {
         assert_eq!(y, 400_020.0);
         assert_eq!(layout.range(y, 100.0, 0.0), 8_000..8_002);
         assert_eq!(layout.range(y, 250.0, 45.0), 7_999..8_006);
+    }
+
+    #[test]
+    fn changed_content_discards_measurement_even_if_estimate_is_unchanged() {
+        let mut layout = HistoryLayout::default();
+        layout.reconcile(&[(10, 30.0, 0), (11, 40.0, 0)], false);
+        assert!(layout.update_height(10, 110.0));
+        assert!(layout.update_height(11, 60.0));
+        assert_eq!(
+            layout.reconcile(&[(10, 30.0, 1), (11, 40.0, 0)], false),
+            vec![10]
+        );
+        assert_eq!(layout.total_height(), 90.0);
     }
 }

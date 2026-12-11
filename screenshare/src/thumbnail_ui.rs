@@ -461,6 +461,13 @@ fn update_projected_previews(
 ) -> bool {
     let visible: HashSet<_> = window.iter().map(|(_, row)| row.id).collect();
     let mut changed = false;
+    let mut shifted = HashSet::new();
+    let mut evict = |index, mut row| {
+        if update_message_previews(&mut row, &mut |_| slint::Image::default()) {
+            model.set_row_data(index, row);
+            changed = true;
+        }
+    };
     // A delegate disappearing does not clear the image held by the canonical model.
     // Keep only IDs to which we attached pixels, including across model replacement.
     for (id, old_index) in installed.drain() {
@@ -474,10 +481,21 @@ fn update_projected_previews(
                 .filter(|row| row.id == id)
                 .map(|row| (index, row))
         });
-        if let Some((index, mut row)) = found {
-            if update_message_previews(&mut row, &mut |_| slint::Image::default()) {
-                model.set_row_data(index, row);
-                changed = true;
+        if let Some((index, row)) = found {
+            evict(index, row);
+        } else {
+            shifted.insert(id);
+        }
+    }
+    // A replacement may carry pixels even while its projected index is unavailable.
+    // Resolve all affected IDs in one pass, only when neither index found a row.
+    if !shifted.is_empty() {
+        for (index, row) in model.iter().enumerate() {
+            if shifted.remove(&row.id) {
+                evict(index, row);
+                if shifted.is_empty() {
+                    break;
+                }
             }
         }
     }

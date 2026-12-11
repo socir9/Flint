@@ -4,6 +4,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, VecModel};
 use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
+    hash::{DefaultHasher, Hash, Hasher},
     ops::Range,
     rc::Rc,
     time::Duration,
@@ -146,6 +147,35 @@ fn estimate(message: &ChatMessage) -> f32 {
     29.0 + header + day + lines * 18.0 + media + extras + SPACING
 }
 
+// A content edit can change the height even when the rough estimate is equal.
+// Ignore decoded pixel references so thumbnail eviction keeps learned geometry.
+fn geometry_key(message: &ChatMessage) -> u64 {
+    let mut key = DefaultHasher::new();
+    (
+        message.body.as_str(),
+        message.grouped,
+        message.edited,
+        message.emoji_only,
+        message.emoji_images.row_count(),
+        message.date_label.is_empty(),
+        message.reply_label.is_empty(),
+        message.receipt.is_empty(),
+        message.reactions.row_count() > 0,
+    )
+        .hash(&mut key);
+    (
+        message.attachment.is_empty(),
+        message.attachment_kind.as_str(),
+        message.attachment_path.as_str(),
+        message.extra_attachments.row_count(),
+    )
+        .hash(&mut key);
+    for file in message.extra_attachments.iter() {
+        (file.kind.as_str(), file.path.as_str()).hash(&mut key);
+    }
+    key.finish()
+}
+
 fn refresh_window(app: &AppWindow, state: &RefCell<History>) {
     if app.get_page() != 1 || app.get_login_visible() {
         let scope = {
@@ -208,23 +238,30 @@ fn refresh_window(app: &AppWindow, state: &RefCell<History>) {
         if scope_changed {
             state.ratios.clear();
         }
-        if replace || count_changed {
+        let content_changed = content_revision.1 != state.content_revision.1;
+        let invalidated = if replace || count_changed || content_changed {
             let rows = source
                 .iter()
-                .map(|message| (message.id, estimate(&message)))
+                .map(|message| (message.id, estimate(&message), geometry_key(&message)))
                 .collect::<Vec<_>>();
-            state.layout.reconcile(&rows, scope_changed);
+            let invalidated = state.layout.reconcile(&rows, scope_changed);
             if replace {
                 let History { layout, ratios, .. } = &mut *state;
                 ratios.retain(|(id, _), _| layout.index(*id).is_some());
             }
-        }
+            invalidated
+        } else {
+            Vec::new()
+        };
         if width_changed {
             state.layout.clear_measurements();
         }
         let mut corrected = false;
         for (id, (measured_width, height)) in std::mem::take(&mut state.measurements) {
-            if !scope_changed && (width - measured_width).abs() < POSITION_TOLERANCE {
+            if !scope_changed
+                && (width - measured_width).abs() < POSITION_TOLERANCE
+                && !invalidated.contains(&id)
+            {
                 corrected |= state.layout.update_height(id, height);
             }
         }
@@ -244,8 +281,12 @@ fn refresh_window(app: &AppWindow, state: &RefCell<History>) {
         }
         let total = content_height(&state.layout);
         let max = (total - viewport).max(0.0);
-        let geometry_changed =
-            replace || count_changed || width_changed || viewport_changed || corrected;
+        let geometry_changed = replace
+            || count_changed
+            || width_changed
+            || viewport_changed
+            || corrected
+            || !invalidated.is_empty();
         let target = if let Some(id) = state.jump_anchor {
             (state.layout.offset(id).unwrap_or(input) - viewport / 3.0).clamp(0.0, max)
         } else if follow && (geometry_changed || seek_latest) {
