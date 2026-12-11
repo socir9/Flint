@@ -69,40 +69,41 @@ class MultipartWorker:
             self._task = None
 
     async def _run(self) -> None:
-        # Empty admission checks share an advisory lock. Separate their first
-        # wake-ups so idle verifiers don't take connections in the same burst.
+        # Empty admission checks share an advisory lock. Phase the first idle
+        # waits without holding a reader back when work is already queued.
         concurrency = self.settings.multipart_verification_concurrency
         spacing = IDLE_POLL_SECONDS / concurrency
         async with asyncio.TaskGroup() as tasks:
             for index in range(concurrency):
                 tasks.create_task(
-                    self._verification_loop(start_delay=index * spacing),
+                    self._verification_loop(idle_offset=index * spacing),
                     name=f"orbitchat-multipart-reader-{index}",
                 )
             tasks.create_task(
-                self._cleanup_loop(start_delay=spacing / 2), name="orbitchat-multipart-cleanup"
+                self._cleanup_loop(idle_offset=spacing / 2), name="orbitchat-multipart-cleanup"
             )
 
-    async def _verification_loop(self, *, start_delay: float = 0.0) -> None:
-        if start_delay:
-            await asyncio.sleep(start_delay)
+    async def _verification_loop(self, *, idle_offset: float = 0.0) -> None:
         while True:
             try:
                 worked = await self.run_once()
             except Exception:
                 logger.exception("multipart_worker_iteration_failed")
                 worked = False
-            await asyncio.sleep(0.25 if worked else IDLE_POLL_SECONDS)
+            if worked:
+                await asyncio.sleep(0.25)
+            else:
+                await asyncio.sleep(IDLE_POLL_SECONDS + idle_offset)
+                idle_offset = 0.0
 
-    async def _cleanup_loop(self, *, start_delay: float = 0.0) -> None:
-        if start_delay:
-            await asyncio.sleep(start_delay)
+    async def _cleanup_loop(self, *, idle_offset: float = 0.0) -> None:
         while True:
             try:
                 await self.cleanup_once()
             except Exception:
                 logger.exception("multipart_cleanup_iteration_failed")
-            await asyncio.sleep(IDLE_POLL_SECONDS)
+            await asyncio.sleep(IDLE_POLL_SECONDS + idle_offset)
+            idle_offset = 0.0
 
     async def claim(self) -> tuple[StorageObject, MultipartTransfer, UUID] | None:
         async with self.database.sessions() as session, session.begin():
