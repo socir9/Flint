@@ -45,7 +45,7 @@ def test_playback_auth_ranges_virtual_faststart_and_unchanged_original(
         },
     )
     assert message.status_code == 201, message.text
-    for suffix in ["/playback", "/playback/content"]:
+    for suffix in ["/playback", "/playback/content", "/playback/transcode"]:
         assert api_client.get(base + suffix).status_code == 401
         assert api_client.get(base + suffix, headers=authorization(outsider)).status_code == 404
     metadata = api_client.get(base + "/playback", headers=authorization(member)).json()
@@ -53,6 +53,8 @@ def test_playback_auth_ranges_virtual_faststart_and_unchanged_original(
     headers = {**authorization(member), "Range": "bytes=0-127", "If-Range": metadata["etag"]}
     result = api_client.get(base + "/playback/content", headers=headers)
     assert result.status_code == 206, result.text
+    assert result.headers["content-range"] == f"bytes 0-127/{len(data)}"
+    assert result.headers["etag"] == metadata["etag"]
     assert result.headers["x-block-sha256"] == hashlib.sha256(result.content).hexdigest()
     assert result.content[len(header) + 4 : len(header) + 8] == b"moov"
     assert api_client.get(base + "/content", headers=authorization(member)).content == data
@@ -61,6 +63,11 @@ def test_playback_auth_ranges_virtual_faststart_and_unchanged_original(
     headers.pop("If-Range")
     headers["Range"] = f"bytes={len(data)}-"
     assert api_client.get(base + "/playback/content", headers=headers).status_code == 416
+    for range_header in ({}, {"Range": "bytes=0-2,4-7"}):
+        rejected = api_client.get(
+            base + "/playback/content", headers={**authorization(member), **range_header}
+        )
+        assert rejected.status_code == 422
 
 
 def test_android_compatible_api_streams_real_private_minio_object(

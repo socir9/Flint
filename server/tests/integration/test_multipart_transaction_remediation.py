@@ -1,0 +1,180 @@
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Iterator
+from threading import Event
+from uuid import UUID
+
+import pytest
+from fastapi.testclient import TestClient
+from minio.datatypes import Part
+from sqlalchemy.exc import DBAPIError
+
+from orbitchat.app import create_app
+from orbitchat.config import Settings
+from orbitchat.db.models import MultipartTransfer, StorageObject
+from orbitchat.db.session import Database
+from orbitchat.uploads.worker import MultipartWorker
+from tests.helpers import authorization
+from tests.integration.test_multipart_api import _account, _community, prepare, put
+
+pytestmark = pytest.mark.integration
+
+
+@pytest.fixture
+def multipart_client(integration_settings: Settings) -> Iterator[tuple[TestClient, Settings]]:
+    settings = integration_settings.model_copy(update={"malware_scanner_mode": "disabled"})
+    with TestClient(create_app(settings)) as client:
+        yield client, settings
+
+
+async def row_can_lock(database: Database, upload_id: str) -> bool:
+    async with database.sessions() as session:
+        try:
+            upload = await session.get(
+                StorageObject, UUID(upload_id), with_for_update={"nowait": True}
+            )
+            transfer = await session.get(
+                MultipartTransfer, UUID(upload_id), with_for_update={"nowait": True}
+            )
+            assert upload is not None and transfer is not None
+        except DBAPIError as exc:
+            if getattr(exc.orig, "sqlstate", None) == "55P03":
+                return False
+            raise
+        return True
+
+
+@pytest.mark.parametrize("transition", ["cancel", "finalize", "revoke", "timeout"])
+async def test_multipart_status_releases_locks_and_returns_concurrent_state(
+    multipart_client: tuple[TestClient, Settings],
+    monkeypatch: pytest.MonkeyPatch,
+    transition: str,
+) -> None:
+    client, settings = multipart_client
+    owner, _ = _account(client, "status.owner")
+    member, member_id = _account(client, "status.member")
+    server, channel = _community(client, owner, member)
+    members = client.get(f"/api/v1/servers/{server}/members", headers=authorization(owner))
+    assert members.status_code == 200
+    membership_id = next(
+        item["id"] for item in members.json()["items"] if item["user"]["id"] == member_id
+    )
+    data = b"one uploaded part"
+    upload_id = prepare(client, member, channel, data)["upload"]["id"]
+    control_id = prepare(client, owner, channel, b"control")["upload"]["id"]
+    put(client, member, upload_id, 1, data)
+
+    storage = client.app.state.resources.storage
+    original = storage.multipart_parts
+    entered = Event()
+    release = Event()
+
+    async def delayed_parts(key: str, transfer_id: str) -> list[Part]:
+        if entered.is_set():
+            return await original(key, transfer_id)
+        parts = await original(key, transfer_id)
+        entered.set()
+        if not await asyncio.to_thread(release.wait, 5):
+            raise TimeoutError("test storage gate expired")
+        if transition == "timeout":
+            raise TimeoutError("synthetic S3 timeout")
+        return parts
+
+    monkeypatch.setattr(storage, "multipart_parts", delayed_parts)
+    headers = authorization(member)
+    path = f"/api/v1/uploads/{upload_id}/multipart"
+    status = asyncio.create_task(asyncio.to_thread(client.get, path, headers=headers))
+    database = Database(settings)
+    try:
+        try:
+            assert await asyncio.to_thread(entered.wait, 3)
+            assert await row_can_lock(database, control_id)
+            assert await row_can_lock(database, upload_id), "slow S3 held a transfer row lock"
+            if transition == "cancel":
+                result = await asyncio.to_thread(client.delete, path, headers=headers)
+                assert result.status_code == 204
+            elif transition == "finalize":
+                result = await asyncio.to_thread(client.post, path + "/finalize", headers=headers)
+                assert result.status_code == 202
+            elif transition == "revoke":
+                result = await asyncio.to_thread(
+                    client.delete,
+                    f"/api/v1/servers/{server}/members/{membership_id}",
+                    headers=authorization(owner),
+                )
+                assert result.status_code == 204
+        finally:
+            release.set()
+            observed = await status
+        if transition == "revoke":
+            assert observed.status_code == 404
+        elif transition == "timeout":
+            assert observed.status_code == 503
+            assert observed.json()["error"]["code"] == "storage_unavailable"
+            retried = client.get(path, headers=headers)
+            assert retried.status_code == 200
+            assert retried.json()["parts"][0]["number"] == 1
+        else:
+            assert observed.status_code == 200
+            assert (
+                observed.json()["transfer_state"]
+                == {
+                    "cancel": "cancelled",
+                    "finalize": "verifying",
+                }[transition]
+            )
+            assert observed.json()["parts"] == []
+    finally:
+        await database.close()
+
+
+async def test_cleanup_commits_healthy_object_with_a_permanent_storage_error(
+    multipart_client: tuple[TestClient, Settings],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, settings = multipart_client
+    owner, _ = _account(client, "cleanup.owner")
+    member, _ = _account(client, "cleanup.member")
+    _, channel = _community(client, owner, member)
+    broken_id = prepare(client, owner, channel, b"broken")["upload"]["id"]
+    healthy_id = prepare(client, owner, channel, b"healthy")["upload"]["id"]
+    put(client, owner, broken_id, 1, b"broken")
+    put(client, owner, healthy_id, 1, b"healthy")
+    for upload_id in (broken_id, healthy_id):
+        response = client.delete(
+            f"/api/v1/uploads/{upload_id}/multipart", headers=authorization(owner)
+        )
+        assert response.status_code == 204
+
+    storage = client.app.state.resources.storage
+    database = Database(settings)
+    try:
+        async with database.sessions() as session:
+            broken = await session.get(StorageObject, UUID(broken_id))
+            healthy = await session.get(StorageObject, UUID(healthy_id))
+            assert broken is not None and healthy is not None
+            broken_key, healthy_key = broken.object_key, healthy.object_key
+        assert await storage.multipart_sessions(healthy_key)
+        original_delete = storage.delete
+
+        async def delete_storage(key: str) -> None:
+            await original_delete(key)
+            if key == broken_key:
+                raise OSError("lost successful delete reply for one synthetic key")
+            assert await row_can_lock(database, healthy_id), "cleanup held a row lock during S3 I/O"
+
+        monkeypatch.setattr(storage, "delete", delete_storage)
+        worker = MultipartWorker(database, storage, settings)
+        assert await worker.cleanup_once(limit=2) == 1
+        assert not await storage.multipart_sessions(healthy_key)
+        for index in range(2):
+            if index:
+                assert await worker.cleanup_once(limit=2) == 0
+            async with database.sessions() as session:
+                healthy = await session.get(StorageObject, UUID(healthy_id))
+                broken = await session.get(StorageObject, UUID(broken_id))
+                assert healthy is not None and healthy.deleted_at is not None
+                assert broken is not None and broken.deleted_at is None
+    finally:
+        await database.close()

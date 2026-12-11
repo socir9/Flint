@@ -7,11 +7,12 @@ import hmac
 import io
 import logging
 import time
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from threading import Event
 from uuid import UUID
 
-from minio.error import S3Error
+from minio.error import MinioException, S3Error
 from sqlalchemy import func, select, text
 from urllib3.exceptions import HTTPError
 
@@ -27,6 +28,15 @@ from orbitchat.uploads.validation import UploadInspection, inspect_upload_file
 
 logger = logging.getLogger(__name__)
 LEASE_SECONDS = 90
+CLEANUP_BACKOFF_SECONDS = 5
+
+
+@dataclass(frozen=True)
+class CleanupClaim:
+    upload_id: UUID
+    object_key: str
+    storage_upload_id: str
+    token: UUID
 
 
 class MultipartWorker:
@@ -318,35 +328,62 @@ class MultipartWorker:
             raise
 
     async def _cleanup_once(self, *, limit: int) -> int:
-        cleaned = 0
-        async with self.database.sessions() as session, session.begin():
-            if self.storage.metrics:
+        if self.storage.metrics:
+            async with self.database.sessions() as session:
                 active = await session.scalar(
                     select(func.count())
                     .select_from(MultipartTransfer)
                     .where(MultipartTransfer.state.in_(("uploading", "verifying")))
                 )
-                self.storage.metrics.gauge("multipart_active_uploads", float(active or 0))
-            now = datetime.now(UTC)
+            self.storage.metrics.gauge("multipart_active_uploads", float(active or 0))
+
+        cleaned = 0
+        for _ in range(limit):
+            claim = await self._claim_cleanup()
+            if claim is None:
+                break
+            try:
+                await self._delete_abandoned(claim)
+            except (MinioException, OSError, HTTPError, RuntimeError) as exc:
+                logger.warning("multipart_cleanup_storage_retry error_type=%s", type(exc).__name__)
+                if self.storage.metrics:
+                    self.storage.metrics.increment("multipart_storage_errors_total")
+                await self._finish_cleanup(claim, deleted=False)
+            else:
+                cleaned += await self._finish_cleanup(claim, deleted=True)
+
+        if self.storage.metrics:
+            self.storage.metrics.increment("multipart_abandoned_total", cleaned)
+        return cleaned
+
+    async def _claim_cleanup(self) -> CleanupClaim | None:
+        async with self.database.sessions() as session, session.begin():
+            now = await session.scalar(select(func.clock_timestamp()))
+            assert isinstance(now, datetime)
             stale_verifying_before = now - timedelta(
                 seconds=self.settings.upload_completion_grace_seconds
             )
-            rows = (
+            row = (
                 await session.execute(
                     select(StorageObject, MultipartTransfer)
                     .join(MultipartTransfer, MultipartTransfer.upload_id == StorageObject.id)
                     .where(
                         StorageObject.deleted_at.is_(None),
                         (
+                            MultipartTransfer.lease_until.is_(None)
+                            | (MultipartTransfer.lease_until <= now)
+                        ),
+                        (
+                            MultipartTransfer.retry_at.is_(None)
+                            | (MultipartTransfer.retry_at <= now)
+                            | (MultipartTransfer.state == "verifying")
+                        ),
+                        (
                             MultipartTransfer.state.in_(("failed", "cancelled"))
                             | (StorageObject.state == UploadState.DELETED)
                             | (
                                 (MultipartTransfer.state == "verifying")
                                 & (StorageObject.expires_at <= stale_verifying_before)
-                                & (
-                                    MultipartTransfer.lease_until.is_(None)
-                                    | (MultipartTransfer.lease_until <= now)
-                                )
                             )
                             | (
                                 (MultipartTransfer.state == "uploading")
@@ -354,39 +391,70 @@ class MultipartWorker:
                             )
                         ),
                     )
-                    .limit(limit)
+                    .order_by(StorageObject.created_at, StorageObject.id)
+                    .limit(1)
                     .with_for_update(skip_locked=True)
                 )
-            ).all()
-            for upload, transfer in rows:
-                if transfer.state == "verifying":
-                    transfer.state = "failed"
-                    transfer.error_code = "upload_expired"
-                    transfer.lease_token = None
-                    transfer.lease_until = None
-                    upload.state = UploadState.EXPIRED
-                if upload.state is UploadState.DELETED:
-                    transfer.state = "cancelled"
-                if transfer.state == "uploading":
-                    transfer.state = "cancelled"
-                    upload.state = UploadState.EXPIRED
-                try:
-                    sessions = await self.storage.multipart_sessions(upload.object_key)
-                    ids = {s.upload_id for s in sessions if s.upload_id}
-                    if transfer.storage_upload_id:
-                        ids.add(transfer.storage_upload_id)
-                    for storage_id in ids:
-                        try:
-                            await self.storage.abort_multipart(upload.object_key, storage_id)
-                        except S3Error as exc:
-                            if exc.code != "NoSuchUpload":
-                                raise
-                except S3Error as exc:
-                    if exc.code != "NoSuchUpload":
-                        raise
-                await self.storage.delete(upload.object_key)
+            ).first()
+            if row is None:
+                return None
+
+            upload, transfer = row
+            if transfer.state == "verifying":
+                transfer.state = "failed"
+                transfer.error_code = "upload_expired"
+                upload.state = UploadState.EXPIRED
+            if upload.state is UploadState.DELETED:
+                transfer.state = "cancelled"
+            if transfer.state == "uploading":
+                transfer.state = "cancelled"
+                upload.state = UploadState.EXPIRED
+            # Reserve one terminal key. It is never reused, so even after a crash or
+            # an expired lease a worker can retry the S3 operations safely.
+            token = uuid7()
+            transfer.lease_token = token
+            transfer.lease_until = now + timedelta(seconds=LEASE_SECONDS)
+            transfer.retry_at = None
+            return CleanupClaim(upload.id, upload.object_key, transfer.storage_upload_id, token)
+
+    async def _delete_abandoned(self, claim: CleanupClaim) -> None:
+        try:
+            sessions = await self.storage.multipart_sessions(claim.object_key)
+        except S3Error as exc:
+            if exc.code != "NoSuchUpload":
+                raise
+            sessions = []
+
+        storage_ids = {upload.upload_id for upload in sessions if upload.upload_id}
+        if claim.storage_upload_id:
+            storage_ids.add(claim.storage_upload_id)
+        for storage_id in storage_ids:
+            try:
+                await self.storage.abort_multipart(claim.object_key, storage_id)
+            except S3Error as exc:
+                if exc.code != "NoSuchUpload":
+                    raise
+        await self.storage.delete(claim.object_key)
+
+    async def _finish_cleanup(self, claim: CleanupClaim, *, deleted: bool) -> bool:
+        async with self.database.sessions() as session, session.begin():
+            upload = await session.get(StorageObject, claim.upload_id, with_for_update=True)
+            transfer = await session.get(MultipartTransfer, claim.upload_id, with_for_update=True)
+            if (
+                upload is None
+                or transfer is None
+                or upload.deleted_at is not None
+                or upload.object_key != claim.object_key
+                or transfer.state not in {"failed", "cancelled"}
+                or transfer.lease_token != claim.token
+            ):
+                return False
+            now = await session.scalar(select(func.clock_timestamp()))
+            assert isinstance(now, datetime)
+            transfer.lease_token = None
+            transfer.lease_until = None
+            if deleted:
                 upload.deleted_at = now
-                cleaned += 1
-        if self.storage.metrics:
-            self.storage.metrics.increment("multipart_abandoned_total", cleaned)
-        return cleaned
+            else:
+                transfer.retry_at = now + timedelta(seconds=CLEANUP_BACKOFF_SECONDS)
+            return deleted

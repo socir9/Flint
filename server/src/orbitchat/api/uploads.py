@@ -140,8 +140,7 @@ async def multipart_status(
     settings: SettingsDependency,
 ) -> MultipartResponse:
     service = MultipartService(_service(session, storage, scanner, settings))
-    upload, transfer = await service.owned(context, upload_id)
-    return await service.response(upload, transfer)
+    return await service.status(context, upload_id)
 
 
 @router.post(
@@ -361,10 +360,43 @@ async def playback_compatible(
 
 @router.get(
     "/{upload_id}/playback/content",
+    status_code=206,
+    openapi_extra={
+        "parameters": [
+            {
+                "name": "Range",
+                "in": "header",
+                "required": True,
+                "description": "One byte range, at most 1 MiB.",
+                "schema": {"type": "string"},
+            },
+            {
+                "name": "If-Range",
+                "in": "header",
+                "required": False,
+                "description": "Playback ETag from metadata or a previous block.",
+                "schema": {"type": "string"},
+            },
+        ],
+    },
     responses={
         **ERRORS,
         206: {
             "description": "One playback block, at most 1 MiB; X-Block-SHA256 verifies its bytes",
+            "headers": {
+                "Content-Range": {
+                    "description": "Returned byte range and representation size.",
+                    "schema": {"type": "string"},
+                },
+                "ETag": {
+                    "description": "Strong validator for this playback representation.",
+                    "schema": {"type": "string"},
+                },
+                "X-Block-SHA256": {
+                    "description": "Lowercase hexadecimal SHA-256 of the response body.",
+                    "schema": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                },
+            },
             "content": {
                 "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
             },
