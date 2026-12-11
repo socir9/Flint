@@ -151,41 +151,101 @@ def summarize_records(
     }
 
 
-def summarize_run(run_dir: Path) -> dict:
+def verify_attestation(run_dir: Path, metadata: dict, benchmark: list[dict]) -> None:
+    attestation = metadata.get("attestation") or {}
+    probe = attestation.get("probe") or {}
+    fixture = attestation.get("fixture") or {}
+    network = attestation.get("network") or {}
+    config = metadata.get("configuration") or {}
+    revision = metadata.get("git_sha") or ""
+    images = config.get("container_image_ids") or {}
+    revisions = config.get("image_revisions_by_id") or {}
+    apis = [item for item in fixture.values() if item.get("service") == "api-test"]
+    if (
+        metadata.get("attestation_required") is not True
+        or not re.fullmatch(r"[a-f0-9]{40,64}", revision)
+        or attestation.get("run_id") != metadata["run_id"]
+        or attestation.get("source_revision") != revision
+        or probe.get("exit_code") != 0
+        or not re.fullmatch(r"[a-f0-9]{64}", probe.get("id") or "")
+        or not re.fullmatch(r"sha256:[a-f0-9]{64}", probe.get("image_id") or "")
+        or probe.get("image_id") != images.get("benchmark")
+        or revisions.get(probe.get("image_id")) != revision
+        or not re.fullmatch(r"[a-f0-9]{64}", probe.get("configuration_sha256") or "")
+        or not apis
+        or fixture != config.get("fixture_containers")
+        or network != config.get("network_identity")
+        or not re.fullmatch(r"[a-f0-9]{64}", network.get("id") or "")
+        or any(
+            not re.fullmatch(r"[a-f0-9]{64}", item.get("id") or "")
+            or images.get(name) != item.get("image_id")
+            or not re.fullmatch(r"[a-f0-9]{64}", item.get("configuration_sha256") or "")
+            or (
+                item.get("service") == "api-test"
+                and revisions.get(item.get("image_id")) != revision
+            )
+            for name, item in fixture.items()
+        )
+    ):
+        raise ValueError("This benchmark run has no verified container attestation")
+    events = probe.get("events") or []
+    events_bytes = json.dumps(events, sort_keys=True, separators=(",", ":")).encode()
+    start = probe.get("start_ns", 0)
+    exit_at = probe.get("exit_ns", 0)
+    if (
+        not 0 < start < exit_at
+        or hashlib.sha256(events_bytes).hexdigest() != probe.get("events_sha256")
+        or [start, "container", "start", probe["id"], None] not in events
+        or not any(
+            e[:4] == [exit_at, "container", "die", probe["id"]] and str(e[4]) == "0" for e in events
+        )
+        or not any(
+            e[0] < start and e[1:] == ["network", "connect", network["id"], probe["id"]]
+            for e in events
+        )
+    ):
+        raise ValueError("Benchmark lifecycle does not match the attestation")
+    inputs = attestation.get("inputs_sha256") or {}
+    if set(inputs) != {"benchmark.jsonl", "docker-stats.jsonl"} or any(
+        hashlib.sha256((run_dir / name).read_bytes()).hexdigest() != expected
+        for name, expected in inputs.items()
+    ):
+        raise ValueError("Benchmark inputs do not match the attestation")
+    addresses = sorted({address for item in apis for address in item.get("addresses", [])})
+    if (
+        not addresses
+        or not benchmark
+        or benchmark[0].get("api_target") != {"host": "api-test", "addresses": addresses}
+    ):
+        raise ValueError("Probe API destination does not match the attestation")
+
+
+def summarize_run(run_dir: Path, *, publishing: bool = False, legacy: bool = False) -> dict:
     metadata = json.loads((run_dir / "metadata.json").read_text(encoding="utf-8"))
-    if metadata.get("attestation_required"):
-        attestation = metadata.get("attestation") or {}
-        probe = attestation.get("probe") or {}
-        if (
-            attestation.get("run_id") != metadata["run_id"]
-            or attestation.get("source_revision") != metadata.get("git_sha")
-            or probe.get("exit_code") != 0
-            or not probe.get("id")
-            or not attestation.get("fixture")
-        ):
-            raise ValueError("This benchmark run has no verified container attestation")
-        inputs = attestation.get("inputs_sha256") or {}
-        if set(inputs) != {"benchmark.jsonl", "docker-stats.jsonl"} or any(
-            hashlib.sha256((run_dir / name).read_bytes()).hexdigest() != expected
-            for name, expected in inputs.items()
-        ):
-            raise ValueError("Benchmark inputs do not match the attestation")
+    if not legacy and not publishing and metadata.get("status") != "PASS":
+        raise ValueError("This benchmark run has no verified container attestation or PASS")
     for source in ("benchmark", "docker_stats"):
         code = metadata[f"{source}_exit_code"]
         if code != 0:
             raise ValueError(f"{source} exited with status {code}")
-    return summarize_records(
+    benchmark = read_jsonl(run_dir / "benchmark.jsonl")
+    if not legacy:
+        verify_attestation(run_dir, metadata, benchmark)
+    summary = summarize_records(
         metadata["run_id"],
-        read_jsonl(run_dir / "benchmark.jsonl"),
+        benchmark,
         read_jsonl(run_dir / "docker-stats.jsonl"),
         metadata,
     )
+    summary["attestation"] = "legacy-unverified" if legacy else "verified"
+    return summary
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--run-dir", type=Path)
+    source.add_argument("--legacy-run-dir", type=Path)
     source.add_argument("--historical-benchmark", type=Path)
     parser.add_argument("--historical-stats", type=Path)
     args = parser.parse_args()
@@ -194,12 +254,15 @@ def main() -> None:
     try:
         if args.run_dir is not None:
             summary = summarize_run(args.run_dir)
+        elif args.legacy_run_dir is not None:
+            summary = summarize_run(args.legacy_run_dir, legacy=True)
         else:
             summary = summarize_records(
                 None,
                 read_jsonl(args.historical_benchmark),
                 read_jsonl(args.historical_stats),
             )
+            summary["attestation"] = "legacy-unverified"
     except (OSError, ValueError, KeyError, TypeError) as error:
         parser.exit(2, f"{error}\n")
     print(json.dumps(summary, indent=2))

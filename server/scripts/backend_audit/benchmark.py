@@ -11,10 +11,11 @@ from uuid import UUID, uuid4
 
 import asyncpg
 import httpx2
+from probe_identity import API_HOST, API_PORT, api_target
 
 from orbitchat.config import Settings
 
-API = "http://api-test:8000"
+API = f"http://{API_HOST}:{API_PORT}"
 ROOT = "/api/v1"
 ROWS = int(os.getenv("ORBITCHAT_AUDIT_SEED_ROWS", "30000"))
 SAMPLES = int(os.getenv("ORBITCHAT_AUDIT_OPERATIONS", "120"))
@@ -193,6 +194,7 @@ async def plan(db, label, query, *args):
 
 
 async def main():
+    target = api_target()
     dsn = Settings().database_url.replace("postgresql+asyncpg", "postgresql")
     db = await asyncpg.connect(dsn)
     monitor = await asyncpg.connect(dsn)
@@ -208,6 +210,7 @@ async def main():
             path = f"/channels/{channel}/messages"
             emit(
                 "fixture",
+                api_target=target,
                 seeded_rows=ROWS,
                 channel_members=2,
                 requests=SAMPLES,

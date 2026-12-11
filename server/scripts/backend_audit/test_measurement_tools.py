@@ -85,9 +85,14 @@ class MeasurementToolTests(unittest.TestCase):
         )
         return run
 
-    def summarize(self, run: Path) -> subprocess.CompletedProcess[str]:
+    def summarize(self, run: Path, *, legacy: bool = True) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            [sys.executable, str(TOOLS / "summarize_benchmark.py"), "--run-dir", str(run)],
+            [
+                sys.executable,
+                str(TOOLS / "summarize_benchmark.py"),
+                "--legacy-run-dir" if legacy else "--run-dir",
+                str(run),
+            ],
             text=True,
             capture_output=True,
             check=False,
@@ -108,6 +113,15 @@ class MeasurementToolTests(unittest.TestCase):
         self.assertEqual(ws_summary["run_id"], "ws-b")
         self.assertEqual(ws_summary["resources"]["api-test"]["peak_ram_bytes"], 1_610_612_736)
         self.assertEqual(ws_summary["ws_live"]["median_ms"], 11)
+
+    def test_strict_readback_does_not_infer_legacy_from_missing_metadata(self) -> None:
+        run = self.prepare_run("claimed-modern-with-no-proof", "rest", ["1MiB"], 7)
+        checked = self.summarize(run, legacy=False)
+        self.assertNotEqual(checked.returncode, 0)
+        self.assertIn("verified container attestation", checked.stderr)
+        legacy = self.summarize(run)
+        self.assertEqual(legacy.returncode, 0, legacy.stderr)
+        self.assertEqual(json.loads(legacy.stdout)["attestation"], "legacy-unverified")
 
     def test_rejects_missing_stale_cross_run_and_failed_benchmark_data(self) -> None:
         run = self.prepare_run("rest-a", "rest", ["1MiB"], 7)
@@ -191,16 +205,55 @@ class MeasurementToolTests(unittest.TestCase):
 
     def test_summary_rejects_output_changed_after_attestation(self) -> None:
         run = self.prepare_run("modern", "rest", ["1MiB"], 7)
+        benchmark = run / "benchmark.jsonl"
+        rows = [json.loads(row) for row in benchmark.read_text().splitlines()]
+        rows[0]["api_target"] = {"host": "api-test", "addresses": ["172.30.0.10"]}
+        write_rows(benchmark, rows)
         path = run / "metadata.json"
         metadata = json.loads(path.read_text(encoding="utf-8"))
+        network = {"id": "d" * 64}
+        image = f"sha256:{'5' * 64}"
+        fixture = {
+            "api": {
+                "id": "c" * 64,
+                "service": "api-test",
+                "image_id": image,
+                "addresses": ["172.30.0.10"],
+                "configuration_sha256": "e" * 64,
+            }
+        }
+        events = [
+            [10, "network", "connect", network["id"], "b" * 64],
+            [11, "container", "start", "b" * 64, None],
+            [12, "container", "die", "b" * 64, "0"],
+        ]
         metadata.update(
             git_sha="a" * 40,
+            status="PASS",
             attestation_required=True,
+            configuration={
+                "container_image_ids": {"benchmark": image, "api": image},
+                "image_revisions_by_id": {image: "a" * 40},
+                "fixture_containers": fixture,
+                "network_identity": network,
+            },
             attestation={
                 "run_id": "modern",
                 "source_revision": "a" * 40,
-                "probe": {"id": "b" * 64, "exit_code": 0},
-                "fixture": {"api": {"id": "c" * 64}},
+                "probe": {
+                    "id": "b" * 64,
+                    "image_id": image,
+                    "exit_code": 0,
+                    "configuration_sha256": "e" * 64,
+                    "start_ns": 11,
+                    "exit_ns": 12,
+                    "events": events,
+                    "events_sha256": hashlib.sha256(
+                        json.dumps(events, sort_keys=True, separators=(",", ":")).encode()
+                    ).hexdigest(),
+                },
+                "fixture": fixture,
+                "network": network,
                 "inputs_sha256": {
                     name: hashlib.sha256((run / name).read_bytes()).hexdigest()
                     for name in ("benchmark.jsonl", "docker-stats.jsonl")
@@ -208,12 +261,12 @@ class MeasurementToolTests(unittest.TestCase):
             },
         )
         path.write_text(json.dumps(metadata), encoding="utf-8")
-        self.assertEqual(self.summarize(run).returncode, 0)
+        self.assertEqual(self.summarize(run, legacy=False).returncode, 0)
         stats = run / "docker-stats.jsonl"
         stats.write_text(
             stats.read_text(encoding="utf-8").replace("1MiB", "9MiB"), encoding="utf-8"
         )
-        result = self.summarize(run)
+        result = self.summarize(run, legacy=False)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("inputs do not match the attestation", result.stderr)
 

@@ -6,6 +6,8 @@ import argparse
 import copy
 import io
 import json
+import os
+import socket
 import subprocess
 import tempfile
 import unittest
@@ -15,6 +17,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import run_benchmark
+from probe_identity import api_target
 
 SHA = "a" * 40
 API_ID = "b" * 64
@@ -46,6 +49,7 @@ class BenchmarkAttestationTests(unittest.TestCase):
                     "id": API_ID,
                     "service": "api-test",
                     "image_id": API_IMAGE,
+                    "addresses": ["172.30.0.10"],
                     "started_at": START,
                     "restart_count": 0,
                     "configuration_sha256": "1" * 64,
@@ -149,6 +153,8 @@ class BenchmarkAttestationTests(unittest.TestCase):
             ],
             "HostConfig": {"NetworkMode": "audit_test"},
         }
+        if fault == "probe-extra-hosts":
+            inspect["HostConfig"]["ExtraHosts"] = ["api-test:172.30.0.99"]
         commands = []
 
         def capture(command, _workspace):
@@ -228,6 +234,7 @@ class BenchmarkAttestationTests(unittest.TestCase):
             "missing-attachment",
             "api-restarted",
             "probe-updated",
+            "probe-extra-hosts",
             "network-changed",
             "exit-mismatch",
         ):
@@ -251,3 +258,14 @@ class BenchmarkAttestationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "already exists"):
                 run_benchmark.run(argparse.Namespace(workspace=path, output_dir=path))
             self.assertEqual((path / "metadata.json").read_text(encoding="utf-8"), "old")
+
+    def test_api_resolution_rejects_an_address_outside_the_attested_set(self) -> None:
+        with (
+            patch.dict(os.environ, {"ORBITCHAT_AUDIT_EXPECTED_API": "172.30.0.10"}),
+            patch(
+                "probe_identity.socket.getaddrinfo",
+                return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("172.30.0.99", 8000))],
+            ),
+            self.assertRaisesRegex(RuntimeError, "differs from attested"),
+        ):
+            api_target()

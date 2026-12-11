@@ -11,11 +11,12 @@ from uuid import uuid4
 
 import httpx2
 from benchmark import API, emit, json_request
+from probe_identity import API_HOST, API_PORT, api_target
 from summarize_benchmark import latency_summary
 from websockets.asyncio.client import connect
 
 RUN = uuid4().hex[:8]
-WS = "ws://localhost:8000/api/v1/realtime"
+WS = f"ws://localhost:{API_PORT}/api/v1/realtime"
 OPERATIONS = int(os.getenv("ORBITCHAT_AUDIT_OPERATIONS", "30"))
 REPEATS = int(os.getenv("ORBITCHAT_AUDIT_REPEATS", "3"))
 SUBSCRIBERS = int(os.getenv("ORBITCHAT_AUDIT_SUBSCRIBERS", "1"))
@@ -33,6 +34,7 @@ async def next_event(socket, event_type, message_id=None):
 
 
 async def main():
+    target = api_target()
     async with httpx2.AsyncClient(
         base_url=API, timeout=7, trust_env=False, headers={"Host": "localhost"}
     ) as client:
@@ -82,14 +84,13 @@ async def main():
                 json={"content": "Audyt dostarczenia zdarzenia"},
             )
 
-        options = [
-            dict(host="api-test", additional_headers=member, proxy=None) for member in members
-        ]
+        options = [dict(host=API_HOST, additional_headers=member, proxy=None) for member in members]
         async with AsyncExitStack() as stack:
             sockets = [await stack.enter_async_context(connect(WS, **option)) for option in options]
             await asyncio.gather(*(next_event(socket, "connection.ready") for socket in sockets))
             emit(
                 "fixture",
+                api_target=target,
                 subscribers=SUBSCRIBERS,
                 channel_members=SUBSCRIBERS + 1,
                 writes_per_trial=OPERATIONS,

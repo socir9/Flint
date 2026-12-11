@@ -144,6 +144,8 @@ FIXTURE_SERVICES = {"api-test", "postgres-test", "redis-test", "minio-test", "li
 REVISION_LABEL = "org.opencontainers.image.revision"
 RUN_LABEL = "io.orbitchat.audit.run"
 SOURCE_LABEL = "io.orbitchat.audit.source"
+DNS_OVERRIDES = ("extra_hosts", "dns", "dns_search", "dns_opt", "links")
+DOCKER_DNS_OVERRIDES = ("ExtraHosts", "Dns", "DnsSearch", "DnsOptions", "Links")
 MUTATING_EVENTS = {
     "create",
     "destroy",
@@ -181,7 +183,10 @@ def benchmark_source_model(services: dict) -> list[dict]:
     for service_name in ("api-test", "backend-test"):
         service = services[service_name]
         if (
-            any(service.get(key) for key in ("entrypoint", "working_dir", "volumes_from", "tmpfs"))
+            any(
+                service.get(key)
+                for key in ("entrypoint", "working_dir", "volumes_from", "tmpfs", *DNS_OVERRIDES)
+            )
             or service.get("command") is not None
             or any(
                 not name.startswith("ORBITCHAT_") and name != "DISABLE_TELEMETRY"
@@ -313,6 +318,11 @@ def compose_environment(
             "image_id": item["Image"],
             "started_at": item["State"].get("StartedAt"),
             "restart_count": item.get("RestartCount"),
+            "addresses": sorted(
+                address
+                for key in ("IPAddress", "GlobalIPv6Address")
+                if (address := networks[network_name].get(key))
+            ),
             "configuration_sha256": configuration_sha256(
                 [item["Config"], host_config, item["Mounts"], networks]
             ),
@@ -378,6 +388,7 @@ def compose_environment(
             if (
                 api["Mounts"]
                 or container_environment(api) != image_environment("api-test")
+                or any(api["HostConfig"].get(key) for key in DOCKER_DNS_OVERRIDES)
                 or any(
                     api["Config"].get(key) != default.get(key)
                     for key in ("Cmd", "Entrypoint", "WorkingDir")
@@ -538,6 +549,7 @@ def prove_probe(
         != sorted(mounts, key=lambda mount: mount["target"])
         or host["NetworkMode"] != fixture["network_identity"]["name"]
         or any(host.get(key) for key in ("PortBindings", "PublishAllPorts", "Privileged"))
+        or any(host.get(key) for key in DOCKER_DNS_OVERRIDES)
     ):
         raise ValueError("Live probe image or execution configuration does not match the preflight")
     if (
@@ -621,6 +633,7 @@ def run(args: argparse.Namespace) -> int:
                     "benchmark.py",
                     "ws_probe.py",
                     "summarize_benchmark.py",
+                    "probe_identity.py",
                 )
             },
         )
@@ -635,6 +648,12 @@ def run(args: argparse.Namespace) -> int:
             if entry["service"] == "api-test"
         }
         tested_images.add(config["declared_image_ids"]["backend-test"])
+        api_addresses = sorted(
+            address
+            for entry in config["fixture_containers"].values()
+            if entry["service"] == "api-test"
+            for address in entry["addresses"]
+        )
         if (
             not re.fullmatch(r"[a-f0-9]{40,64}", revision)
             or metadata["git_status"]
@@ -642,10 +661,12 @@ def run(args: argparse.Namespace) -> int:
             != {revision}
             or not re.fullmatch(r"[a-f0-9]{64}", config["network_identity"]["id"] or "")
             or not all(re.fullmatch(r"sha256:[a-f0-9]{64}", image_id) for image_id in tested_images)
+            or not api_addresses
         ):
             raise ValueError(
                 "A clean source checkout and API/probe OCI revision attestation are required"
             )
+        probe_env["ORBITCHAT_AUDIT_EXPECTED_API"] = ",".join(api_addresses)
         command = [
             *compose,
             "run",
@@ -755,7 +776,7 @@ def run(args: argparse.Namespace) -> int:
         config["container_image_ids"]["benchmark"] = probe_evidence["image_id"]
         metadata["checkout_revision_matches_image_labels"] = True
         (output / "metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
-        summary = summarize_run(output)
+        summary = summarize_run(output, publishing=True)
         (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
         metadata["status"] = "PASS"
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
