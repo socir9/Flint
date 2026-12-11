@@ -80,6 +80,7 @@ jobs:
           uv run ruff format --check --no-cache .
           uv run ruff check --no-cache .
           uv run pyright
+          uv run python -m unittest discover -s scripts/backend_audit
 
       - name: Validate generated OpenAPI and realtime contracts
         run: |
@@ -101,10 +102,10 @@ jobs:
       - name: Build immutable runtime and test images
         working-directory: .
         run: |
-          docker build --pull --file server/Dockerfile --tag orbitchat-backend:ci server
-          docker build --pull --file server/Dockerfile.test --tag orbitchat-backend-test:ci server
-          docker build --pull --target storage --tag "${MINIO_IMAGE}" infra/minio
-          docker build --pull --target bootstrap --tag "${MINIO_MC_IMAGE}" infra/minio
+          docker build --pull --label "org.opencontainers.image.revision=${GITHUB_SHA}" --file server/Dockerfile --tag orbitchat-backend:ci server
+          docker build --pull --label "org.opencontainers.image.revision=${GITHUB_SHA}" --file server/Dockerfile.test --tag orbitchat-backend-test:ci server
+          docker build --pull --label "org.opencontainers.image.revision=${GITHUB_SHA}" --target storage --tag "${MINIO_IMAGE}" infra/minio
+          docker build --pull --label "org.opencontainers.image.revision=${GITHUB_SHA}" --target bootstrap --tag "${MINIO_MC_IMAGE}" infra/minio
           docker image inspect orbitchat-backend:ci orbitchat-backend-test:ci "${MINIO_IMAGE}" "${MINIO_MC_IMAGE}" \
             --format '{{index .RepoTags 0}} {{.Id}}' \
             > "${RUNNER_TEMP}/orbitchat-backend-reports/docker-images.txt"

@@ -176,6 +176,18 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
 
 
+class MessageBudgetWindow(Base):
+    __tablename__ = "message_budget_windows"
+
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    reset_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    consumed: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    __table_args__ = (CheckConstraint("consumed > 0", name="positive_consumed"),)
+
+
 class UserProfile(TimestampMixin, Base):
     __tablename__ = "user_profiles"
 

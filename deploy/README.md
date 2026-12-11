@@ -123,13 +123,13 @@ and unchanged volume as the fallback. The example alone is not a storage migrati
 ## Message mutation budget
 
 The default is `ORBITCHAT_MESSAGE_BUDGET_MODE=off`. Set `observe` to count operations
-using a shared Redis key per account without rejecting requests. Set `enforce` to return
-429 and `Retry-After` for exceeded budgets, or 503 if Redis is unavailable. The fixed
+using a PostgreSQL window per account without enforcing the limit. Set `enforce` to return
+429 and `Retry-After` for exceeded budgets, or 503 if a concurrent mutation of the account owns the budget reservation. The fixed
 window begins at the first counted mutation. `ORBITCHAT_MESSAGE_BUDGET_ATTEMPTS` and
 `ORBITCHAT_MESSAGE_BUDGET_WINDOW_SECONDS` both default to 60. These values establish a
 testable starting configuration for observation. Select deployment settings from observed
 traffic. Exact idempotent replays, duplicate reactions and moderator deletes do not
-consume slots. Active requests share the same Redis counter across devices and workers.
+consume slots. A committed mutation and its budget reservation use one transaction across devices and workers.
 
 When metrics are enabled, use `histogram_quantile(0.95, sum by (le, method, route)
 (rate(orbitchat_http_route_duration_seconds_bucket[5m])))` for route percentiles.

@@ -1,18 +1,14 @@
 from __future__ import annotations
 
-import asyncio
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from math import ceil
 from uuid import UUID
 
-from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import TimeoutError as RedisTimeoutError
 from sqlalchemy import and_, exists, func, literal, or_, select, text, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from orbitchat.adapters.redis import RedisAdapter
 from orbitchat.audit.service import add_audit_event
 from orbitchat.auth.service import AuthContext
 from orbitchat.communities.common import highest_role_position
@@ -108,42 +104,60 @@ def member_timed_out(until: datetime) -> ApiError:
 
 
 class MessageService:
-    def __init__(
-        self, session: AsyncSession, settings: Settings, *, budget_store: RedisAdapter | None = None
-    ) -> None:
+    def __init__(self, session: AsyncSession, settings: Settings) -> None:
         self.session = session
         self.settings = settings
-        self.budget_store = budget_store
 
     async def _account_budget(self, user_id: UUID) -> None:
         mode = self.settings.message_budget_mode
         if mode == "off":
             return
-        store = self.budget_store
-        if store is None:
-            raise RuntimeError("message mutation budget has no shared store")
+
+        # The account window participates in the mutation commit. An already-running
+        # mutation of the same account has priority; no request waits on its budget.
+        # Row locks acquired by the caller never span a Redis round trip.
+        limit = self.settings.message_budget_attempts
+        row = (
+            await self.session.execute(
+                text("""
+                    INSERT INTO message_budget_windows AS budget (user_id, reset_at, consumed)
+                    SELECT :user_id, statement_timestamp() + (:seconds * interval '1 second'), 1
+                    WHERE pg_try_advisory_xact_lock(hashtextextended(:lock_key, 0))
+                    ON CONFLICT (user_id) DO UPDATE SET
+                        reset_at = CASE WHEN budget.reset_at <= statement_timestamp()
+                            THEN excluded.reset_at ELSE budget.reset_at END,
+                        consumed = CASE WHEN budget.reset_at <= statement_timestamp()
+                            THEN 1 ELSE LEAST(budget.consumed + 1, :limit + 1) END
+                    RETURNING consumed,
+                        extract(epoch FROM (reset_at - statement_timestamp())) AS retry_after
+                """),
+                {
+                    "user_id": user_id,
+                    "seconds": self.settings.message_budget_window_seconds,
+                    "lock_key": f"message-budget:{user_id}",
+                    "limit": limit,
+                },
+            )
+        ).one_or_none()
         metrics = self.session.info.get("metrics")
-        try:
-            async with asyncio.timeout(min(0.5, self.settings.dependency_timeout_seconds)):
-                allowed, remaining = await store.rate_limit(
-                    f"message-budget:{user_id}",
-                    self.settings.message_budget_attempts,
-                    self.settings.message_budget_window_seconds,
-                )
-        except (OSError, RedisConnectionError, RedisTimeoutError) as exc:
+        if row is None:
             if isinstance(metrics, HttpMetrics):
                 metrics.increment("message_budget_unavailable_total")
             if mode == "enforce":
                 raise ApiError(
-                    503, "message_budget_unavailable", "Message budget is temporarily unavailable"
-                ) from exc
+                    503,
+                    "message_budget_unavailable",
+                    "Another message mutation is committing",
+                    headers={"Retry-After": "1"},
+                )
             return
-        if allowed:
+        consumed, remaining = row
+        if consumed <= limit:
             return
         if isinstance(metrics, HttpMetrics):
             metrics.increment("message_budget_exceeded_total")
         if mode == "enforce":
-            retry_after = max(1, remaining)
+            retry_after = max(1, ceil(remaining))
             raise ApiError(
                 429,
                 "message_budget_exceeded",

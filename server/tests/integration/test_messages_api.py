@@ -833,11 +833,13 @@ def test_mutation_budget_is_shared_by_devices_and_exact_retry_is_free(
         assert independent.status_code == 201
 
 
-@pytest.mark.parametrize(("mode", "expected"), [("observe", 201), ("enforce", 503)])
-def test_mutation_budget_redis_transport_failure(
-    integration_settings: Settings, mode: str, expected: int, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("mode", ["observe", "enforce"])
+def test_message_budget_is_independent_of_redis_transport(
+    integration_settings: Settings, mode: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    settings = integration_settings.model_copy(update={"message_budget_mode": mode})
+    settings = integration_settings.model_copy(
+        update={"message_budget_mode": mode, "message_budget_attempts": 1}
+    )
     app = create_app(settings)
     with TestClient(app) as client:
         owner, _ = _account(client, "budget.failure.owner")
@@ -849,6 +851,33 @@ def test_mutation_budget_redis_transport_failure(
             AsyncMock(side_effect=RedisConnectionError("fixture outage")),
         )
         result = _message(client, channel, owner, "new", "new")
-        assert result.status_code == expected
-        if mode == "enforce":
-            assert result.json()["error"]["code"] == "message_budget_unavailable"
+        assert result.status_code == 201
+        second = _message(client, channel, owner, "second", "second")
+        assert second.status_code == (429 if mode == "enforce" else 201)
+        app.state.resources.redis.rate_limit.assert_not_awaited()
+
+
+def test_message_budget_reservation_rolls_back_with_mutation(
+    integration_settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = integration_settings.model_copy(
+        update={"message_budget_mode": "enforce", "message_budget_attempts": 1}
+    )
+    from orbitchat.messages import service
+
+    with TestClient(create_app(settings), raise_server_exceptions=False) as client:
+        owner, _ = _account(client, "budget.rollback.owner")
+        member, _ = _account(client, "budget.rollback.peer")
+        _, channel, _ = _community_with_member(client, owner, member)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                service, "enqueue_events", AsyncMock(side_effect=RuntimeError("test rollback"))
+            )
+            failed = _message(client, channel, owner, "new", "one")
+        assert failed.status_code == 500
+
+        retried = _message(client, channel, owner, "new", "one")
+        assert retried.status_code == 201
+        rejected = _message(client, channel, owner, "extra", "two")
+        assert rejected.status_code == 429
