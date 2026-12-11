@@ -645,14 +645,38 @@ class FlintUiTest {
     }
 
     @Test
-    fun composerControlsOfferAccessibleTouchTargets() {
+    fun composerControlsStayCenteredWithAccessibleTouchTargets() {
         val me = Person("me", "sam", "Sam", "", "")
         val other = Person("peer", "lee", "Lee", "", "")
         val thread = Conversation("thread", other)
         show(FlintState(restoring = false, user = me, page = Page.Chats,
             conversations = listOf(thread), active = thread))
-        compose.onNodeWithContentDescription("Attach files").assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
-        compose.onNodeWithContentDescription("Record voice message").assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        val attach = compose.onNodeWithContentDescription("Attach files")
+            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        val microphone = compose.onNodeWithContentDescription("Record voice message")
+            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        val input = compose.onNode(hasSetTextAction())
+        val tolerance = with(compose.density) { 1.dp.toPx() }
+        fun centerY(node: SemanticsNodeInteraction) = node.fetchSemanticsNode().boundsInRoot.center.y
+
+        assertEquals(centerY(input), centerY(attach), tolerance)
+        assertEquals(centerY(input), centerY(microphone), tolerance)
+
+        input.performTextReplacement("One\nTwo\nThree")
+        val send = compose.onNodeWithContentDescription("Send message")
+        assertEquals(centerY(input), centerY(attach), tolerance)
+        assertEquals(centerY(input), centerY(send), tolerance)
+    }
+
+    @Test
+    fun screenSharingDisplaysOnly60Fps() {
+        val me = Person("me", "sam", "Sam", "", "")
+        show(FlintState(restoring = false, user = me, page = Page.Settings))
+
+        compose.onNodeWithText("60 FPS").performScrollTo().assertIsDisplayed()
+        for (rate in listOf(15, 24, 30, 120)) {
+            compose.onNodeWithText("$rate FPS").assertDoesNotExist()
+        }
     }
 
     @Test

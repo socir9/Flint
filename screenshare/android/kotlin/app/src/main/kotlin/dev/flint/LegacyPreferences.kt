@@ -6,8 +6,6 @@ import java.io.IOException
 import org.json.JSONException
 import org.json.JSONObject
 
-internal val screenShareFrameRates = listOf(15, 24, 30, 60, 120)
-
 /** Import only fields Compose can use. Slint retains ownership of its original files. */
 @Synchronized
 internal fun migrateLegacyPreferences(filesDir: File, preferences: SharedPreferences) {
@@ -40,10 +38,6 @@ internal fun migrateLegacyPreferences(filesDir: File, preferences: SharedPrefere
     }
     if (!preferences.contains("captureAudio")) {
         (capture.opt("capture_audio") as? Boolean)?.let { edit.putBoolean("captureAudio", it) }
-    }
-    if (!preferences.contains("captureFps")) {
-        (capture.opt("frame_rate") as? Int)?.takeIf(screenShareFrameRates::contains)
-            ?.let { edit.putInt("captureFps", it) }
     }
     for ((old, key) in listOf("input_volume" to "inputVolume", "output_volume" to "volume")) {
         if (!preferences.contains(key)) {

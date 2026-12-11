@@ -1,5 +1,19 @@
 # Flint client verification
 
+## Android 0.2.32
+
+The attachment button, message field, and microphone or send button share a vertical center. Screen sharing requests 60 FPS and ignores obsolete frame-rate preferences. The camera keeps its existing 30 FPS configuration.
+
+On Windows with Gradle 8.11.1, JDK 17, and Android SDK 35, `:app:testDebugUnitTest` passed 36 tests. On an isolated Android API 36 x86_64 emulator the following instrumentation command passed all three tests after the fix. Each test failed against the previous client code.
+
+```sh
+adb -s emulator-5564 shell am instrument -w -r -e class dev.flint.FlintUiTest#composerControlsStayCenteredWithAccessibleTouchTargets,dev.flint.FlintUiTest#screenSharingDisplaysOnly60Fps,dev.flint.LegacyPreferencesTest dev.flint.kotlin.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+The emulator used a debug APK with local endpoints. Physical devices, delivered frame rate and Linux desktop were outside the local test scope.
+
+## Earlier verification
+
 The Kotlin client builds from `screenshare/android/kotlin` with JDK 17, Android SDK 35, build tools 35.0.0, and Gradle 8.11.1. The debug build uses Android application ID `dev.flint.kotlin`.
 
 ## Test Evidence
