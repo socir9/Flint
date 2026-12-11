@@ -109,12 +109,17 @@ def validate_running_fixture(
         raise ValueError("Expected one completed migration container in this shard")
     migration = json.loads(check_output(["docker", "inspect", migrations[0]], workspace))[0]
     labels = migration["Config"]["Labels"]
+    expected_migration = evidence["configured_images"].get("migrate-test")
+    if not expected_migration:
+        raise ValueError("Set migrate-test.image to a local image built from this checkout")
+    migration_image = json.loads(
+        check_output(["docker", "image", "inspect", expected_migration], workspace)
+    )[0]
     if (
         labels.get("com.docker.compose.project") != project
         or labels.get("com.docker.compose.service") != "migrate-test"
-        or not labels.get("com.docker.compose.image")
-        or migration["Image"] != labels["com.docker.compose.image"]
-        or labels.get(REVISION_LABEL) != sha
+        or migration["Image"] != migration_image["Id"]
+        or (migration_image["Config"].get("Labels") or {}).get(REVISION_LABEL) != sha
         or migration["State"]["Status"] != "exited"
         or migration["State"]["ExitCode"] != 0
     ):
