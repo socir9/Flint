@@ -4,6 +4,7 @@ Lokalny kandydat w `work/flint-cross-platform-integration-20261210`, na podstawi
 
 ## Changelog
 
+- Windows uruchamia odłączony helper metadanych także w pakiecie ze statycznym CRT, zachowując weryfikację podpisanych plików.
 - Windows i Arch Linux mają wersję 0.2.31. Most aktualizacji Arch przechodzi z `orbitchat-rust 0.2.30-22` na `0.2.31-21`. Odrębny pakiet `flint-chat` do instalacji bezpośredniej ma wersję `0.2.31-1`.
 - Linux dzieli regułę wyznaczania katalogu aktualizatora między aplikacją i helperem. Ścieżka uwzględnia nazwę profilu oraz adres API przy przygotowaniu transakcji i potwierdzaniu gotowości po starcie.
 - Wydanie Android Kotlin/Compose zachowuje identyfikator Slinta `dev.flint` i zwiększa kod do 20231. Wydanie debug zachowuje osobną tożsamość `dev.flint.kotlin`.
@@ -23,7 +24,7 @@ Sejf `no_backup/session.enc` pozostaje w swoim miejscu. Ustawienia i pliki Slint
 
 Android PackageManager chroni dane po odrzuconej aktualizacji. Dla zatwierdzonej wersji produkcyjnej plan odzyskania to podpisane wydanie naprawcze z tym samym identyfikatorem i wyższym kodem lub odtworzenie całej odtwarzalnej instalacji testowej.
 
-## Wyniki końcowego kandydata
+## Wyniki wyjściowego kandydata `233fa0c`
 
 Kod produkcyjny wszystkich końcowych pakietów pochodzi z `233fa0c9930288a08cf6ffdf1c4cd5de6360cd7d`. Weryfikacja obejmuje podpis Authenticode klienta, helpera, instalatora i deinstalatora Windows, podpis Ed25519 manifestu obejmującego ZIP Windows oraz most Arch i dotychczasowy podpis wydania Android. Odmiana `flint-chat` do bezpośredniej instalacji ma sprawdzoną sumę SHA-256. Manifest Androida określa wersję, rozmiar, SHA-256 i tożsamość podpisanego APK. Szablon obecnego kanału Android nie stosuje osobnego podpisu Ed25519 dla JSON.
 
@@ -45,6 +46,19 @@ Windows sprawdzono na prywatnym, nieprzełączanym pulpicie z przenośnym runtim
 Niezależny przegląd zaakceptował migrację i walidację APK. Przegląd Linuksa wykrył możliwość otwarcia blokady przez dowiązanie katalogu nadrzędnego. Po poprawce blokada jest otwierana względem sprawdzonego katalogu z regułą no-follow. Końcowy odczyt PR #249 potwierdził dotychczasowy zdalny commit i otwarty stan. Podpisane wydanie jest lokalne.
 
 Dowody, podpisane pliki, SHA-256 i plan znajdują się w `I:/OrbitChat-worktrees/flint-0.2.31-preparation-artifacts`. Inwentarz wydania to `release-inventory-0.2.31.json`, a opis wdrożenia i odzyskania to `PLAN-wdrozenia-i-rollbacku-0.2.31.md`.
+
+## Końcowe bramy aktualizacji
+
+Windows przebudowano z `0145597cc2f4bc76786f06a765cf86a9d8f3b163`. Arch i Android zachowują podpisane artefakty kodu `233fa0c9930288a08cf6ffdf1c4cd5de6360cd7d`. Nowy manifest natywny Ed25519 ma SHA-256 `75bee74c8fd611250782a6ef4914cb34592274ecef5520d29cea862169fc970b`. Podpis i pola pakietu Arch zweryfikowano w odizolowanym środowisku. Dokładne pliki, SHA-256 i źródła platform ujęto w inwentarzu końcowym.
+
+- **Arch, stary klient.** Podpisany 0.2.30 przez własny timer pobrał 0.2.31 i pakiet cofnięcia. Przygotowanie z rzeczywistym katalogiem starego klienta odmówiło przed zmianą zainstalowanego pakietu. Bezpieczna aktualizacja wymaga jawnego wskazania przez operatora katalogu przypisanego do API albo sprawdzonego ręcznego `pacman -U`. Procedurę wykonano w kontrolowanym Arch dla instalacji i cofnięcia.
+- **Arch, nowy klient.** Podpisany klient 0.2.31 sam uruchomił timer, odczytał prawidłowy manifest, a jego helper zwrócił `up-to-date` z API-scoped profilem. Wcześniejsza zarządzana transakcja z 0.2.30 do dokładnie tych samych linuksowych bajtów osiągnęła `complete`. Próba automatycznej instalacji następnej wersji nie została wykonana, ponieważ brak podpisanego następcy.
+- **Android, inicjacja w GUI.** Archiwalny kod Slinta z `05eadb9b37b1aa0f900f2960be1b8e0ff60fef16` zbudowano jako oznaczony `testOnly` wariant x86_64. Poza architekturą zmieniono wyłącznie warunki testu: adresy loopback i lokalne zaufanie TLS do źródła aktualizacji. Stare GUI odczytało ofertę, pobrało dokładny podpisany Kotlin ARM64 i przekazało go do systemowego potwierdzenia. PackageManager zachował UID oraz datę pierwszej instalacji. Odczyt po starcie potwierdził starszy sejf i zapamiętane konto. Oryginalny wydany APK ARM64 Slinta nie utrzymał aktywnego okna na dwóch rendererach użytego emulatora.
+- **Android, prawdziwa sesja lokalna.** W osobnej izolowanej instalacji dokładny APK Slinta ARM64 zapisał token zwrócony przez miejscowy backend OrbitChat. Po aktualizacji przez PackageManager rzeczywisty klient `OrbitApi` podpisanego Kotlin dwukrotnie odświeżył token, zapisał obrócone wartości w zgodnym formacie i odczytał konto oraz rozmowy z HTTP 200. Transport TLS miał zaufanie ograniczone do instrumentacji. Żadne testy nie użyły prywatnego telefonu ani konta produkcyjnego.
+- **Windows, instalacja rejestrowana.** PASS w izolowanym Windows Server 2022 Desktop Experience, build 20348. Oryginalny podpisany Inno Setup 0.2.30 utworzył rzeczywisty wpis deinstalacji i oba skróty. Wymuszona awaria startu przywróciła 0.2.30, a kolejna transakcja uruchomiła 0.2.31. Profil i rejestr zgadzały się po obu przejściach. Odczyt potwierdził uruchomienie kandydata i zakończenie odłączonego helpera metadanych. Do próby Windows użyto podpisanych pakietów wystawionych w lokalnym katalogu etapowym. Próba automatycznego zamknięcia okna po udanej aktualizacji przekroczyła limit czasu. Stan instalacji potwierdził osobny odczyt wykonany w działającym gościu.
+- **Windows, poprawka pomocnika.** RED wykazał `Metadata helper dependency missing` dla statycznego binarium. Green zachowuje wymagany helper i weryfikację wszystkich deklarowanych zależności, pomijając wyłącznie DLL nieobecne w inwentarzu. 104 testy aktualizatora i wydania przeszły. Na nowym podpisanym ZIP próba portable potwierdziła faktyczne uruchomienie pomocnika metadanych. Niezależny przegląd potwierdził zachowanie Authenticode, no-follow oraz kontroli rozmiarów i skrótów.
+
+Próby wykonano lokalnie. Certyfikat wydawcy dodano wyłącznie w Windows gościa, a certyfikat serwera testowego zaufano tylko w izolowanych transportach. Powiązania SHA-256, ABI, logi i opis operacyjny zawiera katalog `I:/OrbitChat-worktrees/flint-0.2.31-final-gates`. PR #249 nadal wskazuje poprzedni commit, a publiczne kanały pozostały na 0.2.30 native i 0.2.29 Android.
 
 ## Test Evidence
 
@@ -163,12 +177,117 @@ Dowody, podpisane pliki, SHA-256 i plan znajdują się w `I:/OrbitChat-worktrees
       "source": "self-reported",
       "artifact": "I:/OrbitChat-worktrees/flint-0.2.31-preparation-artifacts/android-probe/baseline-runtime-error.log",
       "reason": "Publikacja pozostaje poza zakresem. Natywne UI starego ARM64 APK przerwało start pod translacją."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "Uruchomienie dokładnych podpisanych aplikacji 0.2.30 i 0.2.31, timer GUI i weryfikacja helpera",
+      "environment": "Arch x86_64, Xvfb, izolowany HTTPS",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:/OrbitChat-worktrees/flint-0.2.31-final-gates/linux/auto-scan-r1.log"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "Stary helper prepare-arch z katalogiem przekazanym przez aplikację",
+      "environment": "Arch, dokładny stary klient i zweryfikowane pobrania",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "I:/OrbitChat-worktrees/flint-0.2.31-final-gates/linux/auto-scan-r1.log",
+      "reason": "Ścieżka używana przez 0.2.30 nie odpowiada zakresowi API wymaganemu przez helper."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "Weryfikacja Ed25519 i pacman -U dla 0.2.31-21 oraz rollback 0.2.30-22",
+      "environment": "Arch x86_64, odłączony kontener, lokalne kopie podpisanych plików",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:/OrbitChat-worktrees/flint-0.2.31-final-gates/linux/manual-runbook-check-r2.log"
+    },
+    {
+      "platform": "Other",
+      "kind": "automated",
+      "area": "integration",
+      "command": "GUI Updates → standardowy instalator Androida → porównanie UID, SHA-256 i danych sejfu",
+      "environment": "Archiwalny testowy Slint x86_64 i dokładny podpisany Kotlin ARM64, lokalny feed",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:/OrbitChat-worktrees/flint-0.2.31-final-gates/evidence/android-legacy-gui-upgrade-verification.json"
+    },
+    {
+      "platform": "Other",
+      "kind": "automated",
+      "area": "integration",
+      "command": "Oryginalny sejf Slint → PackageManager → rzeczywisty OrbitApi, dwa odświeżenia i odczyt danych",
+      "environment": "Podpisane APK ARM64 i osobny backend OrbitChat z PostgreSQL i Redis",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:/OrbitChat-worktrees/flint-0.2.31-final-gates/evidence/android-real-session-verification.json"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "Intencjonalny RED metadata_worker_stages_statically_linked_helper",
+      "environment": "Windows x64, aktualizator bez opcjonalnych CRT",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "I:/OrbitChat-worktrees/flint-0.2.31-final-gates/evidence/windows-standalone-metadata-worker-red.json",
+      "reason": "Pomocnik bez deklarowanych CRT był odrzucany przed uruchomieniem."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test -p orbitchat-update-core -p orbitchat-update -p orbitchat-release",
+      "environment": "Windows x64, 104 zaliczone testy",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:/OrbitChat-worktrees/flint-0.2.31-final-gates/evidence/windows-standalone-metadata-worker-green.json"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "integration",
+      "command": "Podpisany Inno Setup 0.2.30 → podpisana aktualizacja, wymuszona awaria, odczyt rejestru i profilu",
+      "environment": "Windows Server 2022 Desktop Experience, offline, QEMU",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:/OrbitChat-worktrees/flint-0.2.31-final-gates/windows/guest-vhd-r1-serial.log"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "integration",
+      "command": "Prywatny pulpit portable, prawdziwe uruchomienie poprawionego odłączonego pomocnika",
+      "environment": "Windows 11 x64, finalny podpisany ZIP",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "I:/OrbitChat-worktrees/flint-0.2.31-final-gates/evidence/windows-final-metadata-portable.json"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "integration",
+      "command": "Dodatkowa próba zamknięcia okna po zakończonej aktualizacji",
+      "environment": "Windows Server 2022 Desktop Experience, osobno od pokwitowań instalacji",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "I:/OrbitChat-worktrees/flint-0.2.31-final-gates/windows/guest-vhd-r1-serial.log",
+      "reason": "Skrypt sprzątania przekroczył limit czasu zamykania okna. Odczyt instalacji wykonano osobno."
     }
   ],
   "limitations": [
     "Windows używał podpisanego przenośnego runtime i prywatnego pulpitu. Instalator pozostaje sprawdzony pod względem podpisu.",
     "Arch potwierdził zarządzaną instalację ze ścieżką operatora i ręczne przywrócenie. Stare GUI nadal wymaga ręcznego kroku.",
-    "Sesja Android była syntetyczna i offline. Wydanie naprawcze o wyższym kodzie wymaga własnej próby po decyzji operatora."
+    "Sesja Android była syntetyczna i offline. Wydanie naprawcze o wyższym kodzie wymaga własnej próby po decyzji operatora.",
+    "Test GUI Androida używa testowego wariantu x86_64 Slinta i dokładnego APK Kotlin. Test sesji na oryginalnym Slincie ARM64 rozpoczyna PackageManager.",
+    "Nowy klient Arch sprawdził kanał automatycznie. Pełny auto-upgrade do przyszłej podpisanej wersji nie był w zakresie udowodnionej próby."
   ]
 }
 ```
