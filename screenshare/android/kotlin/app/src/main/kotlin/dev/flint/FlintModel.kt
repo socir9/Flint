@@ -61,7 +61,8 @@ internal data class FlintState(
     val camera: Boolean = false, val sharing: Boolean = false, val media: MediaFile? = null,
     val swatches: Int = 0, val theme: ThemeMode = ThemeMode.System,
     val captureAudio: Boolean = false, val captureFps: Int = 30,
-    val volume: Float = 100f, val inputVolume: Float = 100f
+    val volume: Float = 100f, val inputVolume: Float = 100f,
+    val legacyPalette: List<Long>? = null
 ) {
     /** True when the active conversation itself has a send in flight. */
     val sendingHere get() = active != null && active.id in sending
@@ -77,7 +78,11 @@ internal class FlintModel private constructor(application: Application, initial:
     private val sounds = CallSounds(application)
     private val api = OrbitApi(SessionStore(application))
     private val calls by lazy { CallSession.get(application) }
-    private val prefs = application.getSharedPreferences("appearance", 0)
+    private val prefs = application.getSharedPreferences("appearance", 0).also {
+        if (restoreSession) migrateLegacyPreferences(application.filesDir, it)
+    }
+    val rememberedIdentifier: String get() = prefs.getString("loginIdentifier", "").orEmpty()
+    val rememberSession: Boolean get() = prefs.getBoolean("rememberSession", true)
     private val incomingNotifier = IncomingCallNotifier(application)
     private var notifiedIncoming = ""
     private val mutable = MutableStateFlow(initial ?: FlintState(
@@ -86,7 +91,8 @@ internal class FlintModel private constructor(application: Application, initial:
             else if (prefs.getBoolean("light", false)) ThemeMode.Light else ThemeMode.Dark,
         swatches = prefs.getInt("swatches", 0),
         captureAudio = prefs.getBoolean("captureAudio", false), captureFps = prefs.getInt("captureFps", 30),
-        volume = prefs.getFloat("volume", 100f), inputVolume = prefs.getFloat("inputVolume", 100f)
+        volume = prefs.getFloat("volume", 100f), inputVolume = prefs.getFloat("inputVolume", 100f),
+        legacyPalette = legacyPalette(prefs.getString("legacyPalette", null))
     ))
     val state = mutable.asStateFlow()
 
@@ -278,6 +284,8 @@ internal class FlintModel private constructor(application: Application, initial:
         action {
             try {
                 val user = api.signIn(name, password, remember, register)
+                prefs.edit().putBoolean("rememberSession", remember)
+                    .putString("loginIdentifier", if (remember) name.trim() else "").apply()
                 current = current.copy(user = user, restoring = false)
                 checkConnection()
             } finally { current = current.copy(busy = false) }
@@ -894,12 +902,12 @@ internal class FlintModel private constructor(application: Application, initial:
     }
 
     fun changeTheme(theme: ThemeMode) {
-        current = current.copy(theme = theme)
-        prefs.edit().putString("theme", theme.name).apply()
+        current = current.copy(theme = theme, legacyPalette = null)
+        prefs.edit().putString("theme", theme.name).remove("legacyPalette").apply()
     }
     fun changeAccent(swatch: Int) {
-        current = current.copy(swatches = swatch)
-        prefs.edit().putInt("swatches", swatch).apply()
+        current = current.copy(swatches = swatch, legacyPalette = null)
+        prefs.edit().putInt("swatches", swatch).remove("legacyPalette").apply()
     }
     fun setCaptureAudio(value: Boolean) {
         current = current.copy(captureAudio = value)

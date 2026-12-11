@@ -3,6 +3,7 @@ package dev.flint
 import android.graphics.Bitmap
 import android.view.View
 import android.widget.ImageView
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -45,6 +46,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import java.nio.ByteBuffer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun HomeScreen(state: FlintState, model: FlintModel, start: () -> Unit,
@@ -329,7 +334,7 @@ internal fun SettingsScreen(state: FlintState, model: FlintModel) {
             state.captureAudio, model::setCaptureAudio)
         FlintPanel(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                val frameRates = listOf(15, 30, 60)
+                val frameRates = screenShareFrameRates
                 PanelHeading("Frame rate", "Higher frame rates make motion smoother.")
                 SettingSegments(frameRates.map { "$it FPS" }, frameRates.indexOf(state.captureFps)) {
                     model.setCaptureFps(frameRates[it])
@@ -562,10 +567,39 @@ private fun parseAccent(value: String): Color? {
 
 @Composable
 internal fun UpdatesScreen() {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val version = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+    val activity = LocalActivity.current
+    val updater = remember(activity) { activity?.let(::AndroidUpdater) }
+    val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
-    var showStatus by rememberSaveable { mutableStateOf(false) }
+    var status by remember { mutableStateOf("Installed version ${BuildConfig.VERSION_NAME}.") }
+    var updateAvailable by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+
+    fun perform(install: Boolean) {
+        val client = updater ?: return
+        if (busy) return
+        busy = true
+        status = if (install) "Preparing update…" else "Checking for updates…"
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    if (install) client.prepareInstall() else client.checkForUpdate()
+                }
+                result.action?.let { action -> activity?.startActivity(action) }
+                updateAvailable = result.available
+                status = result.status
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                updateAvailable = false
+                status = if (install) "Could not prepare the update. Check for updates and try again."
+                    else "Could not check for updates. Try again when online."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val available = maxHeight
         Column(Modifier.heightIn(min = available).verticalScroll(rememberScrollState())
@@ -584,15 +618,22 @@ internal fun UpdatesScreen() {
                         UpdatesIcon(R.drawable.flint_search)
                         Text("Scan for updates", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    FlintAction({ showStatus = true }, Modifier.fillMaxWidth().height(58.dp), radius = 16, background = colors.primary) {
+                    FlintAction({ perform(false) }, Modifier.fillMaxWidth().height(58.dp),
+                        enabled = !busy && updater != null, radius = 16, background = colors.primary) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             FlintIcon(R.drawable.flint_refresh, modifier = Modifier.size(22.dp), tint = colors.onPrimary)
                             Text("Scan for updates", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = colors.onPrimary)
                         }
                     }
+                    if (updateAvailable) {
+                        FlintAction({ perform(true) }, Modifier.fillMaxWidth().height(58.dp),
+                            enabled = !busy, radius = 16, background = colors.primary) {
+                            Text("Install update", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = colors.onPrimary)
+                        }
+                    }
                 }
             }
-            if (showStatus) Text("Updates are unavailable in this test build. Installed version: $version.",
+            Text(status,
                 Modifier.padding(top = 18.dp), fontSize = 14.sp, color = colors.onSurfaceVariant)
             Spacer(Modifier.weight(1f).heightIn(min = 32.dp))
             Text("Credits:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurfaceVariant)

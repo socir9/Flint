@@ -9,21 +9,26 @@ val localStack = providers.gradleProperty("flintLocalStack").orNull == "true"
 val localApi = providers.gradleProperty("flintLocalApi").orNull ?: "http://10.0.2.2:8000/api/v1/"
 val localMedia = providers.gradleProperty("flintLocalMedia").orNull ?: "ws://10.0.2.2:7880"
 val localStorage = providers.gradleProperty("flintLocalStorage").orNull ?: "http://10.0.2.2:9000"
+val sharedUpdater by tasks.registering(Sync::class) {
+    from("../../platform/app/src/main/java") { include("dev/flint/AndroidUpdater.java") }
+    into(layout.buildDirectory.dir("generated/updater"))
+}
 android {
     namespace = "dev.flint"
     compileSdk = 35
     buildToolsVersion = "35.0.0"
     defaultConfig {
-        applicationId = "dev.flint.kotlin"
+        applicationId = "dev.flint"
         minSdk = 28
         targetSdk = 35
-        versionCode = 20230
-        versionName = "0.2.30-kotlin"
+        versionCode = 20231
+        versionName = "0.2.31"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["usesCleartextTraffic"] = "false"
     }
     buildTypes {
         debug {
+            applicationIdSuffix = ".kotlin"
             if (localStack) {
                 buildConfigField("String", "API_BASE_URL", "\"$localApi\"")
                 buildConfigField("String", "MEDIA_ORIGIN", "\"$localMedia\"")
@@ -55,7 +60,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     sourceSets["main"].res.srcDir("../../platform/app/src/main/res")
+    sourceSets["main"].java.srcDir(layout.buildDirectory.dir("generated/updater"))
 }
+tasks.named("preBuild") { dependsOn(sharedUpdater) }
 val sharedRtc by tasks.registering(Sync::class) {
     from("../../platform/app/src/main/java") {
         include("**/*.kt")
@@ -70,6 +77,7 @@ kotlin {
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.08.01"))
     implementation("androidx.activity:activity-compose:1.10.1")
+    implementation("androidx.core:core:1.13.1")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.2")

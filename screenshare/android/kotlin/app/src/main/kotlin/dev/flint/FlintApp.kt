@@ -76,16 +76,17 @@ private fun readableAccent(accent: Color, surface: Color, light: Boolean): Color
 @Composable
 internal fun FlintApp(model: FlintModel, setDrawerEdge: (Boolean) -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
-    val light = when (state.theme) {
+    val imported = remember(state.legacyPalette) { state.legacyPalette?.map { Color(it) } }
+    val light = imported?.get(1)?.let { contrast(it, Color.Black) > contrast(it, Color.White) } ?: when (state.theme) {
         ThemeMode.System -> !isSystemInDarkTheme()
         ThemeMode.Light -> true
         ThemeMode.Dark -> false
     }
-    val scheme = remember(light, state.swatches) {
-        val accent = readableAccent(accents[state.swatches.coerceIn(accents.indices)],
-            if (light) Color(0xfff5f6f8) else Color(0xff252931), light)
+    val scheme = remember(light, state.swatches, imported) {
+        val surface = imported?.get(2) ?: if (light) Color(0xfff5f6f8) else Color(0xff252931)
+        val accent = readableAccent(imported?.get(0) ?: accents[state.swatches.coerceIn(accents.indices)], surface, light)
         val onAccent = if (contrast(accent, Color.White) >= 4.5f) Color.White else Color.Black
-        if (light) lightColorScheme(primary = accent, onPrimary = onAccent, primaryContainer = accent.copy(alpha = 0.26f),
+        val standard = if (light) lightColorScheme(primary = accent, onPrimary = onAccent, primaryContainer = accent.copy(alpha = 0.26f),
         background = Color(0xfff5f6f8), surface = Color.White, onBackground = Color(0xff202733),
         onSurface = Color(0xff202733), onSurfaceVariant = Color(0xff606c7d),
         surfaceContainerLowest = Color.White, surfaceContainerLow = Color.White,
@@ -93,6 +94,17 @@ internal fun FlintApp(model: FlintModel, setDrawerEdge: (Boolean) -> Unit) {
         surfaceContainerHighest = Color(0xffe9edf3),
         outline = Color(0xffe0e4ea), outlineVariant = Color(0xffe0e4ea))
         else night.copy(primary = accent, onPrimary = onAccent, primaryContainer = accent.copy(alpha = 0.26f))
+        if (imported == null) standard else {
+            val background = imported[1]
+            val text = imported[3]
+            val selected = imported[4].copy(alpha = 0.26f)
+            standard.copy(background = background, surface = surface, surfaceVariant = surface,
+                surfaceContainerLowest = background, surfaceContainerLow = surface, surfaceContainer = surface,
+                surfaceContainerHigh = surface, surfaceContainerHighest = surface, onSurface = text,
+                onBackground = text, onSurfaceVariant = text.copy(alpha = 0.65f),
+                outline = text.copy(alpha = 0.18f), outlineVariant = text.copy(alpha = 0.18f),
+                primaryContainer = selected)
+        }
     }
     val activity = LocalContext.current as? FlintActivity
     SideEffect {

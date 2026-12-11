@@ -151,16 +151,24 @@ internal class OrbitApi(
 
     private fun newAccess(response: Response): Access {
         val payload = responseJson(response)
+        val next = Access(payload.getString("access_token"), Instant.now().epochSecond + payload.getLong("expires_in"))
         Cookie.parseAll(response.request.url, response.headers).firstOrNull {
-            it.name in refreshNames && it.hostOnly && (it.secure || !root.isHttps)
+            acceptsRefresh(it)
         }?.let { refresh = it }
-        if (remember) {
-            // Losing the persisted cookie only costs "remember me"; it must not fail the login.
-            refresh?.let { cookie -> runCatching { sessions.write(JSONObject().put("refresh", cookie.toString()).toString()) } }
+        val expires = payload.optJSONObject("session")?.string("expires_at").orEmpty()
+        if (remember && runCatching { Instant.parse(expires).isAfter(Instant.now()) }.getOrDefault(false)) {
+            refresh?.let { cookie ->
+                // Keep the Slint schema after token rotation so a forward rollback can still sign in.
+                val value = JSONObject().put("cookies", JSONObject().put(cookie.name, cookie.toString()))
+                    .put("expires", expires)
+                runCatching { sessions.write(value.toString()) }
+            }
         }
-        return Access(payload.getString("access_token"), Instant.now().epochSecond + payload.getLong("expires_in"))
-            .also { access = it }
+        return next.also { access = it }
     }
+
+    private fun acceptsRefresh(cookie: Cookie): Boolean =
+        cookie.name in refreshNames && cookie.hostOnly && (cookie.secure || !root.isHttps)
 
     private fun renew(): Access {
         val url = endpoint("auth/refresh")
@@ -201,9 +209,7 @@ internal class OrbitApi(
     suspend fun restore(): Person? {
         val saved = withContext(Dispatchers.IO) {
             auth.withLock {
-                val raw = try { sessions.read() } catch (failure: Exception) {
-                    // A corrupt file or an invalidated keystore key can never be read again:
-                    // clearing it lets the next launch start at the login screen instead.
+                val raw = try { sessions.read() } catch (_: InvalidProtectedSession) {
                     sessions.clear()
                     return@withLock false
                 }
@@ -217,7 +223,13 @@ internal class OrbitApi(
                 val header = value.string("refresh").ifBlank {
                     refreshNames.firstNotNullOfOrNull { name -> old?.string(name)?.takeIf(String::isNotBlank) }.orEmpty()
                 }
-                refresh = Cookie.parse(endpoint("auth/refresh"), header)?.takeIf { it.name in refreshNames }
+                val expires = value.string("expires")
+                if (expires.isNotBlank() && !runCatching { Instant.parse(expires).isAfter(Instant.now()) }.getOrDefault(false)) {
+                    sessions.clear()
+                    return@withLock false
+                }
+                val refreshUrl = endpoint("auth/refresh")
+                refresh = Cookie.parse(refreshUrl, header)?.takeIf { acceptsRefresh(it) && it.matches(refreshUrl) }
                 remember = refresh != null
                 remember
             }

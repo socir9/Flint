@@ -45,9 +45,9 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun Credentials(state: FlintState, model: FlintModel) {
     var register by rememberSaveable { mutableStateOf(false) }
-    var name by rememberSaveable { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf(model.rememberedIdentifier) }
     var password by remember { mutableStateOf("") }
-    var rememberSession by rememberSaveable { mutableStateOf(true) }
+    var rememberSession by rememberSaveable { mutableStateOf(model.rememberSession) }
     var reveal by remember { mutableStateOf(false) }
     var localNotice by rememberSaveable { mutableStateOf("") }
     val focus = LocalFocusManager.current
