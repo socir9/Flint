@@ -108,7 +108,7 @@ pub struct Rtc {
     capture_permit: Mutex<Option<CancellationToken>>,
     capture_generation: AtomicU64,
     cancel: CancellationToken,
-    remote_video_cancel: Mutex<Option<CancellationToken>>,
+    remote_video_track: Mutex<Option<(livekit::id::TrackSid, CancellationToken)>>,
     pub remote: Mutex<Option<Frame>>,
     pub local: Mutex<Option<Frame>>,
     pub remote_sharing: AtomicBool,
@@ -327,7 +327,7 @@ impl Rtc {
             capture_permit: Mutex::new(None),
             capture_generation: AtomicU64::new(0),
             cancel,
-            remote_video_cancel: Mutex::new(None),
+            remote_video_track: Mutex::new(None),
             remote: Mutex::new(None),
             local: Mutex::new(None),
             remote_sharing: AtomicBool::new(false),
@@ -500,10 +500,11 @@ impl Rtc {
                     } => {
                         let _ = publication;
                         record("media_video_subscribed", &[("connection", Diagnostic::Count(rtc.connection))]);
-                        rtc.remote_sharing.store(true, Ordering::Release);
                         let weak = Arc::downgrade(&rtc);
                         let stop = stop.child_token();
-                        if let Some(previous) = rtc.remote_video_cancel.lock().unwrap().replace(stop.clone()) { previous.cancel(); }
+                        if !rtc.replace_remote_video(track.sid(), &stop) {
+                            continue;
+                        }
                         let stats_stop = stop.clone();
                         let stats_weak = weak.clone();
                         let stats_track = track.clone();
@@ -519,8 +520,13 @@ impl Rtc {
                                 }
                                 let reports = tokio::select! { biased; _=stats_stop.cancelled()=>break, r=tokio::time::timeout(Duration::from_secs(2),stats_track.get_stats())=>r };
                                 let Some(rtc) = stats_weak.upgrade() else { break };
-                                if stats_stop.is_cancelled() { break; }
-                                if let Ok(Ok(reports)) = reports { *rtc.receive_stats.lock().unwrap() = sampler.received(&reports); }
+                                if let Ok(Ok(reports)) = reports {
+                                    let mut stats = rtc.receive_stats.lock().unwrap();
+                                    if stats_stop.is_cancelled() {
+                                        break;
+                                    }
+                                    *stats = sampler.received(&reports);
+                                }
                             }
                         });
                         tokio::spawn(async move {
@@ -561,12 +567,10 @@ impl Rtc {
                         });
                     }
                     RoomEvent::TrackUnsubscribed {
-                        track: RemoteTrack::Video(_),
+                        track: RemoteTrack::Video(track),
                         ..
                     } => {
-                        if let Some(stop) = rtc.remote_video_cancel.lock().unwrap().take() { stop.cancel(); }
-                        rtc.remote_sharing.store(false, Ordering::Release);
-                        *rtc.remote.lock().unwrap() = None;
+                        rtc.clear_remote_video(Some(&track.sid()));
                     }
                     RoomEvent::TrackSubscriptionFailed { .. } => {
                         record(
@@ -610,6 +614,33 @@ impl Rtc {
         });
         Ok(rtc)
     }
+    fn replace_remote_video(&self, sid: livekit::id::TrackSid, stop: &CancellationToken) -> bool {
+        let mut active = self.remote_video_track.lock().unwrap();
+        if stop.is_cancelled() {
+            return false;
+        }
+        if let Some((_, previous)) = active.replace((sid, stop.clone())) {
+            previous.cancel();
+        }
+        *self.remote.lock().unwrap() = None;
+        *self.receive_stats.lock().unwrap() = Default::default();
+        self.remote_sharing.store(true, Ordering::Release);
+        true
+    }
+
+    fn clear_remote_video(&self, expected: Option<&livekit::id::TrackSid>) {
+        let mut active = self.remote_video_track.lock().unwrap();
+        if expected.is_some_and(|sid| active.as_ref().is_none_or(|(current, _)| sid != current)) {
+            return;
+        }
+        if let Some((_, stop)) = active.take() {
+            stop.cancel();
+        }
+        *self.remote.lock().unwrap() = None;
+        *self.receive_stats.lock().unwrap() = Default::default();
+        self.remote_sharing.store(false, Ordering::Release);
+    }
+
     pub fn set_receive_volumes(&self, screen: f32, voice: f32) {
         let _entered = self.runtime.enter();
         record(
@@ -1366,6 +1397,7 @@ impl Rtc {
             self.muted.store(true, Ordering::Release);
         }
         self.cancel_capture();
+        self.clear_remote_video(None);
         self.connected.store(false, Ordering::Release);
         if let Some(audio) = self.audio.lock().unwrap().take() {
             let _ = audio.stop_recording();
@@ -1555,5 +1587,131 @@ mod capture_start_tests {
         cancel.cancel();
         let mut data: &[u8] = &[1,2,3,4,5,6];
         assert!(initial_capture_frame(&mut data, &mut frame, &cancel).await.unwrap_err().contains("cancelled"));
+    }
+}
+
+#[cfg(all(test, feature = "synthetic-media-tests"))]
+mod remote_video_ownership_tests {
+    use super::*;
+    use livekit::id::TrackSid;
+
+    const WIDTH: u32 = 320;
+    const HEIGHT: u32 = 180;
+
+    async fn publish_fixture(
+        room: &Room,
+        name: &str,
+        camera: bool,
+    ) -> Result<(NativeVideoSource, TrackSid), Box<dyn std::error::Error>> {
+        let source = NativeVideoSource::new(
+            VideoResolution { width: WIDTH, height: HEIGHT },
+            true,
+        );
+        let track = LocalVideoTrack::create_video_track(
+            name,
+            RtcVideoSource::Native(source.clone()),
+        );
+        let publication = room.local_participant().publish_track(
+            LocalTrack::Video(track),
+            crate::video_policy::publish_options(
+                crate::video_policy::Codec::H264, WIDTH, HEIGHT, 30, 0, camera,
+            ),
+        ).await?;
+        Ok((source, publication.sid()))
+    }
+
+    async fn receive_fixture(
+        rtc: &Rtc,
+        source: &NativeVideoSource,
+        bright: bool,
+        count: usize,
+    ) -> Result<(), tokio::time::error::Elapsed> {
+        rtc.remote.lock().unwrap().take();
+        tokio::time::timeout(Duration::from_secs(8), async {
+            let mut observed = 0;
+            while observed < count {
+                let mut pixels = I420Buffer::new(WIDTH, HEIGHT);
+                let (y, u, v) = pixels.data_mut();
+                y.fill(if bright { 210 } else { 40 });
+                u.fill(128);
+                v.fill(128);
+                let mut frame = VideoFrame::new(VideoRotation::VideoRotation0, pixels);
+                frame.timestamp_us = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH).unwrap().as_micros() as i64;
+                source.capture_frame(&frame);
+                tokio::time::sleep(Duration::from_millis(33)).await;
+                let decoded = rtc.remote.lock().unwrap().take();
+                if let Some(decoded) = decoded {
+                    let red = decoded.rgba.as_bytes()[0];
+                    if (bright && red > 150) || (!bright && red < 75) {
+                        observed += 1;
+                    }
+                }
+            }
+        }).await
+    }
+
+    async fn observe_unsubscribe(
+        events: &mut tokio::sync::mpsc::UnboundedReceiver<RoomEvent>,
+        sid: &TrackSid,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        tokio::time::timeout(Duration::from_secs(8), async {
+            while let Some(event) = events.recv().await {
+                if let RoomEvent::TrackUnsubscribed { track: RemoteTrack::Video(track), .. } = event {
+                    if &track.sid() == sid {
+                        return Ok(());
+                    }
+                }
+            }
+            Err("Fixture receiver room events closed")
+        }).await??;
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "Requires owned loopback LiveKit, fixture tokens and SCREENSHARE_TEST_DISPOSABLE=1"]
+    async fn unsubscribing_previous_track_keeps_replacement_video(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let url = std::env::var("ORBITCHAT_TEST_LIVEKIT_URL")?;
+        let tokens: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(std::env::var("ORBITCHAT_TEST_MEDIA_TOKENS")?)?,
+        )?;
+        let receiver = Rtc::connect_synthetic(&url, tokens["receiver"].as_str().ok_or("receiver token missing")?).await?;
+        let mut events = receiver.room.subscribe();
+        let (sender, _) = tokio::time::timeout(Duration::from_secs(20), Room::connect(
+            &url, tokens["sender"].as_str().ok_or("sender token missing")?, RoomOptions::default(),
+        )).await??;
+        let result = async {
+            let (camera, camera_sid) = publish_fixture(&sender, "fixture-first", true).await?;
+            receive_fixture(&receiver, &camera, false, 3).await.map_err(|_| "first video did not arrive")?;
+
+            let (screen, screen_sid) = publish_fixture(&sender, "fixture-replacement", false).await?;
+            receive_fixture(&receiver, &screen, true, 3).await.map_err(|_| "replacement video did not arrive")?;
+            sender.local_participant().unpublish_track(&camera_sid).await?;
+            observe_unsubscribe(&mut events, &camera_sid).await?;
+            receive_fixture(&receiver, &screen, true, 8).await
+                .map_err(|_| "replacement video stopped after the previous track was unsubscribed")?;
+            assert!(receiver.remote_sharing.load(Ordering::Acquire));
+
+            sender.local_participant().unpublish_track(&screen_sid).await?;
+            observe_unsubscribe(&mut events, &screen_sid).await?;
+            tokio::time::timeout(Duration::from_secs(3), async {
+                loop {
+                    if !receiver.remote_sharing.load(Ordering::Acquire)
+                        && receiver.remote.lock().unwrap().is_none()
+                    {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            }).await.map_err(|_| "active track unsubscribe did not release remote video")?;
+            Ok::<(), Box<dyn std::error::Error>>(())
+        }.await;
+        let sender_closed = tokio::time::timeout(Duration::from_secs(8), sender.close()).await;
+        let receiver_closed = tokio::time::timeout(Duration::from_secs(8), receiver.close()).await;
+        result?;
+        sender_closed??;
+        receiver_closed?;
+        Ok(())
     }
 }

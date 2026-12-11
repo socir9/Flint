@@ -60,22 +60,41 @@ pub fn run_preview(
     }
     Ok(bytes)
 }
-/// An attachment can contain a playlist even when its filename says MP4.
-/// Local preview/playback must never follow network URLs embedded in that file.
+const PLAYBACK_DEMUXERS: &str =
+    "mov,matroska,webm,avi,mpeg,mpegts,mpegvideo,m4v,ogg,flv,asf,mp3,wav,flac,aac,aiff,amr";
+
+/// A playlist can be disguised as an attachment. Restrict its demuxer as well
+/// as its protocol because demuxers can open nested inputs.
 pub fn local_media_command(name: &str) -> std::process::Command {
     let mut command = command(name);
-    command.args(["-protocol_whitelist", "file,pipe"]);
+    // Local previews can decode still images, and ffplay consumes raw PCM.
+    let demuxers = format!(
+        "{PLAYBACK_DEMUXERS},ac3,apng,bmp_pipe,gif,gif_pipe,jpeg_pipe,png_pipe,tiff_pipe,webp_pipe,s16le"
+    );
+    command.args([
+        "-protocol_whitelist",
+        "file,pipe",
+        "-format_whitelist",
+        &demuxers,
+    ]);
     command
 }
 
 /// Only the app-created capability URL can become a network media input. The
 /// explicit demuxer list excludes playlists and formats which follow nested URLs.
 pub fn playback_command(name: &str, path: &std::path::Path) -> std::process::Command {
-    if !is_ram_playback(path.to_string_lossy().as_ref()) { return local_media_command(name); }
-    let mut cmd=command(name);
-    cmd.args(["-protocol_whitelist","http,tcp","-format_whitelist",
-        "mov,matroska,webm,avi,mpeg,mpegts,mpegvideo,m4v,ogg,flv,asf,mp3,wav,flac,aac,aiff,amr",
-        "-rw_timeout","15000000"]);
+    if !is_ram_playback(path.to_string_lossy().as_ref()) {
+        return local_media_command(name);
+    }
+    let mut cmd = command(name);
+    cmd.args([
+        "-protocol_whitelist",
+        "http,tcp",
+        "-format_whitelist",
+        PLAYBACK_DEMUXERS,
+        "-rw_timeout",
+        "15000000",
+    ]);
     cmd
 }
 
@@ -281,7 +300,7 @@ mod tests {
     }
 
     #[test]
-    fn local_media_enforces_explicit_protocol_policy_for_playlists() {
+    fn local_media_rejects_playlists_before_opening_nested_inputs() {
         let directory = tempfile::tempdir().unwrap();
         let playlist = directory.path().join("attachment.mp4");
         std::fs::write(&playlist, r#"<?xml version="1.0"?>
@@ -299,7 +318,7 @@ mod tests {
             assert!(!output.status.success());
             let error = String::from_utf8_lossy(&output.stderr);
             assert!(
-                error.contains("not on whitelist 'file,pipe'"),
+                error.contains("Format not on whitelist"),
                 "{tool}: {error}"
             );
             assert!(

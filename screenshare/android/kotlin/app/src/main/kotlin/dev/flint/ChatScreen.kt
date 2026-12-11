@@ -57,7 +57,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -107,7 +109,8 @@ internal fun Avatar(person: Person, size: Int = 33) {
         }
         if (person.presence.isNotEmpty())
             Box(Modifier.align(Alignment.BottomEnd).size(10.dp).background(dot, CircleShape)
-                .border(1.dp, MaterialTheme.colorScheme.background, CircleShape))
+                .border(1.dp, MaterialTheme.colorScheme.background, CircleShape)
+                .semantics { contentDescription = person.presence.replaceFirstChar { it.uppercase() } })
     }
 }
 
@@ -235,6 +238,11 @@ private fun ConversationView(state: FlintState, model: FlintModel, palette: Chat
         }
         if (reversed.isEmpty()) {
             if (state.loadingHistory) CircularProgressIndicator(Modifier.align(Alignment.Center))
+            else if (state.historyError) Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Could not load messages.", color = palette.muted, fontSize = 17.sp,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                TextButton(model::retryHistory) { Text("Retry") }
+            }
             else Text("Say hello to ${state.active?.person?.name.orEmpty()}", Modifier.align(Alignment.Center),
                 color = palette.muted, fontSize = 17.sp)
         }
@@ -378,8 +386,9 @@ private fun MessageQuote(
     message: ChatMessage, original: ChatMessage?, model: FlintModel, palette: ChatPalette, jump: () -> Unit
 ) {
     val media = if (original == null) {
-        key(message.replyId) {
-            produceState<Attachment?>(null) { value = model.sharedAttachments(message.replyId).replyMedia() }.value
+        val revision by model.attachmentChanges.collectAsState()
+        key(message.replyId, revision) {
+            produceState<Attachment?>(null) { value = model.sharedAttachments(message.replyId)?.replyMedia() }.value
         }
     } else if (original.deleted) null else original.attachments.replyMedia()
     Row(Modifier.padding(bottom = 5.dp).clip(RoundedCornerShape(6.dp)).background(palette.field)
@@ -499,7 +508,7 @@ private fun Composer(state: FlintState, model: FlintModel, palette: ChatPalette)
     var attach by remember { mutableStateOf(false) }
     var recording by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
     var startedAt by remember { mutableLongStateOf(0L) }
-    val canRecord = state.call == null && !state.sending && !state.importing && state.draft.editing.isBlank()
+    val canRecord = state.call == null && !state.sendingHere && !state.importingHere && state.draft.editing.isBlank()
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted && canRecord && state.page == Page.Chats) recording = CompletableDeferred()
         else if (!granted) model.microphonePermissionDenied()
@@ -548,14 +557,14 @@ private fun Composer(state: FlintState, model: FlintModel, palette: ChatPalette)
                     }
                 }
             }
-            AnimatedVisibility(draft.files.isNotEmpty() || state.importing) {
+            AnimatedVisibility(draft.files.isNotEmpty() || state.importingHere) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    if (state.importing) item { Text("Preparing files…", Modifier.padding(12.dp)) }
+                    if (state.importingHere) item { Text("Preparing files…", Modifier.padding(12.dp)) }
                     items(draft.files, key = { it.file.path }) { file ->
-                        if (file.type.startsWith("image/")) DraftPhoto(file, state.sending, palette) { model.remove(file) }
+                        if (file.type.startsWith("image/")) DraftPhoto(file, state.sendingHere, palette) { model.remove(file) }
                         else if (file.recordedVoice)
-                            DraftVoice(file, state.sending, palette) { model.remove(file) }
-                        else InputChip(true, { model.remove(file) }, enabled = !state.sending,
+                            DraftVoice(file, state.sendingHere, palette) { model.remove(file) }
+                        else InputChip(true, { model.remove(file) }, enabled = !state.sendingHere,
                             label = { Text(file.name, maxLines = 1) }, trailingIcon = { Icon(Icons.Default.Close, "Remove attachment") },
                             modifier = Modifier.widthIn(max = 200.dp))
                     }
@@ -566,15 +575,18 @@ private fun Composer(state: FlintState, model: FlintModel, palette: ChatPalette)
                 RecordingBar(startedAt, palette, cancel = { request.complete(false) }, stop = { request.complete(true) })
             }
             val shape = RoundedCornerShape(22.dp)
-            val canSend = !state.sending && !state.importing && (draft.text.isNotBlank() || draft.files.isNotEmpty())
+            val canSend = !state.sendingHere && !state.importingHere && (draft.text.isNotBlank() || draft.files.isNotEmpty())
             if (request == null) Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(vertical = 3.dp),
                 horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.Bottom) {
-                val canAttach = draft.editing.isBlank() && !state.sending && !state.importing &&
+                val canAttach = draft.editing.isBlank() && !state.sendingHere && !state.importingHere &&
                     draft.files.none(StagedFile::recordedVoice)
                 Box(Modifier.padding(bottom = 6.dp)) {
-                    FlintAction({ attach = true }, Modifier.size(32.dp), enabled = canAttach, radius = 16,
-                        background = colors.primary.copy(alpha = if (canAttach) 1f else 0.35f)) {
-                        FlintIcon(R.drawable.flint_plus, "Attach files", Modifier.size(23.dp), colors.onPrimary)
+                    FlintAction({ attach = true }, Modifier.size(48.dp), enabled = canAttach) {
+                        Box(Modifier.size(32.dp).clip(CircleShape)
+                            .background(colors.primary.copy(alpha = if (canAttach) 1f else 0.35f)),
+                            contentAlignment = Alignment.Center) {
+                            FlintIcon(R.drawable.flint_plus, "Attach files", Modifier.size(23.dp), colors.onPrimary)
+                        }
                     }
                     AttachmentMenu(attach && canAttach, palette.field, palette.line, palette.foreground, palette.muted,
                         onDismiss = { attach = false }, choose = { mimeTypes ->
@@ -601,16 +613,18 @@ private fun Composer(state: FlintState, model: FlintModel, palette: ChatPalette)
                         })
                 }
                 if (canSend) {
-                    FlintAction(model::send, Modifier.padding(bottom = 2.dp).size(39.dp), radius = 20, background = colors.primary) {
-                        FlintIcon(R.drawable.flint_send, if (draft.editing.isNotBlank()) "Save message" else "Send message",
-                            Modifier.size(23.dp), colors.onPrimary)
+                    FlintAction(model::send, Modifier.padding(bottom = 2.dp).size(48.dp)) {
+                        Box(Modifier.size(39.dp).clip(CircleShape).background(colors.primary), contentAlignment = Alignment.Center) {
+                            FlintIcon(R.drawable.flint_send, if (draft.editing.isNotBlank()) "Save message" else "Send message",
+                                Modifier.size(23.dp), colors.onPrimary)
+                        }
                     }
                 } else {
                     FlintAction({
                         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
                             recording = CompletableDeferred()
                         else permission.launch(Manifest.permission.RECORD_AUDIO)
-                    }, Modifier.padding(bottom = 2.dp).size(39.dp), enabled = canRecord) {
+                    }, Modifier.padding(bottom = 2.dp).size(48.dp), enabled = canRecord) {
                         FlintIcon(R.drawable.flint_microphone, "Record voice message", Modifier.size(24.dp),
                             if (canRecord) colors.primary else palette.muted)
                     }
@@ -691,7 +705,7 @@ internal fun MediaViewer(media: MediaFile, model: FlintModel) {
                 }
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     when {
-                        media.attachment.video -> VideoPlayback(media.attachment, model, Modifier.fillMaxSize())
+                        media.attachment.video -> VideoPlayback(media, model, Modifier.fillMaxSize())
                         media.attachment.image && media.file != null -> {
                             val edge = with(LocalDensity.current) { maxOf(maxWidth, maxHeight).roundToPx().coerceIn(1, 2560) }
                             val image by produceState<Bitmap?>(null, media.file, edge) {

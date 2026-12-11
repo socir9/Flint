@@ -37,7 +37,9 @@ class CallSession private constructor(override val applicationContext: Context) 
     }
     private data class Cleanup(val owner: Owner, val pending: Pending?, val service: CallForegroundService?)
     private var owner: Owner? = null
-    private var activity = WeakReference<FlintActivity>(null)
+    // Read from the WebRTC render thread on every frame: WeakReference.get() is
+    // thread-safe, so @Volatile visibility is enough and the ownership lock is not taken.
+    @Volatile private var activity = WeakReference<FlintActivity>(null)
     private val main = Handler(Looper.getMainLooper())
     init {
         applicationContext.getSystemService(android.app.AppOpsManager::class.java).startWatchingMode(
@@ -70,7 +72,7 @@ class CallSession private constructor(override val applicationContext: Context) 
         if (finishing) endOwner(current)
     }
     private fun currentActivity() = synchronized(ownership) { activity.get() }
-    override fun isRtcPreviewVisible() = currentActivity()?.isRtcPreviewVisible == true
+    override fun isRtcPreviewVisible() = activity.get()?.isRtcPreviewVisible == true
     override fun inputDevice(id: String): AudioDeviceInfo? = applicationContext.getSystemService(AudioManager::class.java)
         .getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull { it.id.toString() == id }
     override fun checkSelfPermission(permission: String) = applicationContext.checkSelfPermission(permission)

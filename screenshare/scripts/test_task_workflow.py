@@ -70,7 +70,7 @@ class WorkflowTests(unittest.TestCase):
                                     capture_output=True, text=True, env=env)
             self.assertEqual(result.returncode, 0, result.stderr)
             plan = json.loads(result.stdout)
-            self.assertEqual(plan["target"], str(root / "existing-cache"))
+            self.assertEqual(plan["target"], str((root / "existing-cache").resolve()))
             self.assertFalse(plan["executed"])
             self.assertNotIn("--timings", plan["command"])
             self.assertEqual(list(root.iterdir()), [])

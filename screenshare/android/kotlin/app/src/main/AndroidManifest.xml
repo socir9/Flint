@@ -6,11 +6,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <application android:label="Flint" android:icon="@drawable/ic_flint"
         android:theme="@android:style/Theme.Material.NoActionBar"
-        android:allowBackup="false" android:usesCleartextTraffic="false"
+        android:allowBackup="false" android:usesCleartextTraffic="${usesCleartextTraffic}"
         android:enableOnBackInvokedCallback="true">
         <activity android:name=".FlintActivity" android:exported="true"
             android:windowSoftInputMode="adjustResize" android:launchMode="singleTask">
@@ -19,6 +20,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".IncomingCallAnswerActivity" android:exported="false"
+            android:theme="@android:style/Theme.NoDisplay" />
+        <receiver android:name=".IncomingCallDeclineReceiver" android:exported="false" />
+        <provider android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates" android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths" />
+        </provider>
         <service android:name=".CallForegroundService" android:exported="false"
             android:foregroundServiceType="microphone" />
     </application>

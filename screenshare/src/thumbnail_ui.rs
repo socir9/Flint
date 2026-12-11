@@ -4,7 +4,7 @@ use screenshare::thumbnail::{Cache, Decode, Scheduler, ANDROID_BYTES, DESKTOP_BY
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::{
     cell::{Cell, RefCell},
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::PathBuf,
     rc::Rc,
     time::{Duration, Instant},
@@ -98,6 +98,30 @@ pub fn setup(app: &AppWindow, decode: Decode) -> Runtime {
     )
 }
 pub(super) fn setup_with_budget(app: &AppWindow, decode: Decode, budget: usize) -> Runtime {
+    setup_runtime(app, decode, budget, None)
+}
+
+pub(super) struct HistoryProjection {
+    pub enabled: fn(&AppWindow) -> bool,
+    pub rows: fn(&AppWindow) -> ModelRc<ChatMessage>,
+    pub index: fn(&AppWindow, i32) -> i32,
+    pub changed: fn(&AppWindow),
+}
+
+pub(super) fn setup_projected(
+    app: &AppWindow,
+    decode: Decode,
+    projection: HistoryProjection,
+) -> Runtime {
+    setup_runtime(app, decode, DESKTOP_BYTES, Some(projection))
+}
+
+fn setup_runtime(
+    app: &AppWindow,
+    decode: Decode,
+    budget: usize,
+    projection: Option<HistoryProjection>,
+) -> Runtime {
     let interests = Rc::new(RefCell::new(HashMap::<i32, (String, i32)>::new()));
     let dirty = Rc::new(Cell::new(true));
     let rows = interests.clone();
@@ -203,6 +227,7 @@ pub(super) fn setup_with_budget(app: &AppWindow, decode: Decode, budget: usize) 
     let mut revision = -1;
     let mut scope_key = (String::new(), -1, -1);
     let mut scope = 0u64;
+    let mut installed = HashMap::<i32, usize>::new();
     let weak = app.as_weak();
     let timer = slint::Timer::default();
     timer.start(
@@ -254,13 +279,27 @@ pub(super) fn setup_with_budget(app: &AppWindow, decode: Decode, budget: usize) 
             }
             measured.borrow_mut().scans += 1;
             let model = app.get_chat_messages();
+            let rows = model.as_any().downcast_ref::<VecModel<ChatMessage>>();
+            let active_projection = projection
+                .as_ref()
+                .filter(|projection| (projection.enabled)(&app) && rows.is_some());
+            let window = if let Some(projection) = active_projection {
+                let Some(window) = projected_rows(&app, &model, projection) else {
+                    // This tick can run before the history refresh for a replacement model.
+                    dirty.set(true);
+                    return;
+                };
+                Some(window)
+            } else {
+                None
+            };
             let drafts = app.get_chat_draft_attachments();
             let mut candidates = Vec::<(i32, usize, PathBuf)>::new();
             if app.get_page() == 1 {
-                for (index, message) in model.iter().enumerate() {
+                let mut collect = |index, message: &ChatMessage| {
                     let priority = app.invoke_chat_media_priority(message.id);
                     if priority >= 2 {
-                        continue;
+                        return;
                     }
                     let mut add = |path: &str, kind: &str, attachment_index: i32| {
                         let priority =
@@ -279,6 +318,15 @@ pub(super) fn setup_with_budget(app: &AppWindow, decode: Decode, budget: usize) 
                     );
                     for file in message.extra_attachments.iter() {
                         add(file.path.as_str(), file.kind.as_str(), file.index);
+                    }
+                };
+                if let Some(window) = &window {
+                    for (index, message) in window {
+                        collect(*index, message);
+                    }
+                } else {
+                    for (index, message) in model.iter().enumerate() {
+                        collect(index, &message);
                     }
                 }
                 // Drafts have their own lane between visible messages and prefetch.
@@ -319,42 +367,21 @@ pub(super) fn setup_with_budget(app: &AppWindow, decode: Decode, budget: usize) 
                     slint::Image::default()
                 }
             };
-            // Explicitly replace every UI reference on eviction/out-of-view/reset.
-            // Original/fullscreen media uses a different owner and is never touched.
-            let mut fallback = Vec::new();
-            for (index, mut message) in model.iter().enumerate() {
-                let preview = lookup(message.attachment_path.as_str());
-                let mut changed = message.attachment_preview != preview;
-                message.attachment_preview = preview;
-                let extras = message.extra_attachments.clone();
-                let mut files = Vec::new();
-                for mut file in extras.iter() {
-                    let preview = lookup(file.path.as_str());
-                    changed |= file.preview != preview;
-                    file.preview = preview;
-                    files.push(file);
-                }
-                if changed {
-                    update_attachments(&extras, &files);
-                    if extras
-                        .as_any()
-                        .downcast_ref::<VecModel<ChatAttachment>>()
-                        .is_none()
-                    {
-                        message.extra_attachments = ModelRc::new(VecModel::from(files));
-                    }
-                    if let Some(rows) = model.as_any().downcast_ref::<VecModel<ChatMessage>>() {
-                        rows.set_row_data(index, message.clone());
-                    }
-                }
-                fallback.push(message);
-            }
-            if model
-                .as_any()
-                .downcast_ref::<VecModel<ChatMessage>>()
-                .is_none()
+            if let (Some(window), Some(rows), Some(projection)) = (&window, rows, active_projection)
             {
-                app.set_chat_messages(ModelRc::new(VecModel::from(fallback)));
+                if update_projected_previews(
+                    &app,
+                    rows,
+                    window,
+                    projection,
+                    &mut installed,
+                    &mut lookup,
+                ) {
+                    (projection.changed)(&app);
+                }
+            } else {
+                installed.clear();
+                update_all_previews(&app, &model, rows, &mut lookup);
             }
             let files: Vec<_> = drafts
                 .iter()
@@ -378,12 +405,24 @@ pub(super) fn setup_with_budget(app: &AppWindow, decode: Decode, budget: usize) 
                 stats.queue_depth = queue_depth;
                 stats.active_decoders = active_decoders;
             }
-            attachments
-                .borrow_mut()
-                .retain(|(id, _), _| model.iter().any(|message| message.id == *id));
-            interests
-                .borrow_mut()
-                .retain(|id, _| model.iter().any(|message| message.id == *id));
+            if let Some(window) = &window {
+                let ids: HashSet<_> = window.iter().map(|(_, message)| message.id).collect();
+                attachments
+                    .borrow_mut()
+                    .retain(|(id, _), (conversation, _)| {
+                        conversation == &scope_key.0 && ids.contains(id)
+                    });
+                interests.borrow_mut().retain(|id, (conversation, _)| {
+                    conversation == &scope_key.0 && ids.contains(id)
+                });
+            } else {
+                attachments
+                    .borrow_mut()
+                    .retain(|(id, _), _| model.iter().any(|message| message.id == *id));
+                interests
+                    .borrow_mut()
+                    .retain(|id, _| model.iter().any(|message| message.id == *id));
+            }
         },
     );
     Runtime {
@@ -393,6 +432,139 @@ pub(super) fn setup_with_budget(app: &AppWindow, decode: Decode, budget: usize) 
         app: app.as_weak(),
     }
 }
+
+fn projected_rows(
+    app: &AppWindow,
+    model: &ModelRc<ChatMessage>,
+    projection: &HistoryProjection,
+) -> Option<Vec<(usize, ChatMessage)>> {
+    if app.get_page() != 1 || app.get_login_visible() {
+        return Some(Vec::new());
+    }
+    (projection.rows)(app)
+        .iter()
+        .map(|projected| {
+            let index = usize::try_from((projection.index)(app, projected.id)).ok()?;
+            let row = model.row_data(index).filter(|row| row.id == projected.id)?;
+            Some((index, row))
+        })
+        .collect()
+}
+
+fn update_projected_previews(
+    app: &AppWindow,
+    model: &VecModel<ChatMessage>,
+    window: &[(usize, ChatMessage)],
+    projection: &HistoryProjection,
+    installed: &mut HashMap<i32, usize>,
+    lookup: &mut impl FnMut(&str) -> slint::Image,
+) -> bool {
+    let visible: HashSet<_> = window.iter().map(|(_, row)| row.id).collect();
+    let mut changed = false;
+    let mut shifted = HashSet::new();
+    let mut evict = |index, mut row| {
+        if update_message_previews(&mut row, &mut |_| slint::Image::default()) {
+            model.set_row_data(index, row);
+            changed = true;
+        }
+    };
+    // A delegate disappearing does not clear the image held by the canonical model.
+    // Keep only IDs to which we attached pixels, including across model replacement.
+    for (id, old_index) in installed.drain() {
+        if visible.contains(&id) {
+            continue;
+        }
+        let current = usize::try_from((projection.index)(app, id)).ok();
+        let found = current.into_iter().chain([old_index]).find_map(|index| {
+            model
+                .row_data(index)
+                .filter(|row| row.id == id)
+                .map(|row| (index, row))
+        });
+        if let Some((index, row)) = found {
+            evict(index, row);
+        } else {
+            shifted.insert(id);
+        }
+    }
+    // A replacement may carry pixels even while its projected index is unavailable.
+    // Resolve all affected IDs in one pass, only when neither index found a row.
+    if !shifted.is_empty() {
+        for (index, row) in model.iter().enumerate() {
+            if shifted.remove(&row.id) {
+                evict(index, row);
+                if shifted.is_empty() {
+                    break;
+                }
+            }
+        }
+    }
+    for (index, mut row) in window.iter().cloned() {
+        let row_changed = update_message_previews(&mut row, lookup);
+        if row.attachment_preview.size().width > 0
+            || row
+                .extra_attachments
+                .iter()
+                .any(|file| file.preview.size().width > 0)
+        {
+            installed.insert(row.id, index);
+        }
+        if row_changed {
+            model.set_row_data(index, row);
+            changed = true;
+        }
+    }
+    changed
+}
+
+fn update_all_previews(
+    app: &AppWindow,
+    model: &ModelRc<ChatMessage>,
+    rows: Option<&VecModel<ChatMessage>>,
+    lookup: &mut impl FnMut(&str) -> slint::Image,
+) {
+    let mut fallback = Vec::new();
+    for (index, mut message) in model.iter().enumerate() {
+        let row_changed = update_message_previews(&mut message, lookup);
+        if let Some(rows) = rows {
+            if row_changed {
+                rows.set_row_data(index, message);
+            }
+        } else {
+            fallback.push(message);
+        }
+    }
+    if rows.is_none() {
+        app.set_chat_messages(ModelRc::new(VecModel::from(fallback)));
+    }
+}
+
+fn update_message_previews(
+    message: &mut ChatMessage,
+    lookup: &mut impl FnMut(&str) -> slint::Image,
+) -> bool {
+    let preview = lookup(message.attachment_path.as_str());
+    let mut changed = message.attachment_preview != preview;
+    message.attachment_preview = preview;
+    let extras = &message.extra_attachments;
+    let files: Vec<_> = extras
+        .iter()
+        .map(|mut file| {
+            let preview = lookup(file.path.as_str());
+            changed |= file.preview != preview;
+            file.preview = preview;
+            file
+        })
+        .collect();
+    if changed {
+        update_attachments(extras, &files);
+        if !extras.as_any().is::<VecModel<ChatAttachment>>() {
+            message.extra_attachments = ModelRc::new(VecModel::from(files));
+        }
+    }
+    changed
+}
+
 fn update_attachments(model: &ModelRc<ChatAttachment>, files: &[ChatAttachment]) {
     if let Some(rows) = model.as_any().downcast_ref::<VecModel<ChatAttachment>>() {
         for (index, file) in files.iter().enumerate() {

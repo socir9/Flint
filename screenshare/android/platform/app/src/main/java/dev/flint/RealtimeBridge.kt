@@ -10,6 +10,8 @@ import io.livekit.android.AudioOptions
 import io.livekit.android.RoomOptions
 import io.livekit.android.room.participant.AudioTrackPublishDefaults
 import io.livekit.android.room.participant.VideoTrackPublishDefaults
+import io.livekit.android.room.track.CameraPosition
+import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.LocalVideoTrackOptions
 import io.livekit.android.room.track.VideoCaptureParameter
 import io.livekit.android.room.track.VideoEncoding
@@ -28,26 +30,36 @@ import io.livekit.android.room.track.screencapture.ScreenCaptureParams
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
-import livekit.org.webrtc.VideoFrame
 import livekit.org.webrtc.VideoSink
 import livekit.org.webrtc.DefaultVideoDecoderFactory
 import livekit.org.webrtc.DefaultVideoEncoderFactory
 import livekit.org.webrtc.EglBase
 import livekit.org.webrtc.audio.JavaAudioDeviceModule
 
-private fun nativeEncoderCodecs(camera: Boolean): List<String> {
+private fun nativeEncoderCodecs(@Suppress("UNUSED_PARAMETER") camera: Boolean): List<String> {
     val egl = EglBase.create()
     return try {
-        (if(camera) DefaultVideoEncoderFactory(egl.eglBaseContext,true,true)
-         else livekit.org.webrtc.HardwareVideoEncoderFactory(egl.eglBaseContext,true,true))
+        // Report what the publish path can actually encode: the Room is created with
+        // DefaultVideoEncoderFactory, which prefers hardware codecs and falls back to
+        // software ones. Listing hardware-only codecs refused screen sharing on devices
+        // without a hardware H.264 encoder even though software encoding was available.
+        DefaultVideoEncoderFactory(egl.eglBaseContext,true,true)
             .supportedCodecs.map { it.name.lowercase() }
     } finally { egl.release() }
 }
 
 /** Credentials remain in memory, and every command is scoped to one Rust call id. */
 class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
-    private val encoderCodecs: (Boolean) -> List<String> = ::nativeEncoderCodecs) : VideoSink {
+    private val encoderCodecs: (Boolean) -> List<String> = ::nativeEncoderCodecs) {
+    // The encoder codec list only depends on the capture kind: cache it per bridge.
+    private val encoderCodecCache = HashMap<Boolean, List<String>>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    // Room disconnect/release can block the caller for tens of milliseconds. They run on
+    // this single worker when close() is called from the main thread; state detach and the
+    // cleanup ordering stay synchronous (the owner waits on the retired deferred).
+    private val teardownExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "flint-rtc-teardown").apply { isDaemon = true }
+    }
     // A close may have detached fields while screen-audio publish still owns a
     // native track. Later End must join that same teardown before finishing FGS.
     private val retiringMedia = java.util.concurrent.ConcurrentHashMap<String, CompletableDeferred<Unit>>()
@@ -80,19 +92,22 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
     private var localVideo: VideoTrack? = null
     @Volatile private var localFrame: ByteArray? = null
     private val localFrames = AtomicLong(0)
+    // Keep ownership validation and frame publication atomic with engine detachment.
+    private val frameLock = Any()
     private val lastLocalFrame = AtomicLong(0)
     private var localSink: VideoSink? = null
     private val previewEpoch = AtomicLong(0)
     private fun detachLocalPreview() {
         previewEpoch.incrementAndGet()
         localSink?.let { sink -> localVideo?.removeRenderer(sink) }; localSink = null; localVideo = null
-        localFrame = null; localFrames.set(0); lastLocalFrame.set(0)
+        synchronized(frameLock) { localFrame = null; localFrames.set(0); lastLocalFrame.set(0) }
     }
     private fun attachLocalPreview(track: VideoTrack) {
         detachLocalPreview()
         val epoch = previewEpoch.get()
+        val engine = videoEngine
         val sink = VideoSink { input ->
-            if (epoch == previewEpoch.get() && activity.isRtcPreviewVisible()) videoEngine?.preview(input)
+            if (epoch == previewEpoch.get() && activity.isRtcPreviewVisible()) engine?.preview(input)
         }
         localVideo = track; localSink = sink; track.addRenderer(sink)
     }
@@ -102,7 +117,12 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
         if (video !== next) {
             remoteSink?.let { sink -> video?.removeRenderer(sink) }
             video = next; frame.set(null)
-            val sink = next?.let { owner -> VideoSink { input -> if (video === owner) onFrame(input) } }
+            val engine = videoEngine
+            val sink = next?.let { owner ->
+                VideoSink { input ->
+                    if (video === owner && activity.isRtcPreviewVisible()) engine?.receive(input)
+                }
+            }
             remoteSink = sink
             if (sink != null) next?.addRenderer(sink)
         }
@@ -116,10 +136,15 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
     }
     private val lastFrame = AtomicLong(0)
     private var screenJob: Job? = null
-    private var screenWarmup: Job? = null
     private var screenTargetFps = 30
-    @Volatile private var screenWarmupComplete = false
     @Volatile private var streamAudio: StreamAudio? = null
+    @Volatile private var drainingStreamAudio: StreamAudio? = null
+    private var drainingAudioJob: Job? = null
+    internal var screenAudioFactory: (Room, MicrophoneGain, String) -> StreamAudio = { current, gain, callId ->
+        StreamAudio(activity, current, gain, callId, cleanupDiagnostics)
+    }
+    private data class PendingScreenAudio(val generation: Long, val track: VideoTrack, val bitrate: Int)
+    private var pendingScreenAudio: PendingScreenAudio? = null
     @Volatile private var microphoneWanted = false
     private var captureAudio = false
     private var screenAudioBitrate = 128000
@@ -139,15 +164,74 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
     private fun applyVolumes() { remoteSound.forEach { (track, source) ->
         (track as? io.livekit.android.room.track.RemoteAudioTrack)?.setVolume(if(source == Track.Source.SCREEN_SHARE_AUDIO) screenGain else voiceGain)
     } }
-    private suspend fun stopStreamAudio(current: Room) {
-        val old = synchronized(this) { streamAudio }
-        if (old != null) {
-            // End/replacement must still capture this owner while close is in
-            // SDK unpublish/dispose. Clearing first would let Room.release pass it.
-            old.close()
-            synchronized(this) { if (streamAudio === old) streamAudio = null }
-            applyMicrophone(current, microphoneWanted)
+    private fun retireStreamAudio(): StreamAudio? = synchronized(this) {
+        pendingScreenAudio = null
+        val old = streamAudio ?: return@synchronized null
+        if (old === drainingStreamAudio) return@synchronized null
+        // Keep the owner discoverable by End until native disposal has finished.
+        old.stopAcceptingCallbacks()
+        drainingStreamAudio = old
+        old
+    }
+
+    private suspend fun startStreamAudio(current: Room, callId: String, track: VideoTrack, bitrate: Int) {
+        val audio = synchronized(this) {
+            if (room !== current || id != callId) return
+            screenAudioFactory(current, microphoneGain, callId).also { streamAudio = it }
         }
+        audio.start(track, microphoneWanted, bitrate)
+    }
+
+    private fun drainStreamAudio(current: Room, old: StreamAudio) {
+        teardownExecutor.execute { old.close() }
+        val resume = scope.launch(start = CoroutineStart.LAZY) {
+            old.awaitClosed()
+            mediaMutex.withLock {
+                val next = synchronized(this@RealtimeBridge) {
+                    if (room !== current || streamAudio !== old) return@withLock
+                    streamAudio = null
+                    drainingStreamAudio = null
+                    pendingScreenAudio.also { pendingScreenAudio = null }
+                }
+                if (next != null && screenOwner == next.generation && captures.live("screen", next.generation)) {
+                    try {
+                        startStreamAudio(current, id, next.track, next.bitrate)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        if (room === current && captures.owns("screen", next.generation)) {
+                            failScreenCapture(current, next.generation, failure)
+                        }
+                    }
+                } else {
+                    try {
+                        applyMicrophone(current, microphoneWanted && !microphoneRequiresUserAction)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        synchronized(this@RealtimeBridge) {
+                            if (room === current) {
+                                microphoneWanted = false
+                                microphoneGain.muted = true
+                                activity.microphoneChanged(id, false)
+                                error = "Could not restore the microphone after screen sharing."
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        synchronized(this) {
+            if (room !== current || streamAudio !== old) {
+                resume.cancel()
+                return
+            }
+            drainingAudioJob = resume
+        }
+        resume.invokeOnCompletion {
+            synchronized(this) { if (drainingAudioJob === resume) drainingAudioJob = null }
+        }
+        resume.start()
     }
     @Volatile private var captures = CaptureFence()
     private val mediaMutex = Mutex()
@@ -228,10 +312,14 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
             check(current.localParticipant.setCameraEnabled(false))
             cameraOwner = 0
         } else {
-            screenWarmup?.cancel(); screenWarmup = null
-            stopStreamAudio(current)
-            check(current.localParticipant.setScreenShareEnabled(false))
-            screenOwner = 0
+            val audio = retireStreamAudio()
+            try {
+                check(current.localParticipant.setScreenShareEnabled(false))
+                screenOwner = 0
+            } finally {
+                // Video publication and the media mutex must not wait for PCM.
+                if (audio != null) drainStreamAudio(current, audio)
+            }
         }
         refreshPreview(current)
     }
@@ -305,12 +393,17 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
         )
     }
 
+    // Codec lists are fixed per device; enumerating them creates an EGL context and media
+    // codec factories, which must not happen on every join from the main thread.
+    @Volatile private var cachedCodecs: String? = null
+
     fun codecs(): String {
+        cachedCodecs?.let { return it }
         LiveKit.init(activity.applicationContext)
         val egl = EglBase.create()
         return try {
             org.json.JSONArray(DefaultVideoDecoderFactory(egl.eglBaseContext).supportedCodecs
-                .map { it.name.lowercase() }.distinct()).toString()
+                .map { it.name.lowercase() }.distinct()).toString().also { cachedCodecs = it }
         } finally { egl.release() }
     }
     @Synchronized fun request(action: String, payload: String): String {
@@ -325,7 +418,7 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
             .put("screenAudioActive",streamAudio?.active == true)
             .put("camera", captureState("camera")).put("screen", captureState("screen"))
             .put("staleCaptureCallbacks", captures.rejected).put("inputGainPercent",microphoneGain.percent)
-            .put("screenAudioCapture",streamAudio?.stats() ?: JSONObject()).put("screenWarmupComplete",screenWarmupComplete).put("screenTargetFps",screenTargetFps)
+            .put("screenAudioCapture",streamAudio?.stats() ?: JSONObject()).put("screenTargetFps",screenTargetFps)
             .put("microphonePrivacyEpoch", microphonePrivacyEpoch.get())
             .put("microphoneRequiresUserAction", microphoneRequiresUserAction)
             .put("microphoneFailureRequest", microphoneFailureRequest)
@@ -375,8 +468,16 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                 activity.stopMicrophoneForCall()
                 LiveKit.init(activity.applicationContext)
                 lateinit var engine: AndroidVideoEngine
-                engine = AndroidVideoEngine(remote = { pixels -> if (videoEngine === engine) frame.set(pixels) },
-                    local = { pixels -> if (videoEngine === engine) { localFrame = pixels; localFrames.incrementAndGet() } },
+                engine = AndroidVideoEngine(remote = { pixels ->
+                    synchronized(frameLock) { if (videoEngine === engine) frame.set(pixels) }
+                }, local = { pixels ->
+                    synchronized(frameLock) {
+                        if (videoEngine === engine) {
+                            localFrame = pixels
+                            localFrames.incrementAndGet()
+                        }
+                    }
+                },
                     diagnostics = cleanupDiagnostics)
                 val next = try { LiveKit.create(activity.applicationContext, overrides = LiveKitOverrides(
                     eglBase = engine.rootEgl(),
@@ -402,7 +503,8 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                         next.release(); engine.close(); return@launch
                     }
                     (next.lkObjects.audioDeviceModule as? JavaAudioDeviceModule)?.setAudioRecordEnabled(false)
-                    room = next; videoEngine = engine
+                    room = next
+                    synchronized(frameLock) { videoEngine = engine }
                 }
                 eventJob = scope.launch {
                     next.events.collect { event ->
@@ -477,17 +579,20 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
         }
         if(action == "rtcVideo") {
             val current=room ?: return "ERROR:Wait for the media connection."
-            val send = encoderCodecs(data.optBoolean("camera"))
+            val camera = data.optBoolean("camera")
+            val send = encoderCodecCache.getOrPut(camera) { encoderCodecs(camera) }
             val requested=data.getString("codec")
             val receivers=current.remoteParticipants.values.map { peer ->
                 peer.attributes["orbitchat_video_receive_codecs"]?.split(',') ?: if(requested=="h264") listOf("h264") else emptyList()
             }
-            fun common(codec:String)=receivers.isNotEmpty() && codec in send && receivers.all{codec in it}
-            val selected=if(common(requested)) requested else if(common("h264")) "h264" else {
+            fun common(codec:String)=codec in send && (receivers.isEmpty() || receivers.all{codec in it})
+            // Prefer the requested codec, then the remaining widely supported ones. Devices
+            // without a hardware H.264 encoder (emulators) can still publish VP8/VP9.
+            val selected=listOf(requested,"h264","vp8","vp9").distinct().firstOrNull(::common) ?: run {
                 captures.complete(source, requestGeneration, "failed")
                 return "ERROR:No confirmed common codec. Select H.264 or update the receiver."
             }
-            fallback=if(selected!=requested) "Requested codec has no common Android hardware encoder; using H.264." else ""
+            fallback=if(selected!=requested) "Requested codec is unavailable; using ${selected.uppercase()}." else ""
             data.put("selectedCodec",selected)
         }
         val operation: suspend () -> Unit = operation@ {
@@ -529,11 +634,12 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                             }
                             val audio=streamAudio
                             if(audio?.active==true) audio.microphone(enabled)
-                            else applyMicrophone(current, enabled)
+                            else if (drainingStreamAudio == null) applyMicrophone(current, enabled)
                             if (room !== current || commandEpoch != connectionEpoch.get() || muteIntent != microphoneIntent.get()) return@withLock
                             if (enabled && commandTransport != transportEpoch.get()) {
                                 microphoneGain.muted = true
-                                if (audio?.active == true) audio.microphone(false) else applyMicrophone(current,false)
+                                if (audio?.active == true) audio.microphone(false)
+                                else if (drainingStreamAudio == null) applyMicrophone(current,false)
                                 microphoneWanted = false
                                 microphoneFailureRequest = data.optLong("muteRequest")
                                 error = "Call reconnected during microphone activation. Tap Unmute again."
@@ -564,6 +670,17 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                                 microphoneGain.processing = settings
                             }
                         }
+                        "rtcCameraSwitch" -> {
+                            if (!connected || commandTransport != transportEpoch.get() ||
+                                !activity.isRtcPreviewVisible() ||
+                                !captures.owns("camera", requestGeneration) ||
+                                captures.state("camera").phase != "active") return@withLock
+                            val track = current.localParticipant.getTrackPublication(Track.Source.CAMERA)
+                                ?.track as? LocalVideoTrack ?: return@withLock
+                            val position = if (track.options.position == CameraPosition.FRONT)
+                                CameraPosition.BACK else CameraPosition.FRONT
+                            track.switchCamera(position = position)
+                        }
                         "rtcVideo" -> {
                             if (!captures.starting(source, requestGeneration)) return@withLock
                             // Replacement is explicit and limited to this source; the other source stays published.
@@ -574,14 +691,26 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                                 captureAudio = data.optBoolean("captureAudio", false)
                                 screenAudioBitrate = data.optInt("audioBitrate",128000)
                             }
-                            val dimensions=data.getString("resolution").split('x').mapNotNull{it.toIntOrNull()}
-                            val fps=data.getInt("fps").coerceIn(1,120)
-                            if (!camera) { screenTargetFps=fps;screenWarmupComplete=false }
-                            val width=dimensions.getOrNull(0) ?: if(camera)1280 else 0
-                            val height=dimensions.getOrNull(1) ?: if(camera)720 else 0
+                            val dimensions = data.getString("resolution").split('x').map { it.toIntOrNull() }
+                            val fps = data.getInt("fps").coerceIn(1, 120)
+                            var width = dimensions.getOrNull(0) ?: if (camera) 1280 else 0
+                            var height = dimensions.getOrNull(1) ?: if (camera) 720 else 0
+                            val adaptOutput = width > 0 && height > 0
+                            if (!camera) {
+                                screenTargetFps = fps
+                                if (!adaptOutput) {
+                                    // LiveKit needs positive dimensions to select sender encodings.
+                                    // Its screen capturer takes longest side first and handles rotation.
+                                    val display = activity.displayMetrics()
+                                    val hasDisplaySize = display.widthPixels > 0 && display.heightPixels > 0
+                                    width = if (hasDisplaySize) maxOf(display.widthPixels, display.heightPixels) else 1280
+                                    height = if (hasDisplaySize) minOf(display.widthPixels, display.heightPixels) else 720
+                                }
+                            }
                             val capture=LocalVideoTrackOptions(isScreencast=!camera,
                                 deviceId=data.optString("device").takeIf{camera&&it.isNotEmpty()},
-                                captureParams=VideoCaptureParameter(width,height,if(camera)fps else minOf(fps,15),width!=0))
+                                position=if(data.optString("position")=="back") io.livekit.android.room.track.CameraPosition.BACK else io.livekit.android.room.track.CameraPosition.FRONT,
+                                captureParams=VideoCaptureParameter(width, height, fps, adaptOutput))
                             val publish=VideoTrackPublishDefaults(videoCodec=data.getString("selectedCodec"),simulcast=false,
                                 videoEncoding=VideoEncoding(data.optInt("bitrate").takeIf{it>0} ?: 5000000,fps))
                             if(camera){current.localParticipant.videoTrackCaptureDefaults=capture;current.localParticipant.videoTrackPublishDefaults=publish}
@@ -595,7 +724,10 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                                     if (captures.state(source).phase == "stopping") captures.complete(source,requestGeneration,"idle")
                                     return@withLock
                                 }
-                                check(current.localParticipant.isCameraEnabled) { "Camera is not published" }
+                                // isCameraEnabled mirrors an asynchronously updated StateFlow and is
+                                // still false right after a successful publication: check the
+                                // synchronous publication instead.
+                                check(current.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track != null) { "Camera is not published" }
                                 captures.complete(source, requestGeneration, "active")
                                 refreshPreview(current)
                             } else {
@@ -638,6 +770,7 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
         }
         val control = when (action) {
             "rtcVideo", "rtcVideoStop" -> source
+            "rtcCameraSwitch" -> "camera"
             "rtcMute" -> "microphone"
             "rtcVolumes" -> "volumes"
             "rtcProcessing" -> "processing"
@@ -720,8 +853,14 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                     val track = current.localParticipant.getTrackPublication(Track.Source.SCREEN_SHARE)?.track as? VideoTrack
                         ?: error("Screen track unavailable")
                     if(captureAudio) {
-                        val audio=StreamAudio(activity,current,microphoneGain,callId,cleanupDiagnostics); streamAudio=audio
-                        audio.start(track,microphoneWanted,screenAudioBitrate)
+                        val deferred = synchronized(this@RealtimeBridge) {
+                            if (room !== current || epoch != connectionEpoch.get()) return@withLock
+                            if (drainingStreamAudio == null) false else {
+                                pendingScreenAudio = PendingScreenAudio(request, track, screenAudioBitrate)
+                                true
+                            }
+                        }
+                        if (!deferred) startStreamAudio(current, callId, track, screenAudioBitrate)
                         if (room !== current || epoch != connectionEpoch.get()) return@withLock
                         if (!captures.starting("screen",request)) {
                             stopSource(current,"screen")
@@ -731,36 +870,22 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                     }
                     captures.complete("screen",request,"active")
                     refreshPreview(current)
-                    screenWarmup=scope.launch {
-                        delay(2000)
-                        mediaMutex.withLock {
-                            if(room === current && callId == id && epoch == connectionEpoch.get() && screenOwner == request && captures.live("screen",request)) {
-                                val screen=track as? io.livekit.android.room.track.LocalVideoTrack
-                                if(screen!=null) {
-                                    val metrics=activity.displayMetrics()
-                                    val parameters=screen.options.captureParams
-                                    val portrait=metrics.widthPixels<metrics.heightPixels
-                                    val width=if(parameters.width==0)metrics.widthPixels else if(portrait)parameters.height else parameters.width
-                                    val height=if(parameters.height==0)metrics.heightPixels else if(portrait)parameters.width else parameters.height
-                                    screen.options=screen.options.copy(captureParams=parameters.copy(maxFps=screenTargetFps))
-                                    screen.capturer.changeCaptureFormat(width,height,screenTargetFps)
-                                    screenWarmupComplete=true
-                                }
-                            }
-                        }
-                    }
                     error = ""
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: Exception) {
                     if(room === current && epoch == connectionEpoch.get()) {
-                        stopSource(current,"screen")
-                        captures.complete("screen",request,"failed")
-                        error = if(failure is MicrophoneProcessingUnavailable) failure.message.orEmpty()
-                            else "Screen sharing audio/video could not start. Check capture and audio permissions."
+                        failScreenCapture(current, request, failure)
                     }
                 }
             }
         }
+    }
+
+    private suspend fun failScreenCapture(current: Room, request: Long, failure: Exception) {
+        stopSource(current, "screen")
+        captures.complete("screen", request, "failed")
+        error = if (failure is MicrophoneProcessingUnavailable) failure.message.orEmpty()
+            else "Screen sharing audio/video could not start. Check capture and audio permissions."
     }
     // Validate and dispatch together: an old callback waiting for this monitor
     // must not apply close/reconnect to a replacement that acquired it first.
@@ -820,7 +945,24 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
     @Synchronized internal fun reconnected() { if (room != null && id.isNotEmpty()) { connected = true; activity.transportChanged(id, false) } }
     fun isConnected(): Boolean = connected
     fun frame(): ByteArray? = frame.getAndSet(null)
-    fun localFrame(): ByteArray? = if(activity.isRtcPreviewVisible()) localFrame else null
+    fun recycleFrame(buffer: ByteArray) { videoEngine?.recycleFrame(buffer) }
+    fun localFrame(): ByteArray? {
+        if (!activity.isRtcPreviewVisible()) return null
+        // The same camera frame stays in the field until the next one arrives:
+        // hand it out once so the caller does not re-copy identical pixels.
+        // The counter pair is reset from other threads, so read it under a lock.
+        synchronized(frameLock) {
+            val current = localFrames.get()
+            if (current == lastLocalFrame.get()) return null
+            lastLocalFrame.set(current)
+            return localFrame
+        }
+    }
+    private fun onMainThread() = Thread.currentThread().name == "main"
+    private fun logTeardown(message: String) {
+        // Diagnostics must never break teardown (android.util.Log is not mocked on the JVM).
+        try { android.util.Log.i("FlintCall", message) } catch (_: Exception) { }
+    }
     private fun stats(report:livekit.org.webrtc.RTCStatsReport,sender:Boolean):String {
         val out=report.statsMap.values.firstOrNull{it.type==(if(sender)"outbound-rtp" else "inbound-rtp") && it.members["kind"]=="video"} ?: return "{}"
         val values=out.members;val codec=report.statsMap[values["codecId"] as? String]?.members?.get("mimeType")
@@ -831,7 +973,6 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
         }
         return result.toString()
     }
-    override fun onFrame(input: VideoFrame) { if(activity.isRtcPreviewVisible()) videoEngine?.receive(input) }
     @Synchronized fun closeIfOwned(owner: String) { if (owner.isNotEmpty() && id == owner) close() }
     @Synchronized internal fun closeIfOwned(owner: String, completed: () -> Unit) {
         if (owner.isNotEmpty() && id == owner) close(completed)
@@ -839,6 +980,7 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
     }
     @Synchronized fun close() = close {}
     private fun close(completed: () -> Unit) {
+        val started = (System.nanoTime() / 1_000_000)
         val closing = id
         if (closing.isNotEmpty()) closedId = closing
         val retired = CompletableDeferred<Unit>()
@@ -851,7 +993,11 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                     retired.complete(Unit)
                     if (closing.isNotEmpty()) retiringMedia.remove(closing, retired)
                 }.step("owner.complete", action = completed).run()
+            logTeardown("teardown_worker_ms=${(System.nanoTime() / 1_000_000) - started} " +
+                "thread=${Thread.currentThread().name}")
         }
+        logTeardown("teardown_main_ms=${(System.nanoTime() / 1_000_000) - started} " +
+            "thread=${Thread.currentThread().name}")
     }
     private fun releaseResources(completed: () -> Unit = {}) {
         // Retire before any external operation. Detach ALL fields before SDK callbacks
@@ -859,21 +1005,32 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
         microphoneGain.retire()
         microphoneIntent.incrementAndGet(); previewEpoch.incrementAndGet()
         val oldCaptures = captures
-        val warmup = screenWarmup; screenWarmup = null
         val screen = screenJob; screenJob = null
+        val deferredAudio = drainingAudioJob; drainingAudioJob = null
         val events = eventJob; eventJob = null
         val cancellation = microphoneCancellation; microphoneCancellation = CompletableDeferred()
         val permission = microphonePermission; microphonePermission = null
         val preview = localVideo; val previewSink = localSink; localVideo = null; localSink = null
         val remote = video; val sink = remoteSink; video = null; remoteSink = null
         val audio = streamAudio; streamAudio = null
+        drainingStreamAudio = null
+        pendingScreenAudio = null
+        audio?.stopAcceptingCallbacks()
         val sound = remoteSound.keys.toList(); remoteSound.clear()
         val previousRoom = room; room = null
-        val engine = videoEngine; videoEngine = null
-        remoteVideos.clear(); localFrame = null; localFrames.set(0); lastLocalFrame.set(0)
+        val engine = synchronized(frameLock) {
+            val retired = videoEngine
+            videoEngine = null
+            frame.set(null)
+            localFrame = null
+            localFrames.set(0)
+            lastLocalFrame.set(0)
+            retired
+        }
+        remoteVideos.clear()
         receivedScreenFrames.set(0); receivedScreenNonzero.set(0)
         microphoneWanted = false; microphoneFailureRequest = 0L; appliedInputId = ""
-        connected = false; remoteVideo = false; remoteAudioTracks = 0; frame.set(null)
+        connected = false; remoteVideo = false; remoteAudioTracks = 0
         id = ""; cameraOwner = 0; screenOwner = 0
         senderStats = "{}"; receiverStats = "{}"; fallback = ""
         var admDisabled = false
@@ -884,14 +1041,13 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                 admDisabled = true
             }
             .step("capture.invalidate") { oldCaptures.close() }
-            .step("warmup.cancel") { warmup?.cancel() }
             .step("screen.cancel") { screen?.cancel() }
+            .step("screen.audio.cancel") { deferredAudio?.cancel() }
             .step("microphone.cancel") { cancellation.complete(Unit) }
             .step("permission.cancel") { permission?.complete(false) }
             .step("events.cancel") { events?.cancel() }
             .step("preview.remove", retry = true) { if (previewSink != null) preview?.removeRenderer(previewSink) }
             .step("renderer.remove", retry = true) { if (sink != null) remote?.removeRenderer(sink) }
-            .step("stream.close") { audio?.close() }
         sound.forEach { track -> cleanup.step("sink.remove", retry = true) { track.removeSink(screenAudioSink) } }
         cleanup.run()
         val release = SdkCleanup(cleanupDiagnostics).step("room.disconnect", retry = true) { previousRoom?.disconnect() }
@@ -905,9 +1061,30 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
             }
             .step("engine.close") { engine?.close() }
             .step("media.complete", action = completed)
-        // Prefix cleanup (PCM/capturer/ADM/sinks) has completed. No Room/token or
-        // FGS teardown may overtake an unfinished publish's disposal owner.
-        if (audio == null) release.run() else audio.beforeRoomRelease { release.run() }
+        // No Room/token or FGS teardown may overtake an accepted PCM callback
+        // or an unfinished publication's disposal owner.
+        val pending: () -> Unit = {
+            var screenTrack: VideoTrack? = null
+            var stopped = false
+            SdkCleanup(cleanupDiagnostics)
+                .step("screen.video.unpublish") {
+                    previousRoom?.localParticipant?.let { participant ->
+                        screenTrack = participant.getTrackPublication(Track.Source.SCREEN_SHARE)?.track as? VideoTrack
+                        screenTrack?.let { participant.unpublishTrack(it, true) }
+                    }
+                    stopped = true
+                }
+                .step("screen.video.disable", retry = true) {
+                    if (!stopped) screenTrack?.enabled = false
+                }
+                .step("stream.close") { audio?.close() }.run()
+            if (audio == null) release.run() else audio.beforeRoomRelease { release.run() }
+        }
+        val syncStarted = (System.nanoTime() / 1_000_000)
+        if (onMainThread()) teardownExecutor.execute(pending)
+        else pending()
+        logTeardown("teardown_sync_ms=${(System.nanoTime() / 1_000_000) - syncStarted} " +
+            "offloaded=${onMainThread()}")
     }
     fun destroy() { close(); controls.values.forEach { it.close() }; scope.cancel() }
 }

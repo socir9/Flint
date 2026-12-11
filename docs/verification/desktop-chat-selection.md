@@ -1,5 +1,13 @@
 ## Test Evidence
 
+The original results below cover the standalone selection feature. For the
+0.2.31 integration, the selection test uses the same history projection as the
+desktop client. It checks text cutoffs in both drag directions, the shared
+clipboard, and clearing selection when changing conversation. The history
+suite covers retained row measurements and rejects actions on replaced rows.
+
+Run the combined suite with `cargo test --locked --manifest-path screenshare/Cargo.toml --test chat-hover --test chat-history-scale -- --test-threads=1`.
+
 ```json
 {
   "version": 1,

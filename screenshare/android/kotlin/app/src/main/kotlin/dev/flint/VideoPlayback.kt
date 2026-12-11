@@ -25,14 +25,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun VideoPlayback(file: Attachment, model: FlintModel, modifier: Modifier) {
-    var local by remember(file) { mutableStateOf<File?>(null) }
+internal fun VideoPlayback(media: MediaFile, model: FlintModel, modifier: Modifier) {
+    val file = media.attachment
+    val local = media.file
     var downloadRequested by remember(file) { mutableStateOf(false) }
     var downloadError by remember(file) { mutableStateOf(false) }
     LaunchedEffect(file, downloadRequested) {
         if (!downloadRequested) return@LaunchedEffect
         try {
-            local = model.videoFile(file)
+            model.videoFile(file)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

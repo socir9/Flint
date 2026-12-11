@@ -133,8 +133,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let hub = backend::Hub::new(config_dir().join("screenshare")).map_err(std::io::Error::other)?;
     let _profile_lock = profile_lock::ProfileLock::acquire(&hub.profile)?;
     #[cfg(target_os = "linux")]
-    let _updater_profile_lock =
-        profile_lock::ProfileLock::acquire(&profile_lock::updater_profile_directory()?)?;
+    let _updater_profile_lock = updates::linux_update_profile().and_then(|(_, directory)| {
+        profile_lock::ProfileLock::acquire_updater(&directory).map_err(|error| error.to_string())
+    });
+    #[cfg(target_os = "linux")]
+    let updater_unavailable = _updater_profile_lock.as_ref().err().cloned();
+    #[cfg(not(target_os = "linux"))]
+    let updater_unavailable: Option<String> = None;
+    if let Some(error) = &updater_unavailable {
+        if args.iter().any(|arg| arg == "--update-ready") {
+            return Err(std::io::Error::other(error.clone()).into());
+        }
+    }
     diagnostics::initialize(&hub.profile)?;
     diagnostics::install_panic_hook();
     diagnostics::record(
@@ -191,6 +201,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _updates = updates::setup_with_activity_guard(
         &app,
         std::sync::Arc::new(move || weak_hub.upgrade().is_some_and(|hub| hub.pending_work())),
+        updater_unavailable,
     );
     let weak = app.as_weak();
     let profile_hub = hub.clone();
