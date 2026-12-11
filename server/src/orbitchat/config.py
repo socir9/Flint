@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     auth_rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
     auth_ip_rate_limit_attempts: int = Field(default=100, ge=1, le=10000)
     registration_global_rate_limit_attempts: int = Field(default=100, ge=1, le=10000)
+    message_budget_mode: Literal["off", "observe", "enforce"] = "off"
+    message_budget_attempts: int = Field(default=60, ge=1, le=100_000)
+    message_budget_window_seconds: int = Field(default=60, ge=1, le=3600)
     invite_rate_limit_attempts: int = Field(default=20, ge=1, le=100)
     invite_rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
 

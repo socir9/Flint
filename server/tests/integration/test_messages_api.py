@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
-from uuid import uuid4
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
+from orbitchat.app import create_app
 from orbitchat.config import Settings
 from orbitchat.core.pagination import encode_cursor
 from orbitchat.db.models import Message, OutboxEvent, Permission, ReadState
@@ -733,3 +734,84 @@ def test_direct_messages_respect_blocks_and_membership(api_client: TestClient) -
         ).status_code
         == 200
     )
+
+
+async def test_history_cursor_keeps_tied_timestamps_and_deleted_rows(
+    api_client: TestClient, integration_settings: Settings
+) -> None:
+    owner, _ = _account(api_client, "tied.owner")
+    member, _ = _account(api_client, "tied.reader")
+    server_id, channel, _ = _community_with_member(api_client, owner, member)
+    headers = authorization(owner)
+    other = api_client.post(
+        f"/api/v1/servers/{server_id}/channels",
+        headers=headers,
+        json={"type": "text", "name": "other"},
+    ).json()["id"]
+    ids = [
+        _message(api_client, channel, owner, str(i), f"history-{i}").json()["id"] for i in range(5)
+    ]
+    elsewhere = _message(api_client, other, owner, "different scope", "different").json()["id"]
+    assert api_client.delete(f"/api/v1/messages/{ids[2]}", headers=headers).status_code == 204
+    database = Database(integration_settings)
+    try:
+        async with database.sessions() as session:
+            await session.execute(
+                update(Message)
+                .where(Message.id.in_([UUID(message_id) for message_id in [*ids, elsewhere]]))
+                .values(created_at=datetime(2026, 12, 1, tzinfo=UTC))
+            )
+            await session.commit()
+    finally:
+        await database.close()
+
+    url = f"/api/v1/channels/{channel}/messages"
+    all_items: list[str] = []
+    cursor = None
+    for _ in range(3):
+        params = {"limit": "2"}
+        if cursor:
+            params["cursor"] = cursor
+        page = api_client.get(url, headers=authorization(member), params=params)
+        assert page.status_code == 200, page.text
+        body = page.json()
+        all_items.extend(item["id"] for item in body["items"])
+        cursor = body["next_cursor"]
+    assert all_items == sorted(ids, reverse=True)
+    assert elsewhere not in all_items
+    assert cursor is None
+
+
+@pytest.mark.parametrize(("mode", "expected"), [("observe", 201), ("enforce", 429)])
+def test_mutation_budget_is_shared_by_devices_and_exact_retry_is_free(
+    integration_settings: Settings, mode: str, expected: int
+) -> None:
+    settings = integration_settings.model_copy(
+        update={"message_budget_mode": mode, "message_budget_attempts": 1}
+    )
+    with TestClient(create_app(settings)) as client:
+        owner, _ = _account(client, "budget.owner")
+        member, _ = _account(client, "budget.peer")
+        _, channel, _ = _community_with_member(client, owner, member)
+        login = client.post(
+            "/api/v1/auth/login",
+            json={
+                "username": "budget.owner",
+                "password": PASSWORD,
+                "device_name": "other device",
+            },
+        )
+        assert login.status_code == 200, login.text
+        second_device = login.json()["access_token"]
+        first = _message(client, channel, owner, "first", "first")
+        assert first.status_code == 201
+        second = _message(client, channel, second_device, "second", "second")
+        assert second.status_code == expected
+        if mode == "enforce":
+            assert second.json()["error"]["code"] == "message_budget_exceeded"
+            assert int(second.headers["retry-after"]) >= 1
+        exact = _message(client, channel, second_device, "first", "first")
+        assert exact.status_code == 200
+        assert exact.json()["id"] == first.json()["id"]
+        independent = _message(client, channel, member, "other account", "other")
+        assert independent.status_code == 201

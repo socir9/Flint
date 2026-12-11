@@ -1,20 +1,25 @@
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from math import ceil
 from uuid import UUID
 
-from sqlalchemy import and_, exists, func, or_, select, text
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
+from sqlalchemy import and_, exists, func, or_, select, text, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from orbitchat.adapters.redis import RedisAdapter
 from orbitchat.audit.service import add_audit_event
 from orbitchat.auth.service import AuthContext
 from orbitchat.communities.common import highest_role_position
 from orbitchat.config import Settings
 from orbitchat.core.errors import ApiError
 from orbitchat.core.ids import uuid7
+from orbitchat.core.metrics import HttpMetrics
 from orbitchat.core.pagination import decode_cursor, encode_cursor
 from orbitchat.db.models import (
     AccountState,
@@ -103,9 +108,49 @@ def member_timed_out(until: datetime) -> ApiError:
 
 
 class MessageService:
-    def __init__(self, session: AsyncSession, settings: Settings) -> None:
+    def __init__(
+        self, session: AsyncSession, settings: Settings, *, budget_store: RedisAdapter | None = None
+    ) -> None:
         self.session = session
         self.settings = settings
+        self.budget_store = budget_store
+
+    async def _account_budget(self, user_id: UUID) -> None:
+        mode = self.settings.message_budget_mode
+        if mode == "off":
+            return
+        store = self.budget_store
+        if store is None:
+            raise RuntimeError("message mutation budget has no shared store")
+        metrics = self.session.info.get("metrics")
+        try:
+            async with asyncio.timeout(min(0.5, self.settings.dependency_timeout_seconds)):
+                allowed, remaining = await store.rate_limit(
+                    f"message-budget:{user_id}",
+                    self.settings.message_budget_attempts,
+                    self.settings.message_budget_window_seconds,
+                )
+        except (OSError, RedisConnectionError, RedisTimeoutError) as exc:
+            if isinstance(metrics, HttpMetrics):
+                metrics.increment("message_budget_unavailable_total")
+            if mode == "enforce":
+                raise ApiError(
+                    503, "message_budget_unavailable", "Message budget is temporarily unavailable"
+                ) from exc
+            return
+        if allowed:
+            return
+        if isinstance(metrics, HttpMetrics):
+            metrics.increment("message_budget_exceeded_total")
+        if mode == "enforce":
+            retry_after = max(1, remaining)
+            raise ApiError(
+                429,
+                "message_budget_exceeded",
+                "Wait before changing messages again",
+                {"retry_after_seconds": retry_after},
+                headers={"Retry-After": str(retry_after)},
+            )
 
     async def channel_scope(
         self,
@@ -590,6 +635,8 @@ class MessageService:
             if existing is None:  # pragma: no cover - unique index invariant
                 raise RuntimeError("idempotent message lookup failed")
             return await self._replay(existing, payload)
+        # Exact and concurrent retries return before reserving another slot.
+        await self._account_budget(context.user.id)
         message = await self.session.get(Message, inserted_id)
         if message is None:  # pragma: no cover - returned by insert
             raise RuntimeError("message insert failed")
@@ -646,10 +693,7 @@ class MessageService:
         statement = select(Message).where(Message.scope_key == scope.key)
         if after_time is not None and after_id is not None:
             statement = statement.where(
-                or_(
-                    Message.created_at < after_time,
-                    and_(Message.created_at == after_time, Message.id < after_id),
-                )
+                tuple_(Message.created_at, Message.id) < tuple_(after_time, after_id)
             )
         messages = list(
             (
@@ -691,6 +735,7 @@ class MessageService:
             raise member_timed_out(scope.timeout_until)
         if message.deleted_at is not None:
             raise ApiError(409, "message_deleted", "Deleted messages cannot be edited")
+        await self._account_budget(context.user.id)
         now = datetime.now(UTC)
         message.content = content
         message.edited_at = now
@@ -774,6 +819,8 @@ class MessageService:
             await self._ensure_author_moderatable(permissions, message.author_id)
         if message.deleted_at is not None:
             return
+        if own and not moderator_request:
+            await self._account_budget(context.user.id)
         now = datetime.now(UTC)
         message.content = None
         message.deleted_at = now
@@ -869,6 +916,7 @@ class MessageService:
             .returning(MessageReaction.created_at)
         )
         if inserted is not None:
+            await self._account_budget(context.user.id)
             message.reactions_revision += 1
             await self.session.flush()
             snapshot = await self._response(message)
@@ -931,6 +979,7 @@ class MessageService:
         )
         if reaction is None:
             raise ApiError(404, "reaction_not_found", "Reaction not found")
+        await self._account_budget(context.user.id)
         await self.session.delete(reaction)
         message.reactions_revision += 1
         await self.session.flush()

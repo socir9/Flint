@@ -5669,6 +5669,33 @@ paths:
                   code: validation_failed
                   message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Account message budget or channel slowmode. Retry-After is in seconds.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: rate_limited
+                  message: Account message budget or channel slowmode. Retry-After is in seconds.
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Account message budget unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Account message budget unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
         '200':
           description: Exact idempotent replay
           content:
@@ -5709,17 +5736,6 @@ paths:
                     codec: opus
                     mime_type: audio/ogg
                     waveform: null
-        '429':
-          description: Channel slowmode wait; Retry-After in seconds
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorEnvelope'
-              example:
-                error:
-                  code: rate_limited
-                  message: Channel slowmode wait; Retry-After in seconds
-                  request_id: 019f5b20-0000-7000-8000-000000000001
         '413':
           description: Request body exceeds the configured global limit
           content:
@@ -6008,6 +6024,33 @@ paths:
                   code: validation_failed
                   message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Account message budget or channel slowmode. Retry-After is in seconds.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: rate_limited
+                  message: Account message budget or channel slowmode. Retry-After is in seconds.
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Account message budget unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Account message budget unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
         '200':
           description: Exact idempotent replay
           content:
@@ -6048,17 +6091,6 @@ paths:
                     codec: opus
                     mime_type: audio/ogg
                     waveform: null
-        '429':
-          description: Channel slowmode wait; Retry-After in seconds
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorEnvelope'
-              example:
-                error:
-                  code: rate_limited
-                  message: Channel slowmode wait; Retry-After in seconds
-                  request_id: 019f5b20-0000-7000-8000-000000000001
         '413':
           description: Request body exceeds the configured global limit
           content:
@@ -6939,6 +6971,33 @@ paths:
                   code: validation_failed
                   message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Account message budget exceeded. Retry-After is in seconds.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: rate_limited
+                  message: Account message budget exceeded. Retry-After is in seconds.
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Account message budget unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Account message budget unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
         '413':
           description: Request body exceeds the configured global limit
           content:
@@ -7033,6 +7092,33 @@ paths:
                 error:
                   code: validation_failed
                   message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Account message budget exceeded. Retry-After is in seconds.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: rate_limited
+                  message: Account message budget exceeded. Retry-After is in seconds.
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Account message budget unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Account message budget unavailable
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /messages/{message_id}/moderator-delete:
     post:
@@ -7239,6 +7325,33 @@ paths:
                 error:
                   code: validation_failed
                   message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Account message budget exceeded. Retry-After is in seconds.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: rate_limited
+                  message: Account message budget exceeded. Retry-After is in seconds.
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Account message budget unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Account message budget unavailable
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '413':
           description: Request body exceeds the configured global limit
@@ -7462,6 +7575,33 @@ paths:
                 error:
                   code: validation_failed
                   message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Account message budget exceeded. Retry-After is in seconds.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: rate_limited
+                  message: Account message budget exceeded. Retry-After is in seconds.
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Account message budget unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Account message budget unavailable
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /channels/{channel_id}/read-state:
     get:
@@ -9342,9 +9482,41 @@ paths:
           type: string
           format: uuid
           title: Upload Id
+      - name: Range
+        in: header
+        required: true
+        description: One byte range, at most 1 MiB.
+        schema:
+          type: string
+      - name: If-Range
+        in: header
+        required: false
+        description: Playback ETag from metadata or a previous block.
+        schema:
+          type: string
       responses:
-        '200':
-          description: Successful Response
+        '206':
+          description: One playback block, at most 1 MiB; X-Block-SHA256 verifies its bytes
+          headers:
+            Content-Range:
+              description: Returned byte range and representation size.
+              schema:
+                type: string
+            ETag:
+              description: Strong validator for this playback representation.
+              schema:
+                type: string
+            X-Block-SHA256:
+              description: Lowercase hexadecimal SHA-256 of the response body.
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{64}$
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+              example: example
         '401':
           description: Authentication required
           content:
@@ -9433,14 +9605,6 @@ paths:
                   code: service_unavailable
                   message: Storage or scanner unavailable
                   request_id: 019f5b20-0000-7000-8000-000000000001
-        '206':
-          description: One playback block, at most 1 MiB; X-Block-SHA256 verifies its bytes
-          content:
-            application/octet-stream:
-              schema:
-                type: string
-                format: binary
-              example: example
         '412':
           description: Playback validator changed
           content:

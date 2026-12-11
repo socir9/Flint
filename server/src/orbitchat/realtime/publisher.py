@@ -87,12 +87,16 @@ class OutboxPublisher:
         self._retry_after = {user: due for user, due in self._retry_after.items() if due > now}
         async with self.database.sessions() as discovery:
             if self.metrics is not None and now >= self._metrics_due:
-                pending = await discovery.scalar(
-                    select(func.count())
-                    .select_from(OutboxEvent)
-                    .where(OutboxEvent.published_at.is_(None))
-                )
-                self.metrics.gauge("outbox_pending_events", float(pending or 0))
+                pending, oldest = (
+                    await discovery.execute(
+                        select(func.count(), func.min(OutboxEvent.occurred_at)).where(
+                            OutboxEvent.published_at.is_(None)
+                        )
+                    )
+                ).one()
+                self.metrics.gauge("outbox_pending_events", float(pending))
+                oldest_age = (datetime.now(UTC) - oldest).total_seconds() if oldest else 0.0
+                self.metrics.gauge("outbox_oldest_pending_seconds", oldest_age)
                 self._metrics_due = now + 5.0
             statement = (
                 select(OutboxEvent.recipient_user_id)

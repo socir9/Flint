@@ -8,6 +8,7 @@ from fastapi import APIRouter, Header, Query, Response, status
 
 from orbitchat.api.dependencies import (
     AuthDependency,
+    RedisDependency,
     RequestIdDependency,
     SessionDependency,
     SettingsDependency,
@@ -52,10 +53,22 @@ IdempotencyKey = Annotated[
     ),
 ]
 PageLimit = Annotated[int, Query(ge=1, le=100)]
-CREATE_RESPONSES: dict[int | str, dict[str, Any]] = {
+MUTATION_RESPONSES: dict[int | str, dict[str, Any]] = {
     **ERRORS,
+    429: {
+        "model": ErrorEnvelope,
+        "description": "Account message budget exceeded. Retry-After is in seconds.",
+        "headers": {"Retry-After": {"schema": {"type": "integer", "minimum": 1}}},
+    },
+    503: {"model": ErrorEnvelope, "description": "Account message budget unavailable"},
+}
+CREATE_RESPONSES: dict[int | str, dict[str, Any]] = {
+    **MUTATION_RESPONSES,
     200: {"model": MessageResponse, "description": "Exact idempotent replay"},
-    429: {"model": ErrorEnvelope, "description": "Channel slowmode wait; Retry-After in seconds"},
+    429: {
+        **MUTATION_RESPONSES[429],
+        "description": "Account message budget or channel slowmode. Retry-After is in seconds.",
+    },
 }
 
 
@@ -94,10 +107,11 @@ async def create_direct_message(
     context: AuthDependency,
     session: SessionDependency,
     settings: SettingsDependency,
+    redis: RedisDependency,
     request_id: RequestIdDependency,
     response: Response,
 ) -> MessageResponse:
-    service = MessageService(session, settings)
+    service = MessageService(session, settings, budget_store=redis)
     scope = await service.direct_scope(context.user.id, conversation_id, interactive=True)
     result = await service.create(context, scope, payload, idempotency_key, request_id)
     response.status_code = status.HTTP_201_CREATED if result.created else status.HTTP_200_OK
@@ -141,10 +155,11 @@ async def create_channel_message(
     context: AuthDependency,
     session: SessionDependency,
     settings: SettingsDependency,
+    redis: RedisDependency,
     request_id: RequestIdDependency,
     response: Response,
 ) -> MessageResponse:
-    service = MessageService(session, settings)
+    service = MessageService(session, settings, budget_store=redis)
     scope = await service.channel_scope(context.user.id, channel_id, interactive=True)
     result = await service.create(context, scope, payload, idempotency_key, request_id)
     response.status_code = status.HTTP_201_CREATED if result.created else status.HTTP_200_OK
@@ -301,7 +316,7 @@ async def get_message(
     "/messages/{message_id}",
     response_model=MessageResponse,
     tags=["messages"],
-    responses=ERRORS,
+    responses=MUTATION_RESPONSES,
     operation_id="messagesUpdate",
 )
 async def update_message(
@@ -310,9 +325,10 @@ async def update_message(
     context: AuthDependency,
     session: SessionDependency,
     settings: SettingsDependency,
+    redis: RedisDependency,
     request_id: RequestIdDependency,
 ) -> MessageResponse:
-    return await MessageService(session, settings).update(
+    return await MessageService(session, settings, budget_store=redis).update(
         context, message_id, payload.content, request_id
     )
 
@@ -321,7 +337,7 @@ async def update_message(
     "/messages/{message_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     tags=["messages"],
-    responses=ERRORS,
+    responses=MUTATION_RESPONSES,
     operation_id="messagesDelete",
 )
 async def delete_message(
@@ -329,9 +345,12 @@ async def delete_message(
     context: AuthDependency,
     session: SessionDependency,
     settings: SettingsDependency,
+    redis: RedisDependency,
     request_id: RequestIdDependency,
 ) -> Response:
-    await MessageService(session, settings).delete(context, message_id, request_id)
+    await MessageService(session, settings, budget_store=redis).delete(
+        context, message_id, request_id
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -365,7 +384,7 @@ async def moderator_delete_message(
     response_model=ReactionResponse,
     status_code=status.HTTP_201_CREATED,
     tags=["reactions"],
-    responses=ERRORS,
+    responses=MUTATION_RESPONSES,
     operation_id="reactionsCreate",
 )
 async def add_reaction(
@@ -374,9 +393,10 @@ async def add_reaction(
     context: AuthDependency,
     session: SessionDependency,
     settings: SettingsDependency,
+    redis: RedisDependency,
     request_id: RequestIdDependency,
 ) -> ReactionResponse:
-    return await MessageService(session, settings).add_reaction(
+    return await MessageService(session, settings, budget_store=redis).add_reaction(
         context, message_id, payload.emoji, request_id
     )
 
@@ -406,7 +426,7 @@ async def list_reaction_users(
     "/messages/{message_id}/reactions/{emoji}",
     status_code=status.HTTP_204_NO_CONTENT,
     tags=["reactions"],
-    responses=ERRORS,
+    responses=MUTATION_RESPONSES,
     operation_id="reactionsDelete",
 )
 async def delete_reaction(
@@ -415,9 +435,12 @@ async def delete_reaction(
     context: AuthDependency,
     session: SessionDependency,
     settings: SettingsDependency,
+    redis: RedisDependency,
     request_id: RequestIdDependency,
 ) -> Response:
-    await MessageService(session, settings).remove_reaction(context, message_id, emoji, request_id)
+    await MessageService(session, settings, budget_store=redis).remove_reaction(
+        context, message_id, emoji, request_id
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
