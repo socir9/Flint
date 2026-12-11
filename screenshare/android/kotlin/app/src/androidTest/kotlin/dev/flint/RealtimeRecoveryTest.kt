@@ -34,6 +34,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RealtimeRecoveryTest {
+    private enum class DelayedRequest { Older, Initial, Edit }
+
     private val context get() = ApplicationProvider.getApplicationContext<Application>()
     private val user = Person("me", "fixture", "Fixture", "", "")
     private val peer = Person("peer", "peer", "Peer", "", "")
@@ -69,6 +71,113 @@ class RealtimeRecoveryTest {
 
     @Test
     fun paginatingDoesNotDiscardAnAcknowledgedEdit() = exerciseHistory(recover = false, paginateDuringEdit = true)
+
+    @Test
+    fun delayedOlderPageDoesNotRestoreThePreEditBody() = verifyDelayedHistory(DelayedRequest.Older)
+
+    @Test
+    fun delayedOlderPageDoesNotResurrectAnUnloadedMessage() = verifyDelayedHistory(DelayedRequest.Older, remove = true)
+
+    @Test
+    fun delayedInitialPageDoesNotOverwriteRealtimeEdit() = verifyDelayedHistory(DelayedRequest.Initial)
+
+    @Test
+    fun delayedWriteResponseDoesNotOverwriteALaterEdit() = verifyDelayedHistory(DelayedRequest.Edit)
+
+    private fun verifyDelayedHistory(request: DelayedRequest, remove: Boolean = false) = runBlocking {
+        startServer().use { server ->
+            val socket = CompletableDeferred<WebSocket>()
+            val snapshotTaken = CountDownLatch(1)
+            val releaseSnapshot = CountDownLatch(1)
+            val blockOnce = AtomicBoolean(true)
+            val changed = AtomicBoolean(false)
+            val initial = request == DelayedRequest.Initial
+            val paginating = request == DelayedRequest.Older
+            val created = "2026-01-01T10:00:00Z"
+            val earlierEdit = "2026-01-01T10:10:00Z"
+            val newerEdit = "2026-01-01T10:11:00Z"
+            val tailTime = "2026-01-01T10:20:00Z"
+            fun target(updated: Boolean): String {
+                val model = JSONObject().put("id", "target").put("author_id", user.id)
+                    .put("direct_conversation_id", chat.id).put("created_at", created)
+                return when {
+                    updated && remove -> model.put("deleted_at", newerEdit).put("content", JSONObject.NULL)
+                    updated -> model.put("edited_at", newerEdit).put("content", "new")
+                    else -> model.put("edited_at", earlierEdit).put("content", "old")
+                }.toString()
+            }
+            fun tail(updated: Boolean) =
+                """{"id":"tail","author_id":"peer","direct_conversation_id":"room","created_at":"$tailTime",
+                    "content":"${if (updated) "event observed" else "tail"}"}"""
+            fun delayed(body: String): MockResponse {
+                snapshotTaken.countDown()
+                return if (releaseSnapshot.await(15, TimeUnit.SECONDS)) answer(body) else answer("{}", 503)
+            }
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val url = request.requestUrl!!
+                    val updated = changed.get()
+                    return when (url.encodedPath.removePrefix("/api/v1/")) {
+                        "auth/login" -> answer("""{"access_token":"fixture","expires_in":900}""")
+                        "users/me" -> answer("""{"id":"me","username":"fixture"}""")
+                        "direct-conversations/room/messages" -> when {
+                            url.queryParameter("cursor") == "older" -> {
+                                val body = """{"items":[${target(updated)}]}"""
+                                if (paginating && blockOnce.getAndSet(false)) delayed(body) else answer(body)
+                            }
+                            else -> {
+                                val rows = if (paginating) tail(updated) else "${target(updated)},${tail(updated)}"
+                                val body = """{"items":[$rows],"next_cursor":"older"}"""
+                                if (initial && blockOnce.getAndSet(false)) delayed(body) else answer(body)
+                            }
+                        }
+                        "messages/target" -> if (request.method == "PATCH") delayed(target(false)) else answer(target(updated))
+                        "realtime" -> MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                            override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
+                                socket.complete(webSocket)
+                            }
+                        })
+                        else -> answer("""{"items":[]}""")
+                    }
+                }
+            }
+            val api = authenticated(server)
+            val model = withContext(Dispatchers.Main) {
+                FlintModel(context, FlintState(user = user, restoring = false, active = if (initial) null else chat), api)
+                    .also { it.setForeground(true) }
+            }
+            try {
+                val connection = withTimeout(10_000) { socket.await() }
+                withContext(Dispatchers.Main) {
+                    when (request) {
+                        DelayedRequest.Initial -> model.select(chat)
+                        DelayedRequest.Edit -> {
+                            model.edit(model.state.value.messages.first { it.id == "target" })
+                            model.type("old")
+                            model.send()
+                        }
+                        DelayedRequest.Older -> model.older()
+                    }
+                }
+                assertTrue("The older snapshot must be obtained before the event", snapshotTaken.await(10, TimeUnit.SECONDS))
+                changed.set(true)
+                val type = if (remove) "message.deleted" else "message.updated"
+                val timestamp = if (remove) "deleted_at" else "edited_at"
+                assertTrue(connection.send("""{"type":"$type","sequence":1,
+                    "data":{"message_id":"target","content":"new","$timestamp":"$newerEdit"}}"""))
+                await { model.state.value.messages.any { it.id == "tail" && it.body == "event observed" } }
+                releaseSnapshot.countDown()
+                await { !model.state.value.loadingHistory && !model.state.value.sendingHere }
+                val result = model.state.value.messages.single { it.id == "target" }
+                assertEquals(remove, result.deleted)
+                assertEquals(if (remove) "" else "new", result.body)
+            } finally {
+                releaseSnapshot.countDown()
+                withContext(Dispatchers.Main) { model.viewModelScope.cancel() }
+            }
+        }
+        Unit
+    }
 
     private fun exerciseHistory(recover: Boolean, paginateDuringEdit: Boolean = false) = runBlocking {
         startServer().use { server ->

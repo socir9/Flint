@@ -79,7 +79,7 @@ internal data class MessageReaction(val emoji: String, val userId: String)
 internal data class ChatMessage(
     val id: String, val author: String, val body: String, val time: String, val edited: Boolean,
     val replyId: String, val quote: String, val attachments: List<Attachment>, val reactions: List<MessageReaction>,
-    val deleted: Boolean, val pinned: Boolean = false
+    val deleted: Boolean, val pinned: Boolean = false, val editedAt: Instant? = null, val reactionsRevision: Long = 0
 ) {
     companion object {
         fun from(json: JSONObject) = ChatMessage(
@@ -90,7 +90,9 @@ internal data class ChatMessage(
             json.items("reactions").mapNotNull {
                 val emoji = it.string("emoji")
                 if (emoji.isEmpty()) null else MessageReaction(emoji, it.string("user_id"))
-            }, !json.isNull("deleted_at"), json.optBoolean("is_pinned")
+            }, !json.isNull("deleted_at"), json.optBoolean("is_pinned"),
+            json.string("edited_at").takeIf(String::isNotEmpty)?.let { runCatching { Instant.parse(it) }.getOrNull() },
+            json.optLong("reactions_revision")
         )
     }
 }
@@ -120,6 +122,8 @@ internal class OrbitApi(
     private val auth = Mutex()
     private val lastEvent = AtomicLong()
     private val socketEpoch = AtomicLong()
+    private val messageEvents = AtomicLong()
+    val messageEventRevision get() = messageEvents.get()
     @Volatile private var access: Access? = null
     private var refresh: Cookie? = null
     private var remember = false
@@ -461,6 +465,12 @@ internal class OrbitApi(
                         type.startsWith("conversation.") || type.startsWith("friend.") || type == "user.profile_updated" ->
                         RealtimeEvent(type, messageId)
                     else -> null
+                }
+                // Fence in-flight REST reads before this event can queue behind a
+                // history refresh or be acknowledged to the server.
+                when (type) {
+                    "message.updated", "message.deleted", "reaction.added", "reaction.removed",
+                    "connection.resync_required" -> messageEvents.incrementAndGet()
                 }
                 if (update != null && trySend(update).isFailure) {
                     // Reconnect and refresh the loaded range instead of acknowledging a dropped update.

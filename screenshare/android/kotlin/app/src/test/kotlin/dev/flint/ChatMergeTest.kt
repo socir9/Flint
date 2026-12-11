@@ -58,6 +58,25 @@ class ChatMergeTest {
     }
 
     @Test
+    fun newestPageRetainsAnEditAndATombstoneFromNewerReads() {
+        val older = Instant.parse("2026-01-02T10:00:00Z")
+        val newer = Instant.parse("2026-01-02T10:01:00Z")
+        val firstEdit = message(0).copy(body = "first edit", edited = true, editedAt = older)
+        val lastEdit = firstEdit.copy(body = "last edit", editedAt = newer)
+        val deleted = message(1).copy(deleted = true, body = "")
+        val current = listOf(lastEdit, deleted, message(2))
+        val merged = mergeLatestPage(current, listOf(firstEdit, message(1)), "latest", "")
+        assertEquals(current, merged.messages)
+    }
+
+    @Test
+    fun olderPageWithStaleReactionsKeepsTheNewerRevision() {
+        val earlier = message(0).copy(reactionsRevision = 1)
+        val later = earlier.copy(reactions = listOf(MessageReaction("👍", "user")), reactionsRevision = 2)
+        assertEquals(listOf(later), mergeOlderPage(listOf(later), listOf(earlier)))
+    }
+
+    @Test
     fun emptyPageKeepsTheExistingContract() {
         val merged = mergeLatestPage(history(5), emptyList(), "latest", "older")
         assertTrue(merged.messages.isEmpty())

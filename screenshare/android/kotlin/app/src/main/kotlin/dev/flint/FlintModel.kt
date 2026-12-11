@@ -113,6 +113,7 @@ internal class FlintModel private constructor(
     private var epoch = 0
     private var conversationRevision = 0
     private var historyRevision = 0
+    private var messageRevision = 0L
     private var captureGeneration = 0L
     private var lastRead: String? = null
     private var current get() = mutable.value
@@ -271,15 +272,37 @@ internal class FlintModel private constructor(
     private fun forgetDeletedMessages(ids: Set<String>) {
         val state = current
         val removed = state.messages.filter { it.id in ids && !it.deleted }
-            .associate { it.id to it.copy(deleted = true, attachments = emptyList()) }
+            .associate { it.id to it.copy(deleted = true, body = "", attachments = emptyList(),
+                reactions = emptyList(), quote = "", pinned = false) }
         val search = state.search.filterNot { it.id in ids }.takeUnless { it.size == state.search.size }
         if (removed.isNotEmpty() || search != null) {
             current = state.copy(messages = reconcileMessages(state.messages, removed), search = search ?: state.search)
         }
     }
 
+    private suspend fun <T : Any> readCurrentHistory(conversation: Conversation, read: suspend () -> T): T? {
+        val started = epoch
+        val selected = conversationRevision
+        fun ownsHistory() = epoch == started && conversationRevision == selected && current.active?.id == conversation.id
+        while (ownsHistory()) {
+            val revision = messageRevision
+            val eventRevision = api.messageEventRevision
+            val result = try { Result.success(read()) }
+            catch (failure: CancellationException) { throw failure }
+            catch (failure: Exception) { Result.failure(failure) }
+            if (ownsHistory() && revision == messageRevision && eventRevision == api.messageEventRevision)
+                return result.getOrThrow()
+            // The server commits message mutations before delivery. Read a fresh
+            // snapshot when a mutation overlapped this request, including unloaded rows.
+        }
+        return null
+    }
+
     private suspend fun synchronize(full: Boolean, recoverHistory: Boolean = false, changedIds: Set<String> = emptySet()) {
-        if (recoverHistory) invalidateAttachmentCache()
+        if (recoverHistory) {
+            messageRevision++
+            invalidateAttachmentCache()
+        }
         val user = current.user ?: return
         val started = epoch
         if (full) {
@@ -314,42 +337,49 @@ internal class FlintModel private constructor(
             }
         }
         val active = current.active?.takeIf { foreground } ?: return
-        val revision = conversationRevision
-        val latest = api.messages(active.id)
-        if (epoch != started || current.active?.id != active.id || revision != conversationRevision) return
+        val selected = conversationRevision
+        val latest = readCurrentHistory(active) { api.messages(active.id) } ?: return
         val needed = if (recoverHistory || changedIds.isNotEmpty()) {
             val freshIds = latest.messages.mapTo(hashSetOf(), ChatMessage::id)
             current.messages.filter { it.id !in freshIds && (recoverHistory || it.id in changedIds) }
         } else emptyList()
         val merged = mergeLatestPage(current.messages, latest.messages, latest.cursor, current.older)
-        if (merged.messages !== current.messages) {
+        if (merged.messages !== current.messages || merged.older != current.older) {
             current = current.copy(messages = merged.messages, older = merged.older)
             if (current.page == Page.Chats) markRead(active, merged.messages)
         }
-        if (needed.isEmpty()) return
+        if (needed.isEmpty() || epoch != started || conversationRevision != selected) return
+        val updates = readCurrentHistory(active) { recoverLoadedMessages(active, needed, latest.cursor, recoverHistory) }
+            ?: return
+        if (updates.values.any { it == null }) messageRevision++
+        val messages = reconcileMessages(current.messages, updates)
+        if (messages !== current.messages) current = current.copy(messages = messages)
+        if (recoverHistory) invalidateAttachmentCache()
+    }
+
+    private suspend fun recoverLoadedMessages(
+        active: Conversation, needed: List<ChatMessage>, older: String, recoverHistory: Boolean
+    ): Map<String, ChatMessage?> {
         val updates = mutableMapOf<String, ChatMessage?>()
-        val missing = needed.associateByTo(linkedMapOf(), ChatMessage::id)
+        val missing = needed.mapTo(linkedSetOf(), ChatMessage::id)
         if (recoverHistory) {
             // Common case: the loaded range is contiguous. Refresh it in pages; only
             // sparse jump targets need individual reads beyond this bounded walk.
-            var cursor = latest.cursor
+            var cursor = older
             for (pageIndex in 0 until needed.size / 50 + 2) {
                 if (cursor.isEmpty() || missing.isEmpty()) break
                 val page = api.messages(active.id, cursor)
                 for (message in page.messages) {
-                    if (missing.remove(message.id) != null) updates[message.id] = message
+                    if (missing.remove(message.id)) updates[message.id] = message
                 }
                 cursor = page.cursor.takeUnless { it == cursor }.orEmpty()
             }
         }
-        for (id in missing.keys) {
+        for (id in missing) {
             updates[id] = try { ChatMessage.from(api.call("GET", "messages/$id")) }
             catch (failure: HttpFailure) { if (failure.status == 404) null else throw failure }
         }
-        if (epoch != started || current.active?.id != active.id || revision != conversationRevision) return
-        val messages = reconcileMessages(current.messages, updates)
-        if (messages !== current.messages) current = current.copy(messages = messages)
-        if (recoverHistory) invalidateAttachmentCache()
+        return updates
     }
 
     fun signIn(name: String, password: String, remember: Boolean, register: Boolean) {
@@ -428,10 +458,11 @@ internal class FlintModel private constructor(
     private fun loadHistory(conversation: Conversation, revision: Int) {
         history = action {
             try {
-                val result = api.messages(conversation.id)
+                val result = readCurrentHistory(conversation) { api.messages(conversation.id) } ?: return@action
                 if (revision != historyRevision || current.active?.id != conversation.id) return@action
-                current = current.copy(messages = result.messages, older = result.cursor)
-                markRead(conversation, result.messages)
+                val merged = mergeLatestPage(current.messages, result.messages, result.cursor, current.older)
+                current = current.copy(messages = merged.messages, older = merged.older)
+                markRead(conversation, merged.messages)
             } catch (failure: Exception) {
                 if (revision == historyRevision && current.active?.id == conversation.id)
                     current = current.copy(historyError = true)
@@ -459,7 +490,7 @@ internal class FlintModel private constructor(
         current = current.copy(loadingHistory = true)
         history = action {
             try {
-                val result = api.messages(conversation.id, cursor)
+                val result = readCurrentHistory(conversation) { api.messages(conversation.id, cursor) } ?: return@action
                 if (revision != historyRevision || current.active?.id != conversation.id) return@action
                 current = current.copy(messages = mergeOlderPage(current.messages, result.messages), older = result.cursor)
             } finally {
@@ -570,6 +601,8 @@ internal class FlintModel private constructor(
         current = current.copy(sending = current.sending + active.id)
         action {
             try {
+                val beforeWrite = messageRevision
+                val beforeEvents = api.messageEventRevision
                 val message = if (original.editing.isNotEmpty()) ChatMessage.from(api.call("PATCH", "messages/${original.editing}",
                     JSONObject().put("content", original.text.trim())))
                 else {
@@ -585,8 +618,15 @@ internal class FlintModel private constructor(
                 val latest = drafts.remove(active.id) ?: original
                 val next = if (latest.nonce == original.nonce) Draft() else Draft(text = latest.text)
                 if (next.text.isNotEmpty()) drafts[active.id] = next
-                if (current.active?.id == active.id) current = current.copy(draft = next,
-                    messages = (current.messages.filterNot { it.id == message.id } + message).sortedBy(ChatMessage::time))
+                if (current.active?.id == active.id) {
+                    current = current.copy(draft = next)
+                    val concurrentChange = beforeWrite != messageRevision || beforeEvents != api.messageEventRevision
+                    messageRevision++
+                    val confirmed = if (concurrentChange) readCurrentHistory(active) {
+                        ChatMessage.from(api.call("GET", "messages/${message.id}"))
+                    } else message
+                    if (confirmed != null) current = current.copy(messages = mergeOlderPage(current.messages, listOf(confirmed)))
+                }
             } finally { if (epoch == started) current = current.copy(sending = current.sending - active.id) }
         }
     }
@@ -596,12 +636,9 @@ internal class FlintModel private constructor(
         val thread = current.active?.id
         api.call("DELETE", "messages/${message.id}")
         if (started == epoch && current.active?.id == thread) {
+            messageRevision++
             forgetDeletedMessages(setOf(message.id))
             invalidateAttachmentCache(setOf(message.id))
-            current = current.copy(messages = current.messages.map {
-                if (it.id == message.id) it.copy(deleted = true, body = "", attachments = emptyList(),
-                    reactions = emptyList(), quote = "", pinned = false) else it
-            })
         }
     }
     fun react(message: ChatMessage, emoji: String) = action {
@@ -612,10 +649,16 @@ internal class FlintModel private constructor(
         val started = epoch
         try {
             api.setMessageReaction(message.id, emoji, remove = MessageReaction(emoji, user.id) in latest.reactions)
-            val updated = ChatMessage.from(api.call("GET", "messages/${message.id}"))
+            if (started != epoch || current.active?.id != thread.id) return@action
+            messageRevision++
+            val updated = readCurrentHistory(thread) {
+                ChatMessage.from(api.call("GET", "messages/${message.id}"))
+            } ?: return@action
             if (started == epoch && current.active?.id == thread.id) {
                 current = current.copy(messages = current.messages.map {
-                    if (it.id == updated.id && !it.deleted) it.copy(reactions = updated.reactions) else it
+                    if (it.id == updated.id && !it.deleted && it.reactionsRevision <= updated.reactionsRevision)
+                        it.copy(reactions = updated.reactions, reactionsRevision = updated.reactionsRevision)
+                    else it
                 })
             }
         } finally {
@@ -625,10 +668,14 @@ internal class FlintModel private constructor(
 
     fun pin(message: ChatMessage) = action {
         val active = current.active?.id ?: return@action
+        val started = epoch
         api.call(if (message.pinned) "DELETE" else "PUT", "messages/${message.id}/pin")
-        if (current.active?.id == active) current = current.copy(messages = current.messages.map {
-            if (it.id == message.id) it.copy(pinned = !message.pinned) else it
-        })
+        if (started == epoch && current.active?.id == active) {
+            messageRevision++
+            current = current.copy(messages = current.messages.map {
+                if (it.id == message.id && !it.deleted) it.copy(pinned = !message.pinned) else it
+            })
+        }
     }
 
     private fun cancelSearch(): Int {
@@ -698,9 +745,10 @@ internal class FlintModel private constructor(
         val active = current.active ?: return
         action {
             if (current.messages.none { it.id == id }) {
-                val message = ChatMessage.from(api.call("GET", "messages/$id"))
-                if (current.active?.id != active.id) return@action
-                current = current.copy(messages = (current.messages + message).sortedBy(ChatMessage::time))
+                val message = readCurrentHistory(active) {
+                    ChatMessage.from(api.call("GET", "messages/$id"))
+                } ?: return@action
+                current = current.copy(messages = mergeOlderPage(current.messages, listOf(message)))
             }
             current = current.copy(searchTarget = id)
         }
