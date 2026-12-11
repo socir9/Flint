@@ -29,5 +29,7 @@ COPY alembic.ini ./
 COPY migrations ./migrations
 COPY scripts ./scripts
 COPY tests ./tests
+# Static build-contract tests read these files inside the test image.
+COPY Dockerfile Dockerfile.test .dockerignore ./
 USER 10001:10001
 CMD ["pytest", "-q"]

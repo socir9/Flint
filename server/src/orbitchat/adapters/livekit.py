@@ -60,7 +60,7 @@ class LiveKitAdapter:
         client = api.LiveKitAPI(self.server_url, self.api_key, self.api_secret)
         try:
             await client.room.list_rooms(api.ListRoomsRequest(names=[]))
-        except (ClientError, api.TwirpError) as exc:
+        except (OSError, ClientError, api.TwirpError) as exc:
             raise ConnectionError("LiveKit server is unavailable") from exc
         finally:
             await client.aclose()
