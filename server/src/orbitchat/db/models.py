@@ -1020,4 +1020,10 @@ class OutboxEvent(UUIDPrimaryKeyMixin, Base):
         CheckConstraint("publish_attempts >= 0", name="nonnegative_publish_attempts"),
         Index("ix_outbox_events_pending", "published_at", "occurred_at"),
         Index("ix_outbox_events_replay", "recipient_user_id", "sequence"),
+        Index(
+            "ix_outbox_events_pending_recipient_sequence",
+            "recipient_user_id",
+            "sequence",
+            postgresql_where=text("published_at IS NULL"),
+        ),
     )
