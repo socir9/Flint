@@ -14,6 +14,7 @@ mod native;
 pub mod call_sounds;
 mod capture;
 pub mod chat;
+mod message_selection;
 mod devices;
 pub mod login;
 mod notifications;
@@ -158,6 +159,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "linux")]
     slint::BackendSelector::new().backend_name("qt".into()).select()?;
     let app = AppWindow::new()?;
+    message_selection::setup(&app);
     devices::setup(&app);
     capture::setup(&app);
     let _chat = chat::setup_with_backend(&app, Box::new(backend::ChatAdapter::new(hub.clone())));

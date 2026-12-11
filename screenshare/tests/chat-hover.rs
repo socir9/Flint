@@ -4,12 +4,14 @@ use slint::{
         software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
         Clipboard, Platform, WindowAdapter, WindowEvent,
     },
-    ComponentHandle, ModelRc, VecModel,
+    ComponentHandle, Model, ModelRc, VecModel,
 };
 use std::{cell::{Cell, RefCell}, rc::Rc};
 slint::include_modules!();
 #[path = "../src/chat/history_window.rs"]
 mod history_window;
+#[path = "../src/message_selection.rs"]
+mod message_selection;
 
 struct Headless(Rc<MinimalSoftwareWindow>, Rc<RefCell<String>>, Rc<Cell<u64>>);
 impl Platform for Headless {
@@ -36,6 +38,150 @@ fn row_background(window: &MinimalSoftwareWindow) -> slint::Rgb8Pixel {
         renderer.render(&mut pixels, 1100);
     });
     pixels[165 * 1100 + 700]
+}
+
+#[test]
+fn desktop_selection_copies_message_text_in_conversation_order() {
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    let clipboard = Rc::new(RefCell::new(String::new()));
+    let clock = Rc::new(Cell::new(1000));
+    slint::platform::set_platform(Box::new(Headless(window.clone(), clipboard.clone(), clock.clone()))).unwrap();
+    let app = AppWindow::new().unwrap();
+    message_selection::setup(&app);
+    history_window::setup(&app);
+    window.set_size(slint::LogicalSize::new(1100.0, 740.0));
+    app.set_login_visible(false);
+    app.set_page(1);
+    app.set_chat_active_id("one".into());
+    app.set_chat_messages(ModelRc::new(VecModel::from(vec![
+        ChatMessage { id: 1, body: "First message".into(), ..Default::default() },
+        ChatMessage { id: 2, body: "Skip this one".into(), ..Default::default() },
+        ChatMessage { id: 3, body: "Last message".into(), ..Default::default() },
+    ])));
+    app.show().unwrap();
+
+    let click = |x, y, button| {
+        let position = slint::LogicalPosition::new(x, y);
+        app.window().dispatch_event(WindowEvent::PointerMoved { position });
+        app.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+        app.window().dispatch_event(WindowEvent::PointerReleased { position, button });
+        clock.set(clock.get() + 180);
+        slint::platform::update_timers_and_animations();
+        row_background(&window);
+    };
+    for _ in 0..3 {
+        row_background(&window);
+        clock.set(clock.get() + 16);
+        slint::platform::update_timers_and_animations();
+    }
+    assert_eq!(app.get_chat_history_rows().row_count(), 3);
+    use slint::platform::PointerEventButton::Left;
+    let copy_text = || {
+        let control: slint::SharedString = slint::platform::Key::Control.into();
+        for (text, pressed) in [(control.clone(), true), ("c".into(), true), ("c".into(), false), (control, false)] {
+            app.window().dispatch_event(if pressed {
+                WindowEvent::KeyPressed { text }
+            } else {
+                WindowEvent::KeyReleased { text }
+            });
+        }
+    };
+    let drag = |start, end| {
+        app.window().dispatch_event(WindowEvent::PointerMoved { position: start });
+        app.window().dispatch_event(WindowEvent::PointerPressed { position: start, button: Left });
+        app.window().dispatch_event(WindowEvent::PointerMoved { position: end });
+        slint::platform::update_timers_and_animations();
+        row_background(&window);
+        app.window().dispatch_event(WindowEvent::PointerReleased { position: end, button: Left });
+        clock.set(clock.get() + 600);
+    };
+
+    let first_start = slint::LogicalPosition::new(330.0, 165.0);
+    let first_middle = slint::LogicalPosition::new(370.0, 165.0);
+    let last_start = slint::LogicalPosition::new(330.0, 341.0);
+    let last_middle = slint::LogicalPosition::new(370.0, 341.0);
+    drag(first_start, first_middle);
+    copy_text();
+    {
+        let partial = clipboard.borrow();
+        assert!(!partial.is_empty() && partial.len() < "First message".len());
+        assert!("First message".contains(partial.as_str()));
+    }
+
+    drag(last_start, last_middle);
+    copy_text();
+    let last_prefix = clipboard.borrow().clone();
+    assert!("Last message".starts_with(&last_prefix) && !last_prefix.is_empty());
+
+    drag(first_middle, slint::LogicalPosition::new(490.0, 165.0));
+    copy_text();
+    let first_suffix = clipboard.borrow().clone();
+    assert!("First message".ends_with(&first_suffix) && !first_suffix.is_empty());
+    assert!(first_suffix.len() < "First message".len());
+
+    let snapshot = || {
+        window.request_redraw();
+        let mut pixels = vec![slint::Rgb8Pixel::default(); 1100 * 740];
+        assert!(window.draw_if_needed(|renderer| { renderer.render(&mut pixels, 1100); }));
+        pixels
+    };
+    let idle = snapshot();
+    let selection = app.global::<ChatSelection>();
+    let expected = format!("{first_suffix}\nSkip this one\n{last_prefix}");
+    for (start, end) in [(first_middle, last_middle), (last_middle, first_middle)] {
+        drag(start, end);
+        assert_eq!(selection.get_count(), 0, "A text drag never enters message checkbox mode");
+        let span = |id| selection.invoke_span(id, selection.get_text_revision());
+        assert!(span(1).active && span(2).active && span(3).active);
+        assert_eq!((span(2).anchor, span(2).focus), (0, "Skip this one".len() as i32));
+        copy_text();
+        assert_eq!(&*clipboard.borrow(), &expected);
+        let selected = snapshot();
+        let changed_text_pixels = (245..263)
+            .flat_map(|y| (330..435).map(move |x| y * 1100 + x))
+            .filter(|&index| idle[index] != selected[index])
+            .count();
+        assert!(changed_text_pixels > 300, "the middle message must render a text highlight");
+        assert_eq!(selected[254 * 1100 + 700], idle[254 * 1100 + 700],
+            "the highlight must remain within the text");
+
+    }
+
+    click(370.0, 165.0, Left);
+    assert!(!selection.invoke_span(2, selection.get_text_revision()).active);
+    click(970.0, 64.0, Left);
+    click(402.0, 341.0, Left);
+    assert_eq!(selection.get_count(), 1);
+    assert!(selection.invoke_contains(3, 1));
+    click(402.0, 254.0, Left);
+    click(402.0, 254.0, Left);
+    click(402.0, 166.0, Left);
+    assert_eq!(selection.get_count(), 2);
+
+    copy_text();
+    assert_eq!(&*clipboard.borrow(), "First message\nLast message");
+    assert_eq!(selection.get_count(), 0);
+
+    click(380.0, 690.0, Left);
+    let control: slint::SharedString = slint::platform::Key::Control.into();
+    for (text, pressed) in [(control.clone(), true), ("v".into(), true), ("v".into(), false), (control, false)] {
+        app.window().dispatch_event(if pressed {
+            WindowEvent::KeyPressed { text }
+        } else {
+            WindowEvent::KeyReleased { text }
+        });
+    }
+    assert_eq!(app.get_chat_draft().as_str(), "First message\nLast message");
+    let sent = Rc::new(RefCell::new(slint::SharedString::default()));
+    let sent_message = sent.clone();
+    app.on_chat_send_message(move |message| *sent_message.borrow_mut() = message);
+    app.window().dispatch_event(WindowEvent::KeyPressed { text: slint::platform::Key::Return.into() });
+    assert_eq!(sent.borrow().as_str(), "First message\nLast message");
+
+    selection.invoke_toggle(1);
+    app.set_chat_active_id("two".into());
+    slint::platform::update_timers_and_animations();
+    assert_eq!(selection.get_count(), 0);
 }
 
 #[test]

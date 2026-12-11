@@ -241,7 +241,7 @@ audibility and speech quality still need a human.
 
 ## Physical device validation - baseline (2026-12-10)
 
-Samsung SM-S938B (`R3CY403Z6EP`), Android 17 (SDK 37), arm64-v8a, Adreno, ~11.4 GB RAM,
+Samsung SM-S938B, Android 17 (SDK 37), arm64-v8a, Adreno, ~11.4 GB RAM,
 120 Hz display modes. The installed pre-existing app was the Slint client (`dev.flint`); the
 Kotlin/Compose client (`dev.flint.kotlin`) was built from HEAD and installed alongside it.
 
