@@ -12,9 +12,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.net.InetAddress
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -34,7 +36,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RealtimeRecoveryTest {
-    private enum class DelayedRequest { Older, Initial, Edit }
+    private enum class DelayedRequest { Older, Initial, Edit, RefreshAndSwitch }
 
     private val context get() = ApplicationProvider.getApplicationContext<Application>()
     private val user = Person("me", "fixture", "Fixture", "", "")
@@ -84,6 +86,86 @@ class RealtimeRecoveryTest {
     @Test
     fun delayedWriteResponseDoesNotOverwriteALaterEdit() = verifyDelayedHistory(DelayedRequest.Edit)
 
+    @Test
+    fun delayedRefreshCannotCommitAfterSwitchingConversations() = verifyDelayedHistory(DelayedRequest.RefreshAndSwitch)
+
+    @Test
+    fun continuousUnscopedMutationsLeavePaginationAvailableForRetry() = runBlocking {
+        startServer().use { server ->
+            val socket = CompletableDeferred<WebSocket>()
+            val connection = AtomicReference<WebSocket>()
+            val acks = ConcurrentHashMap<Long, CountDownLatch>()
+            val attempts = AtomicInteger()
+            val busy = AtomicBoolean(true)
+            val conflicts = 3
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val url = request.requestUrl!!
+                    return when (url.encodedPath.removePrefix("/api/v1/")) {
+                        "auth/login" -> answer("""{"access_token":"fixture","expires_in":900}""")
+                        "users/me" -> answer("""{"id":"me","username":"fixture"}""")
+                        "direct-conversations/room/messages" -> {
+                            if (url.queryParameter("cursor") != "older") return answer(
+                                """{"items":[{"id":"tail","created_at":"2026-01-01T10:01:00Z","content":"tail"}],
+                                    "next_cursor":"older"}"""
+                            )
+                            val attempt = attempts.incrementAndGet()
+                            val outdated = busy.get() && attempt <= conflicts
+                            if (outdated) {
+                                val ack = CountDownLatch(1)
+                                acks[attempt.toLong()] = ack
+                                connection.get().send("""{"type":"message.updated","sequence":$attempt,
+                                    "data":{"message_id":"outside-$attempt"}}""")
+                                if (!ack.await(8, TimeUnit.SECONDS)) return answer("{}", 503)
+                            }
+                            val body = if (outdated) "outdated" else "correct"
+                            answer("""{"items":[{"id":"first","created_at":"2026-01-01T10:00:00Z","content":"$body"}]}""")
+                        }
+                        "realtime" -> MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                            override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
+                                connection.set(webSocket)
+                                socket.complete(webSocket)
+                            }
+                            override fun onMessage(webSocket: WebSocket, text: String) {
+                                val json = JSONObject(text)
+                                if (json.optString("op") == "ack") acks.remove(json.optLong("sequence"))?.countDown()
+                            }
+                        })
+                        else -> answer("""{"items":[]}""")
+                    }
+                }
+            }
+            val api = authenticated(server)
+            val model = withContext(Dispatchers.Main) {
+                FlintModel(context, FlintState(user = user, restoring = false, active = chat), api)
+                    .also { it.setForeground(true) }
+            }
+            try {
+                withTimeout(10_000) { socket.await() }
+                withContext(Dispatchers.Main) { model.older() }
+                await {
+                    val state = model.state.value
+                    !state.loadingHistory && (state.notice.contains("Try again") || attempts.get() > conflicts)
+                }
+                assertEquals(conflicts, attempts.get())
+                assertEquals(listOf("tail"), model.state.value.messages.map(ChatMessage::id))
+                assertEquals("older", model.state.value.older)
+                assertTrue(model.state.value.notice.contains("Try again"))
+
+                busy.set(false)
+                withContext(Dispatchers.Main) { model.older() }
+                await { !model.state.value.loadingHistory }
+                assertEquals(conflicts + 1, attempts.get())
+                assertEquals(listOf("correct", "tail"), model.state.value.messages.map(ChatMessage::body))
+                assertEquals("", model.state.value.older)
+            } finally {
+                acks.values.forEach(CountDownLatch::countDown)
+                withContext(Dispatchers.Main) { model.viewModelScope.cancel() }
+            }
+        }
+        Unit
+    }
+
     private fun verifyDelayedHistory(request: DelayedRequest, remove: Boolean = false) = runBlocking {
         startServer().use { server ->
             val socket = CompletableDeferred<WebSocket>()
@@ -91,8 +173,12 @@ class RealtimeRecoveryTest {
             val releaseSnapshot = CountDownLatch(1)
             val blockOnce = AtomicBoolean(true)
             val changed = AtomicBoolean(false)
+            val switched = AtomicBoolean(false)
+            val firstRoomReads = AtomicInteger()
             val initial = request == DelayedRequest.Initial
             val paginating = request == DelayedRequest.Older
+            val switchConversation = request == DelayedRequest.RefreshAndSwitch
+            val second = Conversation("second", peer)
             val created = "2026-01-01T10:00:00Z"
             val earlierEdit = "2026-01-01T10:10:00Z"
             val newerEdit = "2026-01-01T10:11:00Z"
@@ -126,11 +212,16 @@ class RealtimeRecoveryTest {
                                 if (paginating && blockOnce.getAndSet(false)) delayed(body) else answer(body)
                             }
                             else -> {
+                                firstRoomReads.incrementAndGet()
                                 val rows = if (paginating) tail(updated) else "${target(updated)},${tail(updated)}"
                                 val body = """{"items":[$rows],"next_cursor":"older"}"""
-                                if (initial && blockOnce.getAndSet(false)) delayed(body) else answer(body)
+                                if ((initial || switchConversation && updated) && blockOnce.getAndSet(false)) delayed(body)
+                                else answer(body)
                             }
                         }
+                        "direct-conversations/second/messages" ->
+                            answer("""{"items":[{"id":"second","created_at":"$created",
+                                "content":"${if (switched.get()) "after switch" else "second room"}"}]}""")
                         "messages/target" -> if (request.method == "PATCH") delayed(target(false)) else answer(target(updated))
                         "realtime" -> MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
                             override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
@@ -157,14 +248,28 @@ class RealtimeRecoveryTest {
                             model.send()
                         }
                         DelayedRequest.Older -> model.older()
+                        DelayedRequest.RefreshAndSwitch -> Unit
                     }
                 }
-                assertTrue("The older snapshot must be obtained before the event", snapshotTaken.await(10, TimeUnit.SECONDS))
+                if (!switchConversation)
+                    assertTrue("The older snapshot must be obtained before the event", snapshotTaken.await(10, TimeUnit.SECONDS))
                 changed.set(true)
                 val type = if (remove) "message.deleted" else "message.updated"
                 val timestamp = if (remove) "deleted_at" else "edited_at"
                 assertTrue(connection.send("""{"type":"$type","sequence":1,
                     "data":{"message_id":"target","content":"new","$timestamp":"$newerEdit"}}"""))
+                if (switchConversation) {
+                    assertTrue("The realtime refresh must be awaiting the first room", snapshotTaken.await(10, TimeUnit.SECONDS))
+                    withContext(Dispatchers.Main) { model.select(second) }
+                    await { model.state.value.messages.singleOrNull()?.body == "second room" && !model.state.value.loadingHistory }
+                    switched.set(true)
+                    releaseSnapshot.countDown()
+                    assertTrue(connection.send("""{"type":"message.created","sequence":2,"data":{"message_id":"second"}}"""))
+                    await { model.state.value.messages.singleOrNull()?.body == "after switch" }
+                    assertEquals(second, model.state.value.active)
+                    assertEquals(2, firstRoomReads.get())
+                    return@use
+                }
                 await { model.state.value.messages.any { it.id == "tail" && it.body == "event observed" } }
                 releaseSnapshot.countDown()
                 await { !model.state.value.loadingHistory && !model.state.value.sendingHere }

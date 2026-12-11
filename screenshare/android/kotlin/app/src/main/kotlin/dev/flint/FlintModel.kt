@@ -28,6 +28,8 @@ import kotlinx.coroutines.sync.withPermit
 import org.json.JSONArray
 import org.json.JSONObject
 
+private const val HISTORY_READ_ATTEMPTS = 3
+
 internal enum class Page(val title: String) {
     Home("Flint"), Chats("Chats"), Settings("Settings"), Updates("Updates"), Profile("Profile"),
     AddFriend("Add friend"), SearchMessages("Search messages"), SharedMedia("Shared media");
@@ -280,22 +282,28 @@ internal class FlintModel private constructor(
         }
     }
 
-    private suspend fun <T : Any> readCurrentHistory(conversation: Conversation, read: suspend () -> T): T? {
+    private suspend fun <T : Any> readCurrentHistory(
+        conversation: Conversation, read: suspend (isCurrent: () -> Boolean) -> T
+    ): T? {
         val started = epoch
         val selected = conversationRevision
         fun ownsHistory() = epoch == started && conversationRevision == selected && current.active?.id == conversation.id
-        while (ownsHistory()) {
+        repeat(HISTORY_READ_ATTEMPTS) {
+            if (!ownsHistory()) return null
             val revision = messageRevision
             val eventRevision = api.messageEventRevision
-            val result = try { Result.success(read()) }
+            fun isCurrent() = ownsHistory() && revision == messageRevision && eventRevision == api.messageEventRevision
+            val result = try { Result.success(read(::isCurrent)) }
             catch (failure: CancellationException) { throw failure }
             catch (failure: Exception) { Result.failure(failure) }
-            if (ownsHistory() && revision == messageRevision && eventRevision == api.messageEventRevision)
-                return result.getOrThrow()
+            if (isCurrent()) return result.getOrThrow()
+            if (!ownsHistory()) return null
             // The server commits message mutations before delivery. Read a fresh
             // snapshot when a mutation overlapped this request, including unloaded rows.
         }
-        return null
+        // Events without a conversation ID can invalidate reads of unrelated chats.
+        // Preserve the history and its pagination cursor until a later read succeeds.
+        throw IOException("Chat history changed while loading. Try again.")
     }
 
     private suspend fun synchronize(full: Boolean, recoverHistory: Boolean = false, changedIds: Set<String> = emptySet()) {
@@ -349,8 +357,9 @@ internal class FlintModel private constructor(
             if (current.page == Page.Chats) markRead(active, merged.messages)
         }
         if (needed.isEmpty() || epoch != started || conversationRevision != selected) return
-        val updates = readCurrentHistory(active) { recoverLoadedMessages(active, needed, latest.cursor, recoverHistory) }
-            ?: return
+        val updates = readCurrentHistory(active) { isCurrent ->
+            recoverLoadedMessages(active, needed, latest.cursor, recoverHistory, isCurrent)
+        } ?: return
         if (updates.values.any { it == null }) messageRevision++
         val messages = reconcileMessages(current.messages, updates)
         if (messages !== current.messages) current = current.copy(messages = messages)
@@ -358,7 +367,7 @@ internal class FlintModel private constructor(
     }
 
     private suspend fun recoverLoadedMessages(
-        active: Conversation, needed: List<ChatMessage>, older: String, recoverHistory: Boolean
+        active: Conversation, needed: List<ChatMessage>, older: String, recoverHistory: Boolean, isCurrent: () -> Boolean
     ): Map<String, ChatMessage?> {
         val updates = mutableMapOf<String, ChatMessage?>()
         val missing = needed.mapTo(linkedSetOf(), ChatMessage::id)
@@ -368,6 +377,7 @@ internal class FlintModel private constructor(
             var cursor = older
             for (pageIndex in 0 until needed.size / 50 + 2) {
                 if (cursor.isEmpty() || missing.isEmpty()) break
+                if (!isCurrent()) return emptyMap()
                 val page = api.messages(active.id, cursor)
                 for (message in page.messages) {
                     if (missing.remove(message.id)) updates[message.id] = message
@@ -376,6 +386,7 @@ internal class FlintModel private constructor(
             }
         }
         for (id in missing) {
+            if (!isCurrent()) return emptyMap()
             updates[id] = try { ChatMessage.from(api.call("GET", "messages/$id")) }
             catch (failure: HttpFailure) { if (failure.status == 404) null else throw failure }
         }
