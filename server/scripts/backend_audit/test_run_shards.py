@@ -133,6 +133,35 @@ class ShardRunnerTests(unittest.TestCase):
         self.assertNotEqual(self.execute(self.fixture_docker, "b" * 40), 0)
         self.assertEqual(self.commands, [])
 
+    def test_workspace_contracts_are_required_and_application_overlays_rejected(self) -> None:
+        contracts = {
+            "type": "bind",
+            "target": "/contracts",
+            "source": str(self.root / "contracts"),
+            "read_only": True,
+        }
+        artifacts = {
+            "type": "bind",
+            "target": "/artifacts",
+            "source": str(self.root / "artifacts/backend-sync"),
+        }
+        app = {"volumes": [contracts, artifacts]}
+        model = {
+            "services": {
+                "api-test": {},
+                "migrate-test": {"command": ["alembic", "upgrade", "head"]},
+                "backend-test": app,
+            }
+        }
+        run_shards.validate_qualification_model(model, self.root)
+        app["volumes"].append({**contracts, "target": "/app/src"})
+        with self.assertRaisesRegex(ValueError, "must use the checkout contracts"):
+            run_shards.validate_qualification_model(model, self.root)
+        app["volumes"].pop()
+        contracts["source"] = str(self.root / "foreign-contracts")
+        with self.assertRaisesRegex(ValueError, "must use the checkout contracts"):
+            run_shards.validate_qualification_model(model, self.root)
+
 
 if __name__ == "__main__":
     unittest.main()

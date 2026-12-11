@@ -54,9 +54,41 @@ def compose_command(options: Options, project: str) -> list[str]:
     return [*cmd, "--profile", "test"]
 
 
+def validate_qualification_model(model: dict, workspace: Path) -> None:
+    services = model["services"]
+    expected_mounts = {
+        "/contracts": ((workspace / "contracts").resolve(), True),
+        "/artifacts": ((workspace / "artifacts/backend-sync").resolve(), False),
+    }
+    for name in ("api-test", "migrate-test", "backend-test"):
+        service = services[name]
+        command = ["alembic", "upgrade", "head"] if name == "migrate-test" else None
+        if (
+            service.get("entrypoint") is not None
+            or service.get("command") != command
+            or service.get("working_dir")
+            or service.get("volumes_from")
+            or any(not key.startswith("ORBITCHAT_") for key in service.get("environment", {}))
+        ):
+            raise ValueError(f"{name} must use the image code and qualification command")
+        mounts = service.get("volumes", [])
+        if name != "backend-test":
+            if mounts:
+                raise ValueError(f"{name} cannot mount files over the qualification image")
+            continue
+        observed = {
+            entry["target"]: (Path(entry["source"]).resolve(), entry.get("read_only", False))
+            for entry in mounts
+            if entry["type"] == "bind"
+        }
+        if len(mounts) != len(expected_mounts) or observed != expected_mounts:
+            raise ValueError("backend-test must use the checkout contracts and standard artifacts")
+
+
 def requested_image(cmd: list[str], workspace: Path, project: str) -> dict:
     model = json.loads(check_output([*cmd, "config", "--format", "json"], workspace))
     validate_test_model(model, project)
+    validate_qualification_model(model, workspace)
     name = model["services"]["backend-test"].get("image")
     if not name:
         raise ValueError("Set backend-test.image to the local image built from this checkout")
