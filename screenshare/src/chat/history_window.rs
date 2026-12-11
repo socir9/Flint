@@ -32,6 +32,7 @@ struct History {
     measurements: HashMap<i32, (f32, f32)>,
     ratios: HashMap<(i32, i32), (SharedString, f32)>,
     published: Option<HashSet<usize>>,
+    stale_measurements: Vec<i32>,
     content_revision: (i32, i32),
     scroll_revision: i32,
     jump_revision: i32,
@@ -253,21 +254,31 @@ fn refresh_window(app: &AppWindow, state: &RefCell<History>) {
         let layout_count = state.layout.len();
         let mut invalidated = HashSet::new();
         let mut corrected = false;
+        for id in std::mem::take(&mut state.stale_measurements) {
+            if !scope_changed {
+                invalidated.insert(id);
+                corrected |= state.layout.invalidate_measurement(id);
+            }
+        }
+        let mut changed_delegates = Vec::new();
         if let Some(indices) = published.filter(|_| !replace && count >= layout_count) {
             // Same-model publishes preserve every existing row index. Touch only
             // the affected rows and the new tail, rather than hashing the history.
-            let stable_view = !moved && !width_changed && !viewport_changed && !seek_latest
-                && jump_revision == state.jump_revision;
             for index in indices.into_iter().filter(|&index| index < layout_count) {
                 if let Some(message) = source.row_data(index) {
-                    let (discard, height_changed) = state.layout.update_geometry(
+                    let mounted = !width_changed && old_range.contains(&index);
+                    let (inputs_changed, height_changed) = state.layout.update_geometry(
                         index,
                         estimate(&message),
                         geometry_key(&message),
-                        stable_view && old_range.contains(&index),
+                        mounted,
                     );
-                    if discard {
-                        invalidated.insert(message.id);
+                    if inputs_changed {
+                        if mounted {
+                            changed_delegates.push((index, message.id));
+                        } else {
+                            invalidated.insert(message.id);
+                        }
                     }
                     corrected |= height_changed;
                 }
@@ -352,6 +363,11 @@ fn refresh_window(app: &AppWindow, state: &RefCell<History>) {
         } else {
             state.layout.range(y, viewport, viewport.max(240.0))
         };
+        // A delegate that remains mounted reports any actual height change.
+        // Once it leaves the projection, its previous measurement must not be
+        // trusted for edited content. Correct it on the next anchored refresh.
+        state.stale_measurements.extend(changed_delegates.into_iter()
+            .filter_map(|(index, id)| (!range.contains(&index)).then_some(id)));
         let update_rows = replace
             || count_changed
             || patched
@@ -415,6 +431,9 @@ fn refresh_window(app: &AppWindow, state: &RefCell<History>) {
     }
     if app.get_chat_history_scope() != scope {
         app.set_chat_history_scope(scope.clone());
+    }
+    if !state.borrow().stale_measurements.is_empty() {
+        app.invoke_chat_history_changed();
     }
     if let Some(id) = highlight {
         app.set_chat_history_highlight(id);

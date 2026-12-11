@@ -98,7 +98,7 @@ impl HistoryLayout {
         self.sums.push(sum);
     }
 
-    /// Returns whether the previous measurement is invalid and whether the height changed.
+    /// Returns whether the row's geometry inputs changed and whether its height changed.
     pub(super) fn update_geometry(
         &mut self,
         index: usize,
@@ -121,7 +121,19 @@ impl HistoryLayout {
         }
         let delta = row.height() - previous;
         self.adjust_height(index, delta);
-        (!mounted, delta != 0.0)
+        (true, delta != 0.0)
+    }
+
+    pub(super) fn invalidate_measurement(&mut self, id: i32) -> bool {
+        let Some(&index) = self.indices.get(&id) else {
+            return false;
+        };
+        let row = &mut self.rows[index];
+        let previous = row.height();
+        row.measured = None;
+        let delta = row.height() - previous;
+        self.adjust_height(index, delta);
+        delta != 0.0
     }
 
     pub(super) fn clear_measurements(&mut self) {

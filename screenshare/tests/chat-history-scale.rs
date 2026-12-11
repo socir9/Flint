@@ -361,6 +361,15 @@ fn same_geometry_visible_edit_retains_an_accepted_measurement()
     let after = fixture.app.get_chat_history_height();
     assert!(fixture.app.get_chat_history_rows().iter().any(|row| row.id == 100));
     assert!((after - measured).abs() < 0.1, "same-height content changed measured history geometry");
+    let mut last = model.row_data(99).unwrap();
+    last.body = format!("{}xx", "Same-width wrapped rest. ".repeat(20)).into();
+    fixture.app.set_chat_scroll_position(fixture.app.get_chat_scroll_position() + 16.0);
+    model.set_row_data(99, last);
+    fixture.publish_updates(&[99]);
+    fixture.settle();
+    assert!(fixture.app.get_chat_history_rows().iter().any(|row| row.id == 100));
+    assert!((fixture.app.get_chat_history_height() - measured).abs() < 0.1,
+        "scrolling within the retained projection changed the accepted height");
     Ok(())
 }
 
