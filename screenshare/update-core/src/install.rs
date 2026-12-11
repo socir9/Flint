@@ -19,6 +19,68 @@ use std::{
 use uuid::Uuid;
 
 const MARKER: &str = "native-install.json";
+
+#[cfg(windows)]
+fn copy_metadata_helper(installed: &Dir, worker: &Dir, marker: &InstallMarker) -> Result<()> {
+    for file in [
+        "orbitchat-update.exe",
+        "msvcp140.dll",
+        "vcruntime140.dll",
+        "vcruntime140_1.dll",
+    ] {
+        let Some(expected) = marker.files.iter().find(|entry| entry.path == file) else {
+            if file == "orbitchat-update.exe" {
+                return Err(Error::new("metadata", "Metadata helper is missing"));
+            }
+            // Statically linked packages do not ship the optional CRT DLLs.
+            continue;
+        };
+        let mut input = installed.open_with(file, fs::options().read(true))?;
+        let mut output = worker.open_with(file, fs::options().write(true).create_new(true))?;
+        std::io::copy(&mut input, &mut output)?;
+        output.sync_all()?;
+        let (size, hash) = hash_file(worker, file)?;
+        if size != expected.size || hash != expected.sha256 {
+            return Err(Error::new("metadata", "Metadata helper dependency changed"));
+        }
+    }
+    fs::sync_dir(worker)
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn metadata_worker_stages_statically_linked_helper() {
+    let fixture = tempfile::tempdir().unwrap();
+    let installed_path = fixture.path().join("runtime");
+    let worker_path = fixture.path().join("worker");
+    std::fs::create_dir(&installed_path).unwrap();
+    std::fs::create_dir(&worker_path).unwrap();
+    let helper = b"standalone signed inventory fixture";
+    std::fs::write(installed_path.join("orbitchat-update.exe"), helper).unwrap();
+    let installed = fs::open_root(&installed_path, false).unwrap();
+    let worker = fs::open_root(&worker_path, false).unwrap();
+    let marker = InstallMarker {
+        schema: 1,
+        name: "OrbitChat".into(),
+        runtime: "Rust".into(),
+        version: "0.2.31".parse().unwrap(),
+        files: vec![Entry {
+            path: "orbitchat-update.exe".into(),
+            size: helper.len() as u64,
+            sha256: format!("{:x}", Sha256::digest(helper)),
+            executable: true,
+        }],
+    };
+
+    copy_metadata_helper(&installed, &worker, &marker).unwrap();
+
+    assert_eq!(
+        std::fs::read(worker_path.join("orbitchat-update.exe")).unwrap(),
+        helper
+    );
+    assert_eq!(std::fs::read_dir(worker_path).unwrap().count(), 1);
+}
+
 /// A bounded installer inspection. The caller must hold the same parent
 /// `.orbitchat-install.lock` used by the updater for the entire lifecycle.
 /// This API deliberately does not acquire it again.
@@ -1156,27 +1218,7 @@ impl PortableTransaction {
         let marker = marker(&installed)?;
         let name = format!("metadata-helper-{}", Uuid::new_v4());
         let worker = fs::create_dir(transaction, &name)?;
-        for file in [
-            "orbitchat-update.exe",
-            "msvcp140.dll",
-            "vcruntime140.dll",
-            "vcruntime140_1.dll",
-        ] {
-            let expected = marker
-                .files
-                .iter()
-                .find(|entry| entry.path == file)
-                .ok_or_else(|| Error::new("metadata", "Metadata helper dependency missing"))?;
-            let mut input = installed.open_with(file, fs::options().read(true))?;
-            let mut output = worker.open_with(file, fs::options().write(true).create_new(true))?;
-            std::io::copy(&mut input, &mut output)?;
-            output.sync_all()?;
-            let (size, hash) = hash_file(&worker, file)?;
-            if size != expected.size || hash != expected.sha256 {
-                return Err(Error::new("metadata", "Metadata helper dependency changed"));
-            }
-        }
-        fs::sync_dir(&worker)?;
+        copy_metadata_helper(&installed, &worker, &marker)?;
         let result = worker
             .open_with("result.json", fs::options().write(true).create_new(true))?
             .into_std();

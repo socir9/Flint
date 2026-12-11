@@ -178,10 +178,12 @@ class StreamAudioDisposalTest {
             `when`(participant.setMicrophoneEnabled(false)).thenReturn(true)
             `when`(participant.createAudioTrack(eq("screen-playback")?:"screen-playback",any(io.livekit.android.room.track.LocalAudioTrackOptions::class.java)?:io.livekit.android.room.track.LocalAudioTrackOptions())).thenReturn(output)
         }
+        val publicationStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
         suspend fun suspended(cancellable:Boolean=false) {
             startStubs()
             `when`(participant.publishAudioTrack(eq(output)?:output,any(io.livekit.android.room.participant.AudioTrackPublishOptions::class.java)?:io.livekit.android.room.participant.AudioTrackPublishOptions(),isNull())).thenAnswer {
                 inPublish=true
+                publicationStarted.complete(Unit)
                 @Suppress("UNCHECKED_CAST") val resume=it.rawArguments.last() as kotlin.coroutines.Continuation<Boolean>
                 if(cancellable) {
                     val pending:suspend()->Boolean={try {suspendCancellableCoroutine { continuation=it }} finally {inPublish=false}}
@@ -372,35 +374,202 @@ class StreamAudioDisposalTest {
         verify(service,times(1)).stopSelfResult(8)
     }
 
-    @Test fun screenOnlyStopAndConcurrentEndShareTheDisposalOwner() = withOwner {session,_->
-        val service=running(session);val f=Output(session);f.detached();f.published();f.install()
-        val entered=java.util.concurrent.CountDownLatch(1);val resume=java.util.concurrent.CountDownLatch(1)
-        doAnswer{entered.countDown();check(resume.await(10,java.util.concurrent.TimeUnit.SECONDS));it.callRealMethod()}.`when`(f.participant).unpublishTrack(f.output,true)
-        val executor=java.util.concurrent.Executors.newFixedThreadPool(2);val endingThread=java.util.concurrent.atomic.AtomicReference<Thread>()
-        val stop=executor.submit(java.util.concurrent.Callable {
-            runCatching { runBlocking {
-                kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn<Unit>{continuation ->
-                    session.bridge.javaClass.getDeclaredMethod("stopStreamAudio",Room::class.java,kotlin.coroutines.Continuation::class.java)
-                        .also{it.isAccessible=true}.invoke(session.bridge,f.room,continuation)
-                }
-            } }
-        })
-        var end:java.util.concurrent.Future<Unit>?=null
+    @Test fun screenOnlyStopAndConcurrentEndShareTheDisposalOwner() = withOwner { session, _ ->
+        val service = running(session)
+        val f = Output(session)
+        f.detached(); f.published(); f.install()
+        val captures = get(session.bridge, "captures") as CaptureFence
+        assertTrue(captures.request("screen", 1))
+        assertTrue(captures.start("screen", 1))
+        assertTrue(captures.complete("screen", 1, "active"))
+        `when`(f.participant.setScreenShareEnabled(false)).thenReturn(true)
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val resume = java.util.concurrent.CountDownLatch(1)
+        doAnswer {
+            entered.countDown()
+            check(resume.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            it.callRealMethod()
+        }.`when`(f.participant).unpublishTrack(f.output, true)
+        val ui = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "main") }
         try {
-            assertTrue(entered.await(10,java.util.concurrent.TimeUnit.SECONDS))
-            end=executor.submit(java.util.concurrent.Callable{endingThread.set(Thread.currentThread());session.end("old")})
-            val deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(10)
-            while(endingThread.get()?.state!=Thread.State.BLOCKED){check(System.nanoTime()<deadline);check(!end.isDone);Thread.yield()}
-            val bean=Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null)
-            val info=Class.forName("java.lang.management.ThreadMXBean").getMethod("getThreadInfo",java.lang.Long.TYPE).invoke(bean,endingThread.get().id)
-            val lock=Class.forName("java.lang.management.ThreadInfo").getMethod("getLockInfo").invoke(info)
-            assertEquals(System.identityHashCode(f.audio),Class.forName("java.lang.management.LockInfo").getMethod("getIdentityHashCode").invoke(lock))
-            verify(f.room,never()).release();verify(service,never()).finish("old")
-        } finally {resume.countDown()}
-        try {stop.get(10,java.util.concurrent.TimeUnit.SECONDS);end!!.get(10,java.util.concurrent.TimeUnit.SECONDS)}
-        finally{executor.shutdownNow();assertTrue(executor.awaitTermination(10,java.util.concurrent.TimeUnit.SECONDS))}
-        f.assertDisposed();verify(f.room,times(1)).release();verify(service,times(1)).finish("old")
-        assertTrue(f.order.indexOf("dispose")<f.order.indexOf("room"));verify(f.module,times(2)).setAudioRecordEnabled(false)
+            assertEquals("OK", session.bridge.request("rtcVideoStop", """{"id":"old","source":"screen","generation":1}"""))
+            runCurrent()
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals("idle", captures.state("screen").phase)
+            ui.submit { session.end("old") }.get(2, java.util.concurrent.TimeUnit.SECONDS)
+            verify(f.room, never()).release()
+            verify(service, never()).finish("old")
+            resume.countDown()
+            verify(service, timeout(5000).times(1)).finish("old")
+            f.assertDisposed()
+            verify(f.room, times(1)).release()
+            assertTrue(f.order.indexOf("dispose") < f.order.indexOf("room"))
+            verify(f.module, times(2)).setAudioRecordEnabled(false)
+        } finally {
+            resume.countDown()
+            ui.shutdownNow()
+        }
+    }
+
+    @Test fun screenStopUnpublishesVideoWhilePcmIsStillRunning() = withOwner { session, _ ->
+        running(session)
+        val f = Output(session)
+        f.immediate(); f.begin(this); runCurrent(); f.install()
+        val captures = get(session.bridge, "captures") as CaptureFence
+        assertTrue(captures.request("screen", 1))
+        assertTrue(captures.start("screen", 1))
+        assertTrue(captures.complete("screen", 1, "active"))
+        set(session.bridge, "screenOwner", 1L)
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val allowed = java.util.concurrent.CountDownLatch(1)
+        val videoStopped = java.util.concurrent.CountDownLatch(1)
+        val buffer = java.nio.ByteBuffer.allocateDirect(4)
+        doAnswer {
+            entered.countDown()
+            check(allowed.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            null
+        }.`when`(f.input).onBufferRequest(buffer, 2, 1, 48000, 4, 0)
+        doAnswer { videoStopped.countDown(); true }.`when`(f.participant).setScreenShareEnabled(false)
+        val pcm = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            pcm.submit { f.callback.get().onBuffer(buffer, 2, 1, 48000, 4, 0) }
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals("OK", session.bridge.request("rtcVideoStop", """{"id":"old","source":"screen","generation":1}"""))
+            runCurrent()
+            assertTrue("The remote video must be unpublished before the held PCM callback returns",
+                videoStopped.await(500, java.util.concurrent.TimeUnit.MILLISECONDS))
+            assertEquals("idle", captures.state("screen").phase)
+            verify(f.input, never()).releaseAudioResources()
+            allowed.countDown()
+            verify(f.input, timeout(5000).times(1)).releaseAudioResources()
+        } finally {
+            allowed.countDown()
+            pcm.shutdownNow()
+        }
+    }
+
+    @Test fun endingCancelsTheDeferredReplacementAudioPublication() = withOwner { session, _ ->
+        val service = running(session)
+        val output = Output(session)
+        output.suspended(cancellable = true)
+        output.install()
+        val bridge = session.bridge
+        val old = StreamAudio(session, output.room, MicrophoneGain(), "old")
+        val captures = get(bridge, "captures") as CaptureFence
+        assertTrue(captures.request("screen", 2))
+        assertTrue(captures.start("screen", 2))
+        assertTrue(captures.complete("screen", 2, "active"))
+        set(bridge, "screenOwner", 2L)
+        set(bridge, "streamAudio", old)
+        set(bridge, "drainingStreamAudio", old)
+        bridge.screenAudioFactory = { _, _, _ -> output.audio }
+        val video = mock(io.livekit.android.room.track.LocalVideoTrack::class.java)
+        val pending = bridge.javaClass.declaredClasses.single { it.simpleName == "PendingScreenAudio" }
+            .declaredConstructors.single().also { it.isAccessible = true }
+            .newInstance(2L, video, 128000)
+        set(bridge, "pendingScreenAudio", pending)
+        bridge.javaClass.getDeclaredMethod("drainStreamAudio", Room::class.java, StreamAudio::class.java)
+            .also { it.isAccessible = true }.invoke(bridge, output.room, old)
+        try {
+            old.awaitClosed()
+            kotlinx.coroutines.withTimeout(5_000) { output.publicationStarted.await() }
+            assertTrue("The replacement reached the SDK publication", output.inPublish)
+            session.end("old")
+            runCurrent()
+            assertFalse("End must cancel the replacement publication before disposing the Room", output.inPublish)
+            verify(service, timeout(5000).times(1)).finish("old")
+            verify(output.room, times(1)).release()
+            output.assertDisposed()
+        } finally {
+            if (output.inPublish) {
+                output.complete(false)
+                runCurrent()
+            }
+        }
+    }
+
+    @Test fun theCapturerIsNotReleasedWhileItsCallbackRuns() = withOwner { session, _ ->
+        running(session)
+        val f = Output(session)
+        f.immediate(); f.begin(this); runCurrent()
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val allowed = java.util.concurrent.CountDownLatch(1)
+        val released = java.util.concurrent.CountDownLatch(1)
+        val buffer = java.nio.ByteBuffer.allocateDirect(4)
+        // Raw arguments (no matchers): the mocked method has non-null Kotlin parameters and
+        // matcher factories return null, which the runtime rejects before reaching Mockito.
+        doAnswer {
+            entered.countDown()
+            allowed.await(10, java.util.concurrent.TimeUnit.SECONDS)
+            null
+        }.`when`(f.input).onBufferRequest(buffer, 2, 1, 48000, 4, 0)
+        doAnswer {
+            f.capturerReleases.incrementAndGet()
+            released.countDown()
+            null
+        }.`when`(f.input).releaseAudioResources()
+        val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+        val closer = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            worker.submit { f.callback.get().onBuffer(buffer, 2, 1, 48000, 4, 0) }
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            val closed = closer.submit(java.util.concurrent.Callable { f.audio.close() })
+            // Hold the real accepted callback past the previous one-second limit.
+            assertFalse("The capturer must remain owned by the running callback",
+                released.await(1500, java.util.concurrent.TimeUnit.MILLISECONDS))
+            allowed.countDown()
+            closed.get(10, java.util.concurrent.TimeUnit.SECONDS)
+            assertTrue(released.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(1, f.capturerReleases.get())
+        } finally {
+            allowed.countDown()
+            worker.shutdownNow(); closer.shutdownNow()
+        }
+    }
+
+    @Test fun endingOnMainStopsAdmissionAndDefersRoomAndForegroundCleanup() = withOwner { session, _ ->
+        val service = running(session)
+        val f = Output(session)
+        f.immediate(); f.begin(this); runCurrent(); f.install()
+        val video = mock(io.livekit.android.room.track.LocalVideoTrack::class.java)
+        val videoPublication = mock(io.livekit.android.room.track.LocalTrackPublication::class.java)
+        `when`(videoPublication.track).thenReturn(video)
+        `when`(f.participant.getTrackPublication(io.livekit.android.room.track.Track.Source.SCREEN_SHARE))
+            .thenReturn(videoPublication)
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val endingStarted = java.util.concurrent.CountDownLatch(1)
+        val allowed = java.util.concurrent.CountDownLatch(1)
+        val buffer = java.nio.ByteBuffer.allocateDirect(4)
+        val late = java.nio.ByteBuffer.allocateDirect(8)
+        doAnswer {
+            entered.countDown()
+            allowed.await(10, java.util.concurrent.TimeUnit.SECONDS)
+            null
+        }.`when`(f.input).onBufferRequest(buffer, 2, 1, 48000, 4, 0)
+        val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+        val ui = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "main") }
+        try {
+            worker.submit { f.callback.get().onBuffer(buffer, 2, 1, 48000, 4, 0) }
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            val ending = ui.submit { endingStarted.countDown(); session.end("old") }
+            assertTrue(endingStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue("The UI must return while screen audio still owns the callback",
+                runCatching { ending.get(700, java.util.concurrent.TimeUnit.MILLISECONDS) }.isSuccess)
+            verify(f.participant, timeout(700)).unpublishTrack(video, true)
+            f.callback.get().onBuffer(late, 2, 1, 48000, 4, 0)
+            verify(f.input, never()).onBufferRequest(late, 2, 1, 48000, 4, 0)
+            verify(f.input, never()).releaseAudioResources()
+            verify(f.room, never()).release()
+            verify(service, never()).finish("old")
+            allowed.countDown()
+            verify(service, timeout(5000)).finish("old")
+            f.assertDisposed()
+            assertTrue(f.order.indexOf("capturer") < f.order.indexOf("room"))
+        } finally {
+            allowed.countDown()
+            worker.shutdownNow()
+            ui.shutdownNow()
+        }
     }
 
     private fun failedUnpublishMustStop(beforeRemoval:Boolean) = withOwner {session,_->

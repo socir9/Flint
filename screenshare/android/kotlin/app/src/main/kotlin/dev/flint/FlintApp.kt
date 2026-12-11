@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 internal val LocalFlintModel = staticCompositionLocalOf<FlintModel> { error("Flint model unavailable") }
@@ -75,16 +76,17 @@ private fun readableAccent(accent: Color, surface: Color, light: Boolean): Color
 @Composable
 internal fun FlintApp(model: FlintModel, setDrawerEdge: (Boolean) -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
-    val light = when (state.theme) {
+    val imported = remember(state.legacyPalette) { state.legacyPalette?.map { Color(it) } }
+    val light = imported?.get(1)?.let { contrast(it, Color.Black) > contrast(it, Color.White) } ?: when (state.theme) {
         ThemeMode.System -> !isSystemInDarkTheme()
         ThemeMode.Light -> true
         ThemeMode.Dark -> false
     }
-    val scheme = remember(light, state.swatches) {
-        val accent = readableAccent(accents[state.swatches.coerceIn(accents.indices)],
-            if (light) Color(0xfff5f6f8) else Color(0xff252931), light)
+    val scheme = remember(light, state.swatches, imported) {
+        val surface = imported?.get(2) ?: if (light) Color(0xfff5f6f8) else Color(0xff252931)
+        val accent = readableAccent(imported?.get(0) ?: accents[state.swatches.coerceIn(accents.indices)], surface, light)
         val onAccent = if (contrast(accent, Color.White) >= 4.5f) Color.White else Color.Black
-        if (light) lightColorScheme(primary = accent, onPrimary = onAccent, primaryContainer = accent.copy(alpha = 0.26f),
+        val standard = if (light) lightColorScheme(primary = accent, onPrimary = onAccent, primaryContainer = accent.copy(alpha = 0.26f),
         background = Color(0xfff5f6f8), surface = Color.White, onBackground = Color(0xff202733),
         onSurface = Color(0xff202733), onSurfaceVariant = Color(0xff606c7d),
         surfaceContainerLowest = Color.White, surfaceContainerLow = Color.White,
@@ -92,8 +94,22 @@ internal fun FlintApp(model: FlintModel, setDrawerEdge: (Boolean) -> Unit) {
         surfaceContainerHighest = Color(0xffe9edf3),
         outline = Color(0xffe0e4ea), outlineVariant = Color(0xffe0e4ea))
         else night.copy(primary = accent, onPrimary = onAccent, primaryContainer = accent.copy(alpha = 0.26f))
+        if (imported == null) standard else {
+            val background = imported[1]
+            val text = imported[3]
+            val selected = imported[4].copy(alpha = 0.26f)
+            standard.copy(background = background, surface = surface, surfaceVariant = surface,
+                surfaceContainerLowest = background, surfaceContainerLow = surface, surfaceContainer = surface,
+                surfaceContainerHigh = surface, surfaceContainerHighest = surface, onSurface = text,
+                onBackground = text, onSurfaceVariant = text.copy(alpha = 0.65f),
+                outline = text.copy(alpha = 0.18f), outlineVariant = text.copy(alpha = 0.18f),
+                primaryContainer = selected)
+        }
     }
     val activity = LocalContext.current as? FlintActivity
+    LaunchedEffect(activity, state.user?.id) {
+        if (state.user != null) activity?.offerIncomingCallAlerts()
+    }
     SideEffect {
         activity?.window?.let { window ->
             WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -274,6 +290,8 @@ private fun SignedIn(state: FlintState, model: FlintModel, setDrawerEdge: (Boole
         }
     }
     var start by rememberSaveable { mutableStateOf(false) }
+    var callFullscreen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(state.call) { if (state.call == null) callFullscreen = false }
     val pageState = rememberSaveableStateHolder()
     val snackbar = remember { SnackbarHostState() }
     SideEffect { setDrawerEdge(!drawer.open && state.media == null) }
@@ -284,19 +302,20 @@ private fun SignedIn(state: FlintState, model: FlintModel, setDrawerEdge: (Boole
             model.clearNotice()
         }
     }
-    BackHandler(drawer.open || state.page != Page.Home || state.media != null) {
+    BackHandler(drawer.open || state.page != Page.Home || state.media != null || state.call != null) {
         when {
             drawer.open -> drawer.settle(false)
             state.media != null -> model.closeMedia()
             state.page.isChatDetail -> model.page(Page.Chats)
-            else -> model.page(Page.Home)
+            state.page != Page.Home -> model.page(Page.Home)
+            // Back inside a call must not finish the activity and silently drop it.
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val drawerWidth = minOf(288.dp, (maxWidth - 48.dp).coerceAtLeast(0.dp))
         val drawerPixels = with(LocalDensity.current) { drawerWidth.toPx() }
         Column(Modifier.fillMaxSize().drawerSwipe(drawer, drawerPixels, hideKeyboard)) {
-            Toolbar(state, drawer.open, toggle = {
+            if (!callFullscreen) Toolbar(state, drawer.open, toggle = {
                 if (!drawer.open) hideKeyboard()
                 drawer.settle(!drawer.open)
             }, navigate = model::page)
@@ -321,7 +340,7 @@ private fun SignedIn(state: FlintState, model: FlintModel, setDrawerEdge: (Boole
                             label = "page") { page ->
                             pageState.SaveableStateProvider(page) {
                                 when (page) {
-                                    Page.Home -> HomeScreen(state, model) { start = true }
+                                    Page.Home -> HomeScreen(state, model, { start = true }, callFullscreen) { callFullscreen = it }
                                     Page.Chats -> ChatScreen(state, model)
                                     Page.Settings -> SettingsScreen(state, model)
                                     Page.Updates -> UpdatesScreen()
@@ -342,6 +361,12 @@ private fun SignedIn(state: FlintState, model: FlintModel, setDrawerEdge: (Boole
         model.startCall(it)
     }
     state.incoming?.let { invite ->
+        LaunchedEffect(invite.id, invite.expiresAt) {
+            val deadline = runCatching { java.time.Instant.parse(invite.expiresAt) }.getOrNull() ?: return@LaunchedEffect
+            val wait = deadline.toEpochMilli() - System.currentTimeMillis()
+            if (wait > 0) delay(wait)
+            model.expireInvitation(invite.id)
+        }
         val caller = state.conversations.firstOrNull { it.id == invite.conversation }?.person?.name ?: "Incoming call"
         AlertDialog(onDismissRequest = { model.answer(false) }, title = { Text(caller) },
             text = { Text("Voice or video call") },

@@ -272,6 +272,114 @@ fn stage_c_real_viewport_500_rows_scroll_drafts_logout_and_ui_release() {
     drop(runtime);
 }
 
+#[test]
+fn projected_thumbnails_evict_canonical_pixels_after_indices_shift() {
+    fn index(app: &AppWindow, id: i32) -> i32 {
+        if app.get_page() != 1 {
+            return -1;
+        }
+        app.get_chat_messages()
+            .row_data(0)
+            .map_or(-1, |first| id - first.id)
+    }
+    fn projected(app: &AppWindow) -> ModelRc<ChatMessage> {
+        let id = if app.get_chat_media_revision() == 1 {
+            130
+        } else {
+            997
+        };
+        let messages = app.get_chat_messages();
+        ModelRc::new(VecModel::from(
+            messages
+                .row_data(index(app, id) as usize)
+                .into_iter()
+                .collect::<Vec<_>>(),
+        ))
+    }
+    fn has_preview(app: &AppWindow, id: i32) -> bool {
+        app.get_chat_messages()
+            .row_data(index(app, id) as usize)
+            .is_some_and(|row| row.attachment_preview.size().width > 0)
+    }
+    let tick = || {
+        std::thread::sleep(Duration::from_millis(85));
+        slint::platform::update_timers_and_animations();
+    };
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Headless(window))).unwrap();
+    let app = AppWindow::new().unwrap();
+    app.set_login_visible(false);
+    app.set_page(1);
+    app.set_chat_active_id("projected".into());
+    app.set_chat_messages(ModelRc::new(VecModel::from(messages(1000))));
+    app.set_chat_media_revision(1);
+    let _runtime = thumbnail_ui::setup_projected(
+        &app,
+        decode,
+        thumbnail_ui::HistoryProjection {
+            enabled: |_| true,
+            rows: projected,
+            index,
+            changed: |_| {},
+        },
+    );
+    let report = |id| {
+        app.invoke_chat_media_interest("projected".into(), id, 0);
+        app.invoke_chat_media_attachment_interest("projected".into(), id, 0, 0);
+    };
+    report(130);
+    report(997);
+    for _ in 0..12 {
+        tick();
+        if has_preview(&app, 130) {
+            break;
+        }
+    }
+    assert!(has_preview(&app, 130));
+    assert!(
+        !has_preview(&app, 997),
+        "offscreen interest is outside the projected window"
+    );
+
+    let earlier = (-5..0).map(|id| ChatMessage {
+        id,
+        ..Default::default()
+    });
+    let full = earlier
+        .chain(app.get_chat_messages().iter())
+        .collect::<Vec<_>>();
+    app.set_chat_messages(ModelRc::new(VecModel::from(full)));
+    app.set_chat_media_revision(2);
+    report(997);
+    for _ in 0..12 {
+        tick();
+        if has_preview(&app, 997) {
+            break;
+        }
+    }
+    assert_eq!(index(&app, 130), 135);
+    assert!(
+        !has_preview(&app, 130),
+        "eviction must follow ID to the displaced canonical row"
+    );
+    assert!(has_preview(&app, 997));
+
+    // Hide the chat before the history index can reconcile a second prepend.
+    // The replacement canonical model carries the already decoded image.
+    let earlier = (-10..-5).map(|id| ChatMessage {
+        id,
+        ..Default::default()
+    });
+    let full = earlier
+        .chain(app.get_chat_messages().iter())
+        .collect::<Vec<_>>();
+    app.set_chat_messages(ModelRc::new(VecModel::from(full)));
+    app.set_page(0);
+    app.set_chat_media_epoch(1);
+    tick();
+    assert_eq!(retained(&app), 0, "hidden, shifted previews must be evicted");
+}
+
 fn cpu_ticks() -> u64 {
     std::fs::read_to_string("/proc/self/stat")
         .ok()

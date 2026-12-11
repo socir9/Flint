@@ -10,6 +10,10 @@ import io.livekit.android.room.track.VideoTrack
 import io.livekit.android.room.track.Track
 import livekit.org.webrtc.audio.JavaAudioDeviceModule
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.EmptyCoroutineContext
 
 /** Android's ADM supplies one input mix. Keep its microphone gate independent of screen audio. */
 internal class StreamAudio @JvmOverloads constructor(private val activity: RtcHost, private val room: Room, private val microphoneGain: MicrophoneGain, private val callId: String, internal val cleanupDiagnostics: CleanupDiagnostics = CleanupDiagnostics(),
@@ -26,6 +30,9 @@ internal class StreamAudio @JvmOverloads constructor(private val activity: RtcHo
     private val outputClosed = CompletableDeferred<Unit>()
     private val cleanupErrors = mutableListOf<Exception>()
     private val closedGain = MicrophoneGain().also { it.retire() }
+    private val acceptingCallbacks = AtomicBoolean(true)
+    private val callbacksInFlight = java.util.concurrent.atomic.AtomicInteger()
+    private val callbackCleanup = AtomicReference<Runnable?>()
     private val captured = java.util.concurrent.atomic.AtomicLong(0)
     private val nonzero = java.util.concurrent.atomic.AtomicLong(0)
     @Volatile private var peak = 0
@@ -33,7 +40,7 @@ internal class StreamAudio @JvmOverloads constructor(private val activity: RtcHo
     private var lastLog = 0L
     fun stats() = org.json.JSONObject().put("frames",captured.get()).put("nonzeroFrames",nonzero.get()).put("peakS16",peak).put("state",captureState)
 
-    val active get() = track != null
+    val active get() = acceptingCallbacks.get() && track != null
     private val module get() = room.lkObjects.audioDeviceModule as JavaAudioDeviceModule
 
     suspend fun start(video: VideoTrack, microphone: Boolean, bitrate: Int) {
@@ -57,7 +64,13 @@ internal class StreamAudio @JvmOverloads constructor(private val activity: RtcHo
                 applyProcessing(output,module,if(microphone) microphoneGain.processing else AudioProcessingSettings(echoCancellation=false))
                 output.setAudioBufferCallback(MicrophoneMixer(microphoneGain, object : io.livekit.android.audio.MixerAudioBufferCallback() {
                     override fun onBufferRequest(originalBuffer: java.nio.ByteBuffer, audioFormat: Int, channelCount: Int, sampleRate: Int, bytesRead: Int, captureTimeNs: Long): BufferResponse? {
-                        if (closed) {
+                        if (!acceptingCallbacks.get()) {
+                            closedGain.onBuffer(originalBuffer,audioFormat,channelCount,sampleRate,bytesRead,captureTimeNs)
+                            return null
+                        }
+                        callbacksInFlight.incrementAndGet()
+                        try {
+                        if (!acceptingCallbacks.get()) {
                             closedGain.onBuffer(originalBuffer,audioFormat,channelCount,sampleRate,bytesRead,captureTimeNs)
                             return null
                         }
@@ -77,6 +90,9 @@ internal class StreamAudio @JvmOverloads constructor(private val activity: RtcHo
                         val now=android.os.SystemClock.elapsedRealtime()
                         if(now-lastLog>5000) {lastLog=now;android.util.Log.i("FlintAudio","screen_capture frames=${captured.get()} nonzero=${nonzero.get()} peak=$peak state=$captureState")}
                         return response
+                        } finally {
+                            if (callbacksInFlight.decrementAndGet() == 0) dispatchCallbackCleanup()
+                        }
                     }
                 }))
             }
@@ -114,6 +130,12 @@ internal class StreamAudio @JvmOverloads constructor(private val activity: RtcHo
     }
     /** Room.release invalidates RTCThreadToken: it must wait for this output's last SDK use. */
     fun beforeRoomRelease(action: () -> Unit) { outputClosed.invokeOnCompletion { action() } }
+    suspend fun awaitClosed() = outputClosed.await()
+
+    fun stopAcceptingCallbacks() {
+        acceptingCallbacks.set(false)
+    }
+
     private fun finishOutputLocked() {
         val pending = pendingOutput ?: return
         pendingOutput = null // one disposal owner, including reentrant close/finally
@@ -125,7 +147,14 @@ internal class StreamAudio @JvmOverloads constructor(private val activity: RtcHo
         // Continuations may close Room/FGS. Never invoke them under StreamAudio's monitor.
         if (ready) outputClosed.complete(Unit)
     }
+    private fun dispatchCallbackCleanup() {
+        callbackCleanup.getAndSet(null)?.let {
+            Dispatchers.IO.dispatch(EmptyCoroutineContext, it)
+        }
+    }
+
     fun close(): List<Exception> {
+        stopAcceptingCallbacks()
         val errors = synchronized(this) { closeLocked() }
         signalClosed()
         return errors
@@ -136,6 +165,21 @@ internal class StreamAudio @JvmOverloads constructor(private val activity: RtcHo
         closing = true
         val output = track; track = null
         val input = capturer; capturer = null
+        if (callbacksInFlight.get() == 0) {
+            finishCloseLocked(output, input)
+        } else {
+            // The final accepted callback schedules disposal without occupying a
+            // worker while it runs. The second check handles a concurrent exit.
+            callbackCleanup.set(Runnable {
+                synchronized(this) { finishCloseLocked(output, input) }
+                signalClosed()
+            })
+            if (callbacksInFlight.get() == 0) dispatchCallbackCleanup()
+        }
+        return cleanupErrors.toList()
+    }
+
+    private fun finishCloseLocked(output: LocalAudioTrack?, input: ScreenAudioCapturer?) {
         // A screen-only stop must not retire the Room's shared microphone gate.
         // Replace this detached output's callback with its own irreversible zero gate.
         val cleanup = SdkCleanup(cleanupDiagnostics)
@@ -179,7 +223,6 @@ internal class StreamAudio @JvmOverloads constructor(private val activity: RtcHo
         cleanupErrors.addAll(cleanup.run())
         closing = false
         if (!publishing) finishOutputLocked()
-        return cleanupErrors.toList()
     }
 }
 

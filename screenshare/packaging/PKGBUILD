@@ -1,6 +1,6 @@
 pkgname=flint-chat
-pkgver=0.2.25
-pkgrel=21
+pkgver=0.2.31
+pkgrel=1
 provides=("orbitchat-rust=$pkgver")
 conflicts=('orbitchat-rust')
 replaces=('orbitchat-rust')
@@ -9,7 +9,7 @@ arch=('x86_64')
 url='https://github.com/socir9/OrbitChat'
 license=('custom')
 options=('!strip' '!debug') # Prebuilt Cargo release binaries; retain their exact bytes.
-depends=('qt6-base' 'qt6-wayland' 'gcc-libs' 'glibc' 'libxkbcommon' 'libglvnd' 'mesa' 'wayland' 'libxcb' 'fontconfig' 'polkit' 'ffmpeg' 'zenity' 'dbus' 'alsa-lib' 'libpulse' 'xorg-xrandr' 'wmctrl' 'libnotify' 'wf-recorder' 'pipewire' 'xdg-desktop-portal')
+depends=('qt6-base' 'qt6-wayland' 'gcc-libs' 'glibc' 'libxkbcommon' 'libglvnd' 'mesa' 'wayland' 'libxcb' 'fontconfig' 'polkit' 'ffmpeg' 'zenity' 'dbus' 'alsa-lib' 'libpulse' 'xorg-xrandr' 'wmctrl' 'libnotify' 'wf-recorder' 'pipewire' 'pipewire-audio' 'xdg-desktop-portal')
 optdepends=('wl-clipboard: paste screenshots on Wayland' 'xclip: paste screenshots on X11')
 source=('orbitchat-rust' 'orbitchat-update' 'build-identity.json' 'screenshare.desktop' 'LICENSE' 'THIRD-PARTY-NOTICES.md' 'licenses.tar' 'icons.tar')
 sha256sums=()

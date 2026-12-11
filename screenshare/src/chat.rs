@@ -41,6 +41,9 @@ mod conversation;
 #[path = "chat/avatar_cache.rs"]
 mod avatar_cache;
 #[cfg(not(target_os = "android"))]
+#[path = "chat/history_window.rs"]
+mod history_window;
+#[cfg(not(target_os = "android"))]
 #[path = "chat/browse.rs"]
 pub mod browse;
 pub use capture_settings::{AudioSettings, CameraSettings};
@@ -476,6 +479,9 @@ pub trait ChatBackend {
             .into_iter()
             .collect()
     }
+    fn additional_attachments(&self, conversation: &str, id: i32) -> Vec<Attachment> {
+        self.attachments(conversation, id).into_iter().skip(1).collect()
+    }
     /// A streaming source is separate from attachment paths used by Save.
     fn play_attachment(&mut self, _conversation: &str, _id: i32, _index: i32) -> Result<Option<String>, String> {
         Ok(None)
@@ -715,6 +721,10 @@ impl DemoBackend {
     }
 }
 impl ChatBackend for DemoBackend {
+    fn additional_attachments(&self, _conversation: &str, _id: i32) -> Vec<Attachment> {
+        // Demo messages carry at most the primary attachment.
+        Vec::new()
+    }
     fn reactions(&self, conversation: &str, id: i32) -> Vec<Reaction> {
         self.reactions.get(&(conversation.into(), id)).cloned().unwrap_or_default()
     }
@@ -1098,13 +1108,32 @@ pub struct ChatController {
 }
 // Preserve delegate identity while transfer progress or thumbnails update data.
 // Replacing ModelRc cancels a TouchArea press before its release event arrives.
-fn stable_rows<T: Clone + PartialEq + 'static>(current: &ModelRc<T>, rows: Vec<T>) -> ModelRc<T> {
+fn stable_rows<T: Clone + PartialEq + 'static>(
+    current: &ModelRc<T>,
+    rows: Vec<T>,
+    allow_tail_append: bool,
+) -> ModelRc<T> {
+    stable_rows_tracking(current, rows, allow_tail_append, |_| {})
+}
+
+fn stable_rows_tracking<T: Clone + PartialEq + 'static>(
+    current: &ModelRc<T>,
+    rows: Vec<T>,
+    allow_tail_append: bool,
+    mut changed: impl FnMut(usize),
+) -> ModelRc<T> {
     if let Some(model) = current.as_any().downcast_ref::<VecModel<T>>() {
-        if model.row_count() == rows.len() {
-            for (index, row) in rows.into_iter().enumerate() {
+        let existing_count = model.row_count();
+        if existing_count == rows.len() || (allow_tail_append && existing_count < rows.len()) {
+            let mut rows = rows.into_iter();
+            for (index, row) in rows.by_ref().take(existing_count).enumerate() {
                 if model.row_data(index).as_ref() != Some(&row) {
                     model.set_row_data(index, row);
+                    changed(index);
                 }
+            }
+            if !rows.as_slice().is_empty() {
+                model.extend(rows);
             }
             return current.clone();
         }
@@ -1433,6 +1462,11 @@ impl ChatController {
     fn publish(&self, app: &AppWindow) {
         app.set_chat_media_revision(app.get_chat_media_revision().wrapping_add(1));
         let same_conversation = app.get_chat_active_id().as_str() == self.active;
+        #[cfg(not(target_os = "android"))]
+        let windowed = app.get_chat_history_virtual();
+        #[cfg(target_os = "android")]
+        let windowed = false;
+        let history_visible = app.get_page() == 1 && !app.get_login_visible();
         let current_messages = app.get_chat_messages();
         let previous_messages: HashMap<_, _> = if same_conversation {
             current_messages.iter().map(|m| (m.id, m)).collect()
@@ -1561,9 +1595,11 @@ impl ChatController {
         let mut group_start: Option<Message> = None;
         let mut previous_day = None;
         let today = chrono::Local::now().date_naive();
+        let mut changed_rows = Vec::new();
         let messages = visible_messages
             .into_iter()
-            .map(|m| {
+            .enumerate()
+            .map(|(index, m)| {
                 let day = m.sent_at.and_then(|ts| chrono::DateTime::from_timestamp(ts, 0))
                     .map(|date| date.with_timezone(&chrono::Local).date_naive());
                 let day_changed = previous_day != Some(day);
@@ -1622,15 +1658,31 @@ impl ChatController {
                         ""
                     }
                     .into(),
-                    extra_attachments: stable_rows(
+                    extra_attachments: stable_rows_tracking(
                         &old.map(|row| row.extra_attachments.clone()).unwrap_or_default(),
                         self.backend
-                            .attachments(&m.conversation, m.id)
+                            .additional_attachments(&m.conversation, m.id)
                             .into_iter()
                             .enumerate()
-                            .skip(1)
-                            .map(|(index, a)| attachment_model(index, &a))
+                            .map(|(index, a)| {
+                                let mut file = attachment_model(index + 1, &a);
+                                if windowed {
+                                    file.preview = old
+                                        .filter(|_| history_visible)
+                                        .and_then(|row| row.extra_attachments.iter().find(|extra|
+                                            extra.index == file.index && extra.path == file.path))
+                                        .map(|extra| extra.preview)
+                                        .unwrap_or_default();
+                                }
+                                file
+                            })
                             .collect::<Vec<_>>(),
+                        false,
+                        |_| {
+                            if windowed {
+                                changed_rows.push(index as i32);
+                            }
+                        },
                     ),
                     reactions: stable_rows(
                         &old.map(|row| row.reactions.clone()).unwrap_or_default(),
@@ -1643,6 +1695,7 @@ impl ChatController {
                                 own: r.own,
                             })
                             .collect::<Vec<_>>(),
+                        false,
                     ),
                     id: m.id,
                     author: m.author.into(),
@@ -1678,25 +1731,34 @@ impl ChatController {
                         .map(Attachment::preview_kind)
                         .unwrap_or("file")
                         .into(),
-                    attachment_preview: m
-                        .attachment
-                        .as_ref()
-                        .and_then(|a| previews.get(a.path.to_string_lossy().as_ref()))
-                        .cloned()
-                        .unwrap_or_default(),
+                    attachment_preview: m.attachment.as_ref().and_then(|attachment| {
+                        let path = attachment.path.to_string_lossy();
+                        if windowed {
+                            old.filter(|row| history_visible && row.attachment_path.as_str() == path)
+                                .map(|row| &row.attachment_preview)
+                        } else {
+                            previews.get(path.as_ref())
+                        }
+                    }).cloned().unwrap_or_default(),
                 }
             })
             .collect::<Vec<_>>();
-        // A changed order/conversation must cancel a press rather than retarget
-        // it to a different message. Progress-only changes preserve the rows.
-        let same_ids = same_conversation
-            && current_messages.row_count() == messages.len()
+        // Changing an existing row's index can retarget an in-flight press.
+        // On desktop, appending at the tail preserves every existing index.
+        let current_count = current_messages.row_count();
+        let tail_append = cfg!(not(target_os = "android")) && current_count < messages.len();
+        let keeps_row_order = same_conversation
+            && (current_count == messages.len() || tail_append)
             && current_messages
                 .iter()
                 .zip(messages.iter())
                 .all(|(old, new)| old.id == new.id);
-        app.set_chat_messages(if same_ids {
-            stable_rows(&current_messages, messages)
+        app.set_chat_messages(if keeps_row_order {
+            stable_rows_tracking(&current_messages, messages, tail_append, |index| {
+                if windowed {
+                    changed_rows.push(index as i32);
+                }
+            })
         } else {
             ModelRc::new(VecModel::from(messages))
         });
@@ -1717,6 +1779,7 @@ impl ChatController {
                 .enumerate()
                 .map(|(index, a)| attachment_model(index, a))
                 .collect::<Vec<_>>(),
+            false,
         ));
         app.set_chat_draft(draft.text.into());
         app.set_chat_editing(draft.editing.is_some());
@@ -1741,6 +1804,11 @@ impl ChatController {
         app.set_chat_scroll_revision(self.revision);
         app.set_chat_prepend_revision(self.prepend_revision);
         app.set_chat_has_older(self.backend.has_older(&self.active));
+        #[cfg(not(target_os = "android"))]
+        if windowed {
+            app.invoke_chat_history_published(ModelRc::new(VecModel::from(changed_rows)));
+        }
+        #[cfg(target_os = "android")]
         app.set_chat_content_revision(app.get_chat_content_revision().wrapping_add(1));
     }
 }
@@ -1883,6 +1951,8 @@ pub fn setup(app: &AppWindow) -> ChatRuntime {
 }
 pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> ChatRuntime {
     emoji::setup(app);
+    #[cfg(not(target_os = "android"))]
+    history_window::setup(app);
 
     let state = Rc::new(RefCell::new(ChatController::new(backend)));
     state.borrow().publish(app);
@@ -2786,6 +2856,22 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                         }
                     }
                 }
+                if let ChatEvent::AttachmentFailed {
+                    conversation,
+                    id,
+                    index,
+                    error,
+                } = &event
+                {
+                    let intent = preview_requests
+                        .borrow_mut()
+                        .remove(&(conversation.clone(), *id, *index));
+                    if conversation == &state.active
+                        && !matches!(intent, Some(AttachmentIntent::Preload))
+                    {
+                        state.status = error.clone();
+                    }
+                }
                 if let ChatEvent::CaptureFailed(error) = &event {
                     app.set_call_sharing(false);
                     app.set_call_camera(false);
@@ -2874,6 +2960,13 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
             );
             if app.get_page() == 1 && preload_revision != media_revision {
                 preload_revision = media_revision;
+                #[cfg(not(target_os = "android"))]
+                let model = if app.get_chat_history_virtual() {
+                    app.get_chat_history_rows()
+                } else {
+                    app.get_chat_messages()
+                };
+                #[cfg(target_os = "android")]
                 let model = app.get_chat_messages();
                 let mut messages: Vec<_> = model
                     .iter()
@@ -3138,6 +3231,70 @@ mod tests {
             "session reset retained a queued picker source"
         );
     }
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn tail_append_keeps_published_rows_until_their_order_changes() {
+        use slint::platform::{
+            software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
+            Platform, WindowAdapter,
+        };
+        struct Headless;
+        impl Platform for Headless {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+                Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
+            }
+        }
+
+        slint::platform::set_platform(Box::new(Headless)).unwrap();
+        let app = AppWindow::new().unwrap();
+        let mut state = controller();
+        state.publish(&app);
+
+        let original = app.get_chat_messages();
+        let original_ids = original.iter().map(|message| message.id).collect::<Vec<_>>();
+        let mut edited = state.visible_messages().into_iter().next().unwrap();
+        edited.body = "Updated message".into();
+        edited.edited = true;
+        let incoming = Message {
+            id: 100,
+            body: "Incoming at the tail".into(),
+            edited: false,
+            ..edited.clone()
+        };
+        state.receive(ChatEvent::MessageUpsert(edited)).unwrap();
+        state
+            .receive(ChatEvent::MessageUpsert(incoming.clone()))
+            .unwrap();
+        state.publish(&app);
+
+        let appended = app.get_chat_messages();
+        let appended_ids = appended.iter().map(|message| message.id).collect::<Vec<_>>();
+        assert_eq!(appended_ids, [original_ids, vec![incoming.id]].concat());
+        assert_eq!(appended.row_data(0).unwrap().body, "Updated message");
+        assert!(
+            original == appended,
+            "appending at the tail should retain the same history model"
+        );
+
+        state
+            .receive(ChatEvent::MessageDeleted {
+                conversation: incoming.conversation,
+                id: appended_ids[0],
+            })
+            .unwrap();
+        state.publish(&app);
+        let after_delete = app.get_chat_messages();
+        assert!(
+            after_delete != appended,
+            "deleting an earlier row must cancel presses on the old model"
+        );
+        assert_eq!(
+            after_delete.iter().map(|message| message.id).collect::<Vec<_>>(),
+            appended_ids[1..]
+        );
+    }
+
+
     #[test]
     fn uncached_private_attachments_keep_their_preview_category() {
         for (name, expected) in [

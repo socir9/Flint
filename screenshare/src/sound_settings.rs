@@ -264,6 +264,22 @@ pub fn setup(app: &AppWindow, path: PathBuf) -> Runtime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn validates_a_local_ac3_sound() {
+        let directory = tempfile::tempdir().unwrap();
+        let sound = directory.path().join("sound.ac3");
+        let generated = crate::process::command("ffmpeg")
+            .args([
+                "-v", "error", "-f", "lavfi", "-i", "sine=d=0.1", "-c:a", "ac3",
+            ])
+            .arg(&sound)
+            .status()
+            .expect("ffmpeg must be installed for the sound fixture");
+        assert!(generated.success(), "failed to generate a synthetic AC-3 tone");
+        validate(&sound).expect("a local AC-3 sound must pass validation");
+    }
+
     #[test]
     fn sound_preferences_persist_reset_and_fall_back_for_missing_files() {
         let folder = std::env::temp_dir().join(format!("flint-sound-test-{}", std::process::id()));

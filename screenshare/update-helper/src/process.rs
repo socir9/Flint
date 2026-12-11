@@ -377,6 +377,9 @@ fn restart_context_from_values(
 ) -> Result<orbitchat_update_core::pacman::RestartContext> {
     let account = account_identity(uid, None)?;
     values.retain(|key, _| USER_ENVIRONMENT.contains(&key.as_str()));
+    if values.get("XDG_DATA_HOME").is_some_and(|value| !Path::new(value).is_absolute()) {
+        values.remove("XDG_DATA_HOME");
+    }
     if values
         .get("ORBITCHAT_PROFILE")
         .map(String::as_str)

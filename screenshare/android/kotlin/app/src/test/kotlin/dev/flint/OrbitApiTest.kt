@@ -3,6 +3,12 @@ package dev.flint
 import java.io.File
 import java.security.MessageDigest
 import kotlinx.coroutines.runBlocking
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.json.JSONObject
@@ -54,6 +60,40 @@ class OrbitApiTest {
             assertEquals("orbitchat_refresh=rotated", server.takeRequest().getHeader("Cookie"))
             assertEquals("Bearer three", server.takeRequest().getHeader("Authorization"))
         }
+        Unit
+    }
+
+    @Test
+    fun rotatesSlintSessionInAFormatBothClientsCanRead() = runBlocking {
+        MockWebServer().use { server ->
+            val saved = MemorySessions()
+            saved.value = """{"cookies":{"orbitchat_refresh":"orbitchat_refresh=slint; Path=/api/v1/auth; HttpOnly"},"expires":"2099-01-01T00:00:00Z"}"""
+            server.json(grant("upgraded"), cookie = "rotated")
+            server.json(user)
+            assertEquals("sam", OrbitApi(saved, server.url("/api/v1/")).restore()?.username)
+            assertEquals("orbitchat_refresh=slint", server.takeRequest().getHeader("Cookie"))
+            assertEquals("Bearer upgraded", server.takeRequest().getHeader("Authorization"))
+
+            val updated = JSONObject(saved.value)
+            assertTrue(updated.getJSONObject("cookies").getString("orbitchat_refresh").startsWith("orbitchat_refresh=rotated;"))
+            assertEquals("2099-01-01T00:00:00Z", updated.getString("expires"))
+            server.json(grant("restarted"), cookie = "rotated-again")
+            server.json(user)
+            assertEquals("sam", OrbitApi(saved, server.url("/api/v1/")).restore()?.username)
+            assertEquals("orbitchat_refresh=rotated", server.takeRequest().getHeader("Cookie"))
+        }
+        Unit
+    }
+
+    @Test
+    fun unrelatedReadFailureKeepsTheOriginalEncryptedSession() = runBlocking {
+        val saved = object : SessionPersistence {
+            override fun read(): String = throw java.io.IOException("storage temporarily unavailable")
+            override fun write(value: String) = error("Unexpected session write")
+            override fun clear() = error("The original session must survive")
+        }
+        val client = OrbitApi(saved, "http://127.0.0.1:1/api/v1/".toHttpUrl())
+        assertThrows(java.io.IOException::class.java) { runBlocking { client.restore() } }
         Unit
     }
 
@@ -176,6 +216,65 @@ class OrbitApiTest {
     }
 
     @Test
+    fun corruptStoredJsonIsDiscardedToo() = runBlocking {
+        val saved = MemorySessions()
+        saved.value = "not-json"
+        val client = OrbitApi(saved, "http://127.0.0.1:1/api/v1/".toHttpUrl())
+        assertNull(client.restore())
+        assertEquals("", saved.value)
+        Unit
+    }
+
+    @Test
+    fun aFailedSessionWriteDoesNotFailTheLogin() = runBlocking {
+        MockWebServer().use { server ->
+            val saved = object : SessionPersistence {
+                var value = ""
+                override fun read() = value
+                override fun write(value: String) { throw IllegalStateException("keystore unavailable") }
+                override fun clear() { value = "" }
+            }
+            server.json(grant("access"), cookie = "secret")
+            server.json(user)
+            val client = OrbitApi(saved, server.url("/api/v1/"))
+            assertEquals("sam", client.signIn("sam", "sample-password", true, false).username)
+        }
+        Unit
+    }
+
+    @Test
+    fun realtimeEventsCarryTheMessageIdFromThePayload() = runBlocking {
+        MockWebServer().use { server ->
+            server.json(grant("access"))
+            server.json(user)
+            val client = OrbitApi(MemorySessions(), server.url("/api/v1/"))
+            client.signIn("sam", "sample-password", false, false)
+            server.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    webSocket.send("""{"type":"message.updated","sequence":7,"data":{"message_id":"m-1","content":"x"}}""")
+                }
+            }))
+            val event = withTimeout(10_000) { client.events().first { it.type == "message.updated" } }
+            assertEquals("m-1", event.messageId)
+        }
+        Unit
+    }
+
+    @Test
+    fun aCorruptStoredSessionIsDiscardedInsteadOfFailingEveryLaunch() = runBlocking {
+        val saved = object : SessionPersistence {
+            var value = "unreadable"
+            override fun read(): String = throw InvalidProtectedSession()
+            override fun write(value: String) { this.value = value }
+            override fun clear() { value = "" }
+        }
+        val client = OrbitApi(saved, "http://127.0.0.1:1/api/v1/".toHttpUrl())
+        assertNull(client.restore())
+        assertEquals("", saved.value)
+        Unit
+    }
+
+    @Test
     fun videoPreviewsReadOnlyTheRequestedRange() = runBlocking {
         MockWebServer().use { server ->
             server.json(grant("access"))
@@ -209,6 +308,6 @@ class OrbitApiTest {
 
     private companion object {
         const val user = """{"id":"me","username":"sam","display_name":"Sam"}"""
-        fun grant(token: String) = """{"access_token":"$token","expires_in":900}"""
+        fun grant(token: String) = """{"access_token":"$token","expires_in":900,"session":{"expires_at":"2099-01-01T00:00:00Z"}}"""
     }
 }

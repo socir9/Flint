@@ -94,9 +94,11 @@ component AttachmentCard inherits Rectangle {
     out property <bool> hovered: file-action.hovered;
     callback open();
     callback download();
-    out property <float> picture-ratio: 1;
-    changed preview => { if root.preview.height > 0 { root.picture-ratio = root.preview.width / root.preview.height; } }
-    init => { if root.preview.height > 0 { root.picture-ratio = root.preview.width / root.preview.height; } }
+    in property <float> remembered-ratio;
+    private property <float> observed-ratio: 0;
+    out property <float> picture-ratio: root.observed-ratio > 0 ? root.observed-ratio : root.remembered-ratio > 0 ? root.remembered-ratio : 1;
+    changed preview => { if root.preview.height > 0 { root.observed-ratio = root.preview.width / root.preview.height; } }
+    init => { if root.preview.height > 0 { root.observed-ratio = root.preview.width / root.preview.height; } }
     horizontal-stretch: 0;
     height: root.compact ? 132px : root.kind == "video" ? 252px : root.kind == "image" ? min(320px, self.width / root.picture-ratio) : root.kind == "audio" ? (root.path != "" && ChatAudio.path == root.path && ChatAudio.error != "" ? 84px : 54px) : 58px;
     background: root.kind == "file" ? (file-action.hovered ? Theme.selected : Theme.surface) : Theme.background;
@@ -174,8 +176,11 @@ export component MessageRow inherits Rectangle {
     private property <bool> align-right: CustomTheme.message-alignment == 2 || (CustomTheme.message-alignment == 1 && root.message.outgoing);
     private property <bool> plain-message: CustomTheme.borderless-messages && root.message.attachment == "";
     // Retain geometry when pixel ownership is evicted outside the viewport.
-    private property <float> picture-ratio: 1;
-    changed message => { if root.message.attachment-preview.height > 0 { root.picture-ratio = root.message.attachment-preview.width / root.message.attachment-preview.height; } }
+    pure callback remembered-ratio(int,string) -> float;
+    private property <float> observed-ratio: 0;
+    private property <float> known-ratio: root.remembered-ratio(0, root.message.attachment-path);
+    private property <float> picture-ratio: root.observed-ratio > 0 ? root.observed-ratio : root.known-ratio > 0 ? root.known-ratio : 1;
+    changed message => { if root.message.attachment-preview.height > 0 { root.observed-ratio = root.message.attachment-preview.width / root.message.attachment-preview.height; } }
     private property <length> picture-width: min(288px, min(max(1px, root.width - 116px), 320px * root.picture-ratio));
     private property <bool> compact-grouped: root.message.grouped;
     private property <bool> visual-media: root.message.attachment-kind == "image" || root.message.attachment-kind == "video";
@@ -254,6 +259,7 @@ export component MessageRow inherits Rectangle {
                 width: root.message.attachment-kind == "image" ? min(parent.width, root.picture-width) : parent.width;
                 filename: root.message.attachment; size-label: root.message.attachment-size;
                 path: root.message.attachment-path; kind: root.message.attachment-kind; preview: root.message.attachment-preview;
+                remembered-ratio: root.picture-ratio;
                 changed hovered => { root.attachment-hovered = self.hovered; }
                 open => { if root.message.attachment-path == "" { root.preview-attachment-at(root.message.id, 0); } else { root.open-media(root.message.attachment-path); } }
                 download => { root.download-attachment-at(root.message.id, 0); }
@@ -267,6 +273,7 @@ export component MessageRow inherits Rectangle {
                 width: file.kind == "image" ? min(parent.width, min(288px, 320px * self.picture-ratio)) : parent.width;
                 filename: file.name; size-label: file.size; path: file.path; kind: file.kind; preview: file.preview;
                 changed hovered => { root.attachment-hovered = self.hovered; }
+                remembered-ratio: root.remembered-ratio(file.index, file.path);
                 open => { if file.path == "" { root.preview-attachment-at(root.message.id, file.index); } else { root.open-media(file.path); } }
                 download => { root.download-attachment-at(root.message.id, file.index); }
             }
@@ -369,6 +376,23 @@ export component ChatPanel inherits MotionEntrance {
     init => { root.file-drop-region-changed(root.file-drop-region); }
     in property <[ChatContact]> contacts;
     in property <[ChatMessage]> messages;
+    in property <bool> history-virtual;
+    in property <[ChatMessage]> history-rows;
+    in property <string> history-scope;
+    pure callback history-action-valid(string,int) -> bool;
+    function can-act-on-message(id: int) -> bool {
+        return !root.history-virtual || root.history-action-valid(root.history-scope, id);
+    }
+    in property <length> history-top;
+    in property <length> history-height;
+    in property <int> history-highlight;
+    in property <bool> history-snap;
+    callback history-viewport-changed(length,length,length);
+    callback history-measured(string,int,length,length);
+    pure callback history-ratio(string,int,int,string) -> float;
+    function report-history-viewport() {
+        root.history-viewport-changed(history.viewport-width, history.height, history.visual-content-y);
+    }
     in-out property <int> browse-mode;
     in property <[ChatBrowseItem]> browse-items;
     in property <string> browse-feedback;
@@ -409,7 +433,7 @@ export component ChatPanel inherits MotionEntrance {
     callback scroll-range-changed(length);
     out property <length> scroll-range: history.max-scroll;
     changed scroll-range => {
-        if root.follow-tail && !root.preserve-anchor { root.scroll-position = -history.max-scroll; }
+        if !root.history-virtual && root.follow-tail && !root.preserve-anchor { root.scroll-position = -history.max-scroll; }
         root.scroll-range-changed(root.scroll-range);
     }
     in property <int> focus-revision;
@@ -458,7 +482,7 @@ export component ChatPanel inherits MotionEntrance {
         root.at-bottom = root.follow-tail;
         if root.has-older && root.scroll-position >= -24px { root.load-older(); }
     }
-    changed scroll-revision => { root.follow-tail = true; root.scroll-position = -history.max-scroll; }
+    changed scroll-revision => { if !root.history-virtual { root.follow-tail = true; root.scroll-position = -history.max-scroll; } }
     public function focus-composer() { composer.focus(); }
     function open-search() { root.browse-mode = 1; root.browse-search(""); }
     function send() {
@@ -498,28 +522,39 @@ export component ChatPanel inherits MotionEntrance {
             clicked => { root.browse-mode = 2; root.browse-search(""); } }
     }
     history := ThemedScroll {
-        smooth: true;
+        smooth: !root.history-snap;
+        init => { root.report-history-viewport(); }
+        changed viewport-width => { root.report-history-viewport(); }
+        changed height => { root.report-history-viewport(); }
+        visual-scroll-changed(y) => { root.report-history-viewport(); }
         changed content-height => {
+            if root.history-virtual { return; }
             if root.preserve-anchor { root.scroll-position = root.scroll-position - (self.content-height - root.previous-height); root.preserve-anchor = false; }
             else if root.follow-tail { root.scroll-position = -self.max-scroll; }
             root.previous-height = self.content-height;
         }
         x: 24px; y: contact-scroller.y + contact-scroller.height + 12px; width: parent.width - 40px;
         height: max(0px, root.typing-top - self.y - 6px);
-        content-height: message-list.preferred-height;
+        content-height: root.history-virtual ? root.history-height : message-list.preferred-height;
         content-y <=> root.scroll-position;
         message-list := VerticalLayout {
             width: parent.width; spacing: 6px; padding-bottom: 12px;
-            for message in root.messages: Rectangle {
+            y: root.history-virtual ? root.history-top : 0px;
+            for message in (root.history-virtual ? (root.history-scope == root.active-id ? root.history-rows : []) : root.messages): Rectangle {
                 height: row.height + row.y;
+                function report-height() {
+                    if root.history-virtual { root.history-measured(root.active-id, message.id, self.width, self.height); }
+                }
+                changed height => { self.report-height(); }
+                changed width => { self.report-height(); }
                 property <bool> near-viewport: message.attachment != "" &&
-                    self.y + history.content-y < history.height + 100px &&
-                    self.y + self.height + history.content-y > -100px;
+                    self.absolute-position.y < history.absolute-position.y + history.height + 100px &&
+                    self.absolute-position.y + self.height > history.absolute-position.y - 100px;
                 changed near-viewport => { root.attachment-nearby(root.active-id, message.id, self.near-viewport); }
-                init => { if self.near-viewport { root.attachment-nearby(root.active-id, message.id, true); } }
+                init => { self.report-height(); if self.near-viewport { root.attachment-nearby(root.active-id, message.id, true); } }
                 property <int> jump-signal: root.jump-revision;
                 changed jump-signal => {
-                    if (root.jump-id == message.id && message.id != 0) {
+                    if (!root.history-virtual && root.jump-id == message.id && message.id != 0) {
                         root.preserve-anchor = false;
                         root.follow-tail = false;
                         root.highlight-id = message.id;
@@ -533,8 +568,14 @@ export component ChatPanel inherits MotionEntrance {
                 row := MessageRow {
                     width: parent.width; y: message.date-label == "" ? 0px : 26px;
                     media-conversation: root.active-id;
+                    remembered-ratio(index,path) => { root.history-ratio(root.active-id,message.id,index,path) }
                     changed media-conversation => { root.media-interest(root.active-id, self.message.id, self.media-priority); }
-                    property <int> media-priority: self.y + self.height >= -history.content-y && self.y <= -history.content-y + history.height ? 0 : self.y + self.height >= -history.content-y - history.height / 2 && self.y <= -history.content-y + history.height * 1.5 ? 1 : 2;
+                    // Use the rendered scroll position and include the message wrapper's offset.
+                    property <length> media-top: self.absolute-position.y;
+                    property <length> media-bottom: self.media-top + self.height;
+                    property <int> media-priority:
+                        self.media-bottom >= self.media-viewport-top && self.media-top <= self.media-viewport-bottom ? 0 :
+                        self.media-bottom >= self.media-viewport-top - self.media-prefetch && self.media-top <= self.media-viewport-bottom + self.media-prefetch ? 1 : 2;
                     init => { root.media-interest(root.active-id, self.message.id, self.media-priority); }
                     changed media-priority => { root.media-interest(root.active-id, self.message.id, self.media-priority); }
                     changed message => { root.media-interest(root.active-id, self.message.id, self.media-priority); }
@@ -542,22 +583,22 @@ export component ChatPanel inherits MotionEntrance {
                     media-viewport-bottom: history.absolute-position.y + history.height;
                     media-prefetch: history.height / 2;
                     attachment-interest(id,index,priority) => { root.media-attachment-interest(root.active-id,id,index,priority); }
-                    highlighted: root.highlight-id != 0 && root.highlight-id == message.id;
-                    react(id, emoji) => { root.react(id, emoji); }
-                    choose-reaction(id) => { root.reaction-id = id; root.emoji-open = false; }
-                    jump-reply(key) => { root.jump-to(root.active-id, key); }
+                    highlighted: message.id != 0 && (root.history-virtual ? root.history-highlight : root.highlight-id) == message.id;
+                    react(id, emoji) => { if root.can-act-on-message(id) { root.react(id, emoji); } }
+                    choose-reaction(id) => { if root.can-act-on-message(id) { root.reaction-id = id; root.emoji-open = false; } }
+                    jump-reply(key) => { if root.can-act-on-message(message.id) { root.jump-to(root.active-id, key); } }
                     message: message; avatar: message.outgoing ? root.self-avatar : root.active-avatar; self-name: root.self-name; avatar-initial: root.self-initial;
-                    viewport-bottom-y: history.height - history.visual-content-y - parent.y;
-                    reply(id) => { root.reply-message(id); composer.focus(); }
-                    edit(id) => { root.edit-message(id); composer.focus(); }
-                    copy(value) => { root.copy-text(value); }
-                    delete(id) => { root.delete-message(id); }
-                    hide(id) => { root.hide-message(id); }
-                    open-media(path) => { root.open-media(path); }
-                    preview-attachment(id) => { root.preview-attachment(id); }
-                    preview-attachment-at(id,index) => { root.preview-attachment-at(id,index); }
-                    download-attachment-at(id,index) => { root.download-attachment-at(id,index); }
-                    download-attachment(id) => { root.download-attachment(id); }
+                    viewport-bottom-y: history.absolute-position.y + history.height - parent.absolute-position.y;
+                    reply(id) => { if root.can-act-on-message(id) { root.reply-message(id); composer.focus(); } }
+                    edit(id) => { if root.can-act-on-message(id) { root.edit-message(id); composer.focus(); } }
+                    copy(value) => { if root.can-act-on-message(message.id) { root.copy-text(value); } }
+                    delete(id) => { if root.can-act-on-message(id) { root.delete-message(id); } }
+                    hide(id) => { if root.can-act-on-message(id) { root.hide-message(id); } }
+                    open-media(path) => { if root.can-act-on-message(message.id) { root.open-media(path); } }
+                    preview-attachment(id) => { if root.can-act-on-message(id) { root.preview-attachment(id); } }
+                    preview-attachment-at(id,index) => { if root.can-act-on-message(id) { root.preview-attachment-at(id,index); } }
+                    download-attachment-at(id,index) => { if root.can-act-on-message(id) { root.download-attachment-at(id,index); } }
+                    download-attachment(id) => { if root.can-act-on-message(id) { root.download-attachment(id); } }
                 }
             }
         }

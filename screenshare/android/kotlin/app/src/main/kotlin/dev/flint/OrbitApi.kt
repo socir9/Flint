@@ -79,7 +79,7 @@ internal data class MessageReaction(val emoji: String, val userId: String)
 internal data class ChatMessage(
     val id: String, val author: String, val body: String, val time: String, val edited: Boolean,
     val replyId: String, val quote: String, val attachments: List<Attachment>, val reactions: List<MessageReaction>,
-    val deleted: Boolean, val pinned: Boolean = false
+    val deleted: Boolean, val pinned: Boolean = false, val editedAt: Instant? = null, val reactionsRevision: Long = 0
 ) {
     companion object {
         fun from(json: JSONObject) = ChatMessage(
@@ -90,23 +90,29 @@ internal data class ChatMessage(
             json.items("reactions").mapNotNull {
                 val emoji = it.string("emoji")
                 if (emoji.isEmpty()) null else MessageReaction(emoji, it.string("user_id"))
-            }, !json.isNull("deleted_at"), json.optBoolean("is_pinned")
+            }, !json.isNull("deleted_at"), json.optBoolean("is_pinned"),
+            json.string("edited_at").takeIf(String::isNotEmpty)?.let { runCatching { Instant.parse(it) }.getOrNull() },
+            json.optLong("reactions_revision")
         )
     }
 }
 internal data class MessagePage(val messages: List<ChatMessage>, val cursor: String)
 internal data class StagedFile(val file: File, val name: String, val type: String, val sha: String, val recordedVoice: Boolean = false)
-internal data class CallInvite(val id: String, val conversation: String, val caller: String, val state: String) {
+internal data class CallInvite(val id: String, val conversation: String, val caller: String, val state: String,
+    val expiresAt: String = "") {
+    /** The server filters expired ringing calls; a shown invitation must not outlive its deadline. */
+    fun expired(now: java.time.Instant = java.time.Instant.now()): Boolean =
+        expiresAt.isNotBlank() && runCatching { java.time.Instant.parse(expiresAt) }.getOrNull()?.isBefore(now) == true
     companion object {
         fun from(json: JSONObject) = CallInvite(json.getString("call_id"), json.getString("conversation_id"),
-            json.string("caller_id"), json.getString("state"))
+            json.string("caller_id"), json.getString("state"), json.string("expires_at"))
     }
 }
 internal class HttpFailure(val status: Int, message: String) : IOException(message)
 
 internal class OrbitApi(
     private val sessions: SessionPersistence,
-    private val root: HttpUrl = "https://ghostdrive.zapto.org/api/v1/".toHttpUrl(),
+    private val root: HttpUrl = BuildConfig.API_BASE_URL.toHttpUrl(),
     private val http: OkHttpClient = OkHttpClient.Builder()
         .followRedirects(false).followSslRedirects(false)
         .connectTimeout(12, TimeUnit.SECONDS).readTimeout(45, TimeUnit.SECONDS)
@@ -116,6 +122,8 @@ internal class OrbitApi(
     private val auth = Mutex()
     private val lastEvent = AtomicLong()
     private val socketEpoch = AtomicLong()
+    private val messageEvents = AtomicLong()
+    val messageEventRevision get() = messageEvents.get()
     @Volatile private var access: Access? = null
     private var refresh: Cookie? = null
     private var remember = false
@@ -147,15 +155,24 @@ internal class OrbitApi(
 
     private fun newAccess(response: Response): Access {
         val payload = responseJson(response)
+        val next = Access(payload.getString("access_token"), Instant.now().epochSecond + payload.getLong("expires_in"))
         Cookie.parseAll(response.request.url, response.headers).firstOrNull {
-            it.name in refreshNames && it.hostOnly && (it.secure || !root.isHttps)
+            acceptsRefresh(it)
         }?.let { refresh = it }
-        if (remember) {
-            refresh?.let { sessions.write(JSONObject().put("refresh", it.toString()).toString()) }
+        val expires = payload.optJSONObject("session")?.string("expires_at").orEmpty()
+        if (remember && runCatching { Instant.parse(expires).isAfter(Instant.now()) }.getOrDefault(false)) {
+            refresh?.let { cookie ->
+                // Keep the Slint schema after token rotation so a forward rollback can still sign in.
+                val value = JSONObject().put("cookies", JSONObject().put(cookie.name, cookie.toString()))
+                    .put("expires", expires)
+                runCatching { sessions.write(value.toString()) }
+            }
         }
-        return Access(payload.getString("access_token"), Instant.now().epochSecond + payload.getLong("expires_in"))
-            .also { access = it }
+        return next.also { access = it }
     }
+
+    private fun acceptsRefresh(cookie: Cookie): Boolean =
+        cookie.name in refreshNames && cookie.hostOnly && (cookie.secure || !root.isHttps)
 
     private fun renew(): Access {
         val url = endpoint("auth/refresh")
@@ -196,14 +213,27 @@ internal class OrbitApi(
     suspend fun restore(): Person? {
         val saved = withContext(Dispatchers.IO) {
             auth.withLock {
-                val raw = sessions.read()
+                val raw = try { sessions.read() } catch (_: InvalidProtectedSession) {
+                    sessions.clear()
+                    return@withLock false
+                }
                 if (raw.isBlank()) return@withLock false
-                val value = JSONObject(raw)
+                val value = runCatching { JSONObject(raw) }.getOrElse {
+                    // Readable but corrupt JSON is just as unrecoverable as an unreadable file.
+                    sessions.clear()
+                    return@withLock false
+                }
                 val old = value.optJSONObject("cookies")
                 val header = value.string("refresh").ifBlank {
                     refreshNames.firstNotNullOfOrNull { name -> old?.string(name)?.takeIf(String::isNotBlank) }.orEmpty()
                 }
-                refresh = Cookie.parse(endpoint("auth/refresh"), header)?.takeIf { it.name in refreshNames }
+                val expires = value.string("expires")
+                if (expires.isNotBlank() && !runCatching { Instant.parse(expires).isAfter(Instant.now()) }.getOrDefault(false)) {
+                    sessions.clear()
+                    return@withLock false
+                }
+                val refreshUrl = endpoint("auth/refresh")
+                refresh = Cookie.parse(refreshUrl, header)?.takeIf { acceptsRefresh(it) && it.matches(refreshUrl) }
                 remember = refresh != null
                 remember
             }
@@ -226,7 +256,7 @@ internal class OrbitApi(
             refresh = null
             remember = false
             sessions.clear()
-            if (revoke) {
+            if (revoke && (old != null || cookie != null)) {
                 val url = endpoint("auth/logout")
                 val req = request(url, old?.token).apply {
                     if (cookie?.matches(url) == true) header("Cookie", "${cookie.name}=${cookie.value}")
@@ -292,7 +322,7 @@ internal class OrbitApi(
         try {
             withContext(Dispatchers.IO) {
                 val target = prepared.getString("upload_url").toHttpUrl()
-                if (!target.isHttps || target.host != root.host || target.port != 9443 || target.username.isNotEmpty() || target.password.isNotEmpty())
+                if (!isTrustedStorageOrigin(target, BuildConfig.STORAGE_ORIGIN))
                     throw IOException("Untrusted upload target")
                 val fields = prepared.getJSONObject("upload_fields")
                 val form = MultipartBody.Builder().setType(MultipartBody.FORM)
@@ -391,7 +421,10 @@ internal class OrbitApi(
                 if (count != file.bytes || !digest.digest().hex().equals(file.sha, ignoreCase = true))
                     throw IOException("Attachment failed verification")
             }
-            if (!temporary.renameTo(destination)) throw IOException("Cannot save attachment")
+            try {
+                java.nio.file.Files.move(temporary.toPath(), destination.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: java.nio.file.FileSystemException) { throw IOException("Cannot save attachment") }
         } finally { temporary.delete() }
     }
 
@@ -406,7 +439,7 @@ internal class OrbitApi(
             .put("publish_sources", JSONArray(listOf("microphone", "camera", "screen_share", "screen_share_audio"))))
     }
 
-    fun events(): Flow<String> = callbackFlow {
+    fun events(): Flow<RealtimeEvent> = callbackFlow {
         val connection = socketEpoch.incrementAndGet()
         val credential = token()
         val path = endpoint("realtime", mapOf("after" to lastEvent.get().toString()))
@@ -418,19 +451,39 @@ internal class OrbitApi(
                 if (text.length > 1024 * 1024) { webSocket.close(1009, "Event too large"); return }
                 val event = runCatching { JSONObject(text) }.getOrNull() ?: return
                 val type = event.string("type")
+                if (BuildConfig.DEBUG) runCatching {
+                    android.util.Log.d("FlintEvents", "realtime type=$type sequence=${event.optLong("sequence")}")
+                }
+                if (type == "connection.heartbeat") webSocket.send(JSONObject().put("op", "heartbeat").toString())
+                val messageId = event.optJSONObject("data")?.let { data ->
+                    data.string("message_id").ifBlank { data.optJSONObject("message")?.string("id").orEmpty() }
+                }.orEmpty()
+                val update = when {
+                    type == "connection.ready" -> RealtimeEvent("connected")
+                    type == "connection.resync_required" -> RealtimeEvent("resync")
+                    type.startsWith("message.") || type.startsWith("reaction.") || type.startsWith("call.") ||
+                        type.startsWith("conversation.") || type.startsWith("friend.") || type == "user.profile_updated" ->
+                        RealtimeEvent(type, messageId)
+                    else -> null
+                }
+                // Fence in-flight REST reads before this event can queue behind a
+                // history refresh or be acknowledged to the server.
                 when (type) {
-                    "connection.ready" -> trySend("connected")
-                    "connection.resync_required" -> lastEvent.set(event.optJSONObject("data")?.optLong("current_sequence") ?: 0)
-                    "connection.heartbeat" -> webSocket.send(JSONObject().put("op", "heartbeat").toString())
+                    "message.updated", "message.deleted", "reaction.added", "reaction.removed",
+                    "connection.resync_required" -> messageEvents.incrementAndGet()
+                }
+                if (update != null && trySend(update).isFailure) {
+                    // Reconnect and refresh the loaded range instead of acknowledging a dropped update.
+                    close(IOException("Realtime event queue closed or full"))
+                    return
+                }
+                if (type == "connection.resync_required") {
+                    lastEvent.set(event.optJSONObject("data")?.optLong("current_sequence") ?: 0)
                 }
                 val sequence = event.optLong("sequence")
                 if (sequence > 0) {
                     lastEvent.accumulateAndGet(sequence, ::maxOf)
                     webSocket.send(JSONObject().put("op", "ack").put("sequence", sequence).toString())
-                }
-                if (type.startsWith("message.") || type.startsWith("reaction.") || type.startsWith("call.") ||
-                    type.startsWith("conversation.") || type.startsWith("friend.") || type == "user.profile_updated") {
-                    trySend(type)
                 }
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { close(t) }
@@ -462,3 +515,6 @@ internal fun InputStream.copyHashed(output: java.io.OutputStream, digest: Messag
         output.write(buffer, 0, read)
     }
 }
+
+/** A realtime event type plus the message it refers to, when the payload carries it. */
+internal data class RealtimeEvent(val type: String, val messageId: String = "")

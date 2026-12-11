@@ -50,11 +50,17 @@ internal class MicrophoneProcessingUnavailable(message: String) : IllegalStateEx
 internal class MicrophoneHighPass {
     private var previousInput=DoubleArray(0)
     private var previousOutput=DoubleArray(0)
+    // The 80 Hz coefficient only depends on the sample rate: never per sample.
+    private var coefficientRate=-1
+    private var coefficient=0.0
     fun reset() { previousInput.fill(0.0);previousOutput.fill(0.0) }
     fun sample(input: Double, channel: Int, channels: Int, sampleRate: Int, enabled: Boolean): Double {
         if(previousInput.size!=channels) {previousInput=DoubleArray(channels);previousOutput=DoubleArray(channels)}
         if(!enabled) {previousInput[channel]=0.0;previousOutput[channel]=0.0;return input}
-        val coefficient=exp(-2.0*PI*80.0/sampleRate.coerceAtLeast(1))
+        if(sampleRate!=coefficientRate) {
+            coefficientRate=sampleRate
+            coefficient=exp(-2.0*PI*80.0/sampleRate.coerceAtLeast(1))
+        }
         val output=coefficient*(previousOutput[channel]+input-previousInput[channel])
         previousInput[channel]=input;previousOutput[channel]=output
         return output
@@ -67,6 +73,7 @@ internal class MicrophoneDynamics {
     private var automaticGain = 1f
     private var holdSeconds = 0f
 
+    private var envelope=FloatArray(0)
     fun gains(rms: Double, frames: Int, sampleRate: Int, settings: AudioProcessingSettings): FloatArray {
         val duration = frames.toFloat()/sampleRate
         val gate = settings.gateEnabled && settings.gateStrength > 0f
@@ -84,11 +91,13 @@ internal class MicrophoneDynamics {
         if(!allowBoost) automaticGain=automaticGain.coerceAtMost(1f)
         val gainTarget=if(!agc || gatedRms<0.003 || !allowBoost) 1f else (0.125/gatedRms).toFloat().coerceIn(0.1f,1f+3f*settings.autoGainStrength/100f)
         val gainStep=(1-exp(-1.0/(sampleRate*0.3))).toFloat()
-        return FloatArray(frames) {
+        if(envelope.size!=frames) envelope=FloatArray(frames)
+        for (index in envelope.indices) {
             gateGain+=(gateTarget-gateGain)*gateStep
             automaticGain+=(gainTarget-automaticGain)*gainStep
-            gateGain*automaticGain
+            envelope[index]=gateGain*automaticGain
         }
+        return envelope
     }
     fun reset() { gateGain=1f;automaticGain=1f;holdSeconds=0f }
 }

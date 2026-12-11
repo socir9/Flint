@@ -4,6 +4,7 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.net.Uri
 import java.io.File
 import android.view.KeyEvent
 import androidx.test.platform.app.InstrumentationRegistry
@@ -422,7 +423,7 @@ class FlintUiTest {
         val thread = Conversation("thread", other)
         val removed = message("a", other.id, "Deleted body").copy(deleted = true)
         val model = show(FlintState(restoring = false, user = me, page = Page.Chats,
-            active = thread, messages = listOf(removed), sending = true))
+            active = thread, messages = listOf(removed), sending = setOf(thread.id)))
         compose.onNodeWithText("Message deleted").assertIsDisplayed()
         compose.onNodeWithText("Deleted body").assertDoesNotExist()
         val composer = compose.onNode(hasSetTextAction()).performClick().assertIsFocused()
@@ -535,6 +536,174 @@ class FlintUiTest {
         compose.runOnIdle { assertEquals(1, loads) }
     }
 
+
+    @Test
+    fun signingOutClearsAnInFlightComposerState() {
+        val me = Person("me", "sam", "Sam", "", "")
+        val other = Person("peer", "lee", "Lee", "", "")
+        val thread = Conversation("thread", other)
+        val model = show(FlintState(restoring = false, user = me, page = Page.Chats,
+            conversations = listOf(thread), active = thread, messages = listOf(message("a", other.id, "Hello")),
+            sending = setOf(thread.id), importing = setOf(thread.id), draft = Draft(text = "half typed")))
+        compose.runOnIdle { model.signOut() }
+        compose.waitForIdle()
+        check(model.state.value.sending.isEmpty()) { "sending survived sign out" }
+        check(model.state.value.importing.isEmpty()) { "importing survived sign out" }
+        check(model.state.value.user == null) { "user survived sign out" }
+    }
+
+    @Test
+    fun failedHistoryShowsAnErrorWithRetryInsteadOfTheGreeting() {
+        val me = Person("me", "sam", "Sam", "", "")
+        val other = Person("peer", "lee", "Lee", "", "")
+        val thread = Conversation("thread", other)
+        show(FlintState(restoring = false, user = me, page = Page.Chats, conversations = listOf(thread),
+            active = thread, messages = emptyList(), historyError = true))
+        compose.onNodeWithText("Could not load messages.").assertIsDisplayed()
+        compose.onNodeWithText("Retry").assertIsDisplayed()
+        compose.onNodeWithText("Say hello to Lee").assertDoesNotExist()
+    }
+
+    @Test
+    fun presenceIsExposedToAccessibility() {
+        val me = Person("me", "sam", "Sam", "", "")
+        val friend = Person("peer", "lee", "Lee", "online", "")
+        show(FlintState(restoring = false, user = me, contacts = listOf(friend)))
+        compose.onNodeWithContentDescription("Open navigation").performClick()
+        compose.onAllNodesWithContentDescription("Online").assertCountEquals(1)
+    }
+
+    @Test
+    fun sendingInAnotherConversationKeepsThisComposerUsable() {
+        val me = Person("me", "sam", "Sam", "", "")
+        val first = Conversation("first", Person("ann", "ann", "Ann", "", ""))
+        val second = Conversation("second", Person("bob", "bob", "Bob", "", ""))
+        val model = show(FlintState(restoring = false, user = me, page = Page.Chats,
+            conversations = listOf(first, second), active = second, sending = setOf(first.id)))
+        compose.onNode(hasSetTextAction()).performTextInput("hello")
+        check(model.state.value.draft.text == "hello") { "composer rejected text while another chat was sending" }
+    }
+
+    @Test
+    fun importingInAnotherConversationKeepsThisComposerUsable() {
+        val me = Person("me", "sam", "Sam", "", "")
+        val first = Conversation("first", Person("ann", "ann", "Ann", "", ""))
+        val second = Conversation("second", Person("bob", "bob", "Bob", "", ""))
+        show(FlintState(restoring = false, user = me, page = Page.Chats,
+            conversations = listOf(first, second), active = second, importing = setOf(first.id)))
+        compose.onNodeWithContentDescription("Attach files").assertIsEnabled()
+    }
+
+    @Test
+    fun returningToAConversationKeepsItsOwnImportLocked() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val first = Conversation("first", Person("ann", "ann", "Ann", "", ""))
+        val second = Conversation("second", Person("bob", "bob", "Bob", "", ""))
+        val model = show(FlintState(restoring = false, page = Page.Chats,
+            conversations = listOf(first, second), active = first))
+        val input = File.createTempFile("import-fixture-", ".txt", application.cacheDir)
+        input.writeText("Attachment fixture")
+        val uri = Uri.fromFile(input)
+        try {
+            compose.runOnIdle {
+                // Each copy runs on the IO dispatcher. Its continuation cannot finish
+                // while this callback is still switching chats on the main thread.
+                model.stage(listOf(uri))
+                check(model.state.value.importingHere) { "A did not start importing" }
+                model.select(second)
+                check(!model.state.value.importingHere) { "A blocked B from importing" }
+                model.stage(listOf(uri))
+                check(model.state.value.importingHere) { "B did not start importing" }
+                model.select(first)
+                check(model.state.value.importingHere) { "B released A's active import lock" }
+                model.stage(List(10) { uri })
+            }
+            compose.waitUntil(5_000) { model.state.value.importing.isEmpty() }
+            assertEquals(1, model.state.value.draft.files.size)
+        } finally {
+            compose.waitUntil(5_000) { model.state.value.importing.isEmpty() }
+            model.state.value.draft.files.forEach { it.file.delete() }
+            input.delete()
+        }
+    }
+
+    @Test
+    fun aRingingCallInTheBackgroundPostsAndClearsItsNotification() {
+        val me = Person("me", "sam", "Sam", "", "")
+        val other = Person("peer", "lee", "Lee", "", "")
+        val thread = Conversation("thread", other)
+        val invite = CallInvite("call-1", thread.id, other.id, "ringing")
+        val model = show(FlintState(restoring = false, user = me, conversations = listOf(thread), incoming = invite))
+        val manager = ApplicationProvider.getApplicationContext<Application>()
+            .getSystemService(android.app.NotificationManager::class.java)
+        compose.runOnIdle { model.setForeground(false) }
+        compose.waitForIdle()
+        check(manager.activeNotifications.any { it.id == IncomingCallNotifier.ID }) { "no incoming-call notification" }
+        compose.runOnIdle { model.setForeground(true) }
+        compose.waitForIdle()
+        check(manager.activeNotifications.none { it.id == IncomingCallNotifier.ID }) { "notification survived foreground" }
+    }
+
+    @Test
+    fun composerControlsOfferAccessibleTouchTargets() {
+        val me = Person("me", "sam", "Sam", "", "")
+        val other = Person("peer", "lee", "Lee", "", "")
+        val thread = Conversation("thread", other)
+        show(FlintState(restoring = false, user = me, page = Page.Chats,
+            conversations = listOf(thread), active = thread))
+        compose.onNodeWithContentDescription("Attach files").assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithContentDescription("Record voice message").assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+    }
+
+    @Test
+    fun orphanedImportFilesAreClearedOnStart() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val directory = File(app.cacheDir, "imports").apply { mkdirs() }
+        val orphan = File(directory, "orphan.bin").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        show(FlintState(restoring = false))
+        check(!orphan.exists()) { "orphan import survived model start" }
+    }
+
+    @Test
+    fun backKeepsAConnectedCallInsteadOfFinishingTheActivity() {
+        val me = Person("me", "sam", "Sam", "", "")
+        val other = Person("peer", "lee", "Lee", "", "")
+        val thread = Conversation("thread", other)
+        show(FlintState(restoring = false, user = me, call = CallInvite("call", thread.id, other.id, "accepted"),
+            connected = true, callStatus = "Connected", conversations = listOf(thread)))
+        compose.onNodeWithText("Connected").assertIsDisplayed()
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        compose.waitForIdle()
+        compose.onNodeWithText("Connected").assertIsDisplayed()
+    }
+
+    @Test
+    fun fullscreenHidesTheToolbarUntilItIsLeft() {
+        val me = Person("me", "sam", "Sam", "", "")
+        val other = Person("peer", "lee", "Lee", "", "")
+        val thread = Conversation("thread", other)
+        show(FlintState(restoring = false, user = me, call = CallInvite("call", thread.id, other.id, "accepted"),
+            connected = true, callStatus = "Connected", conversations = listOf(thread)))
+        compose.onNodeWithContentDescription("Open navigation").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Fullscreen").performClick()
+        compose.onNodeWithContentDescription("Open navigation").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Exit fullscreen").performClick()
+        compose.onNodeWithContentDescription("Open navigation").assertIsDisplayed()
+    }
+
+    @Test
+    fun anExpiredInvitationClosesItsDialog() {
+        val me = Person("me", "sam", "Sam", "", "")
+        val other = Person("peer", "lee", "Lee", "", "")
+        val thread = Conversation("thread", other)
+        val expires = java.time.Instant.now().plusSeconds(5).toString()
+        val model = show(FlintState(restoring = false, user = me, conversations = listOf(thread),
+            incoming = CallInvite("call", thread.id, other.id, "ringing", expires)))
+        compose.onNodeWithText("Voice or video call").assertIsDisplayed()
+        compose.runOnIdle { model.expireInvitation("call") }
+        compose.onNodeWithText("Voice or video call").assertDoesNotExist()
+    }
+
     private fun show(state: FlintState): FlintModel {
         val model = FlintModel(ApplicationProvider.getApplicationContext<Application>(), state)
         compose.setContent { FlintApp(model) {} }
@@ -544,4 +713,13 @@ class FlintUiTest {
     private fun message(id: String, author: String, body: String) = ChatMessage(
         id, author, body, "2026-01-01T10:00:00Z", false, "", "", emptyList(), emptyList(), false
     )
+    @Test
+    fun anActiveCameraOffersASwitchControl() {
+        val me = Person("me", "sam", "Sam", "", "")
+        val other = Person("peer", "lee", "Lee", "", "")
+        val thread = Conversation("thread", other)
+        show(FlintState(restoring = false, user = me, call = CallInvite("call", thread.id, other.id, "accepted"),
+            connected = true, callStatus = "Connected", camera = true, conversations = listOf(thread)))
+        compose.onNodeWithContentDescription("Switch camera").assertIsDisplayed().performClick()
+    }
 }
