@@ -6,6 +6,7 @@ from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 
 from orbitchat.config import Settings
 from orbitchat.db.models import StorageObject
@@ -64,10 +65,17 @@ async def test_size_migration_preserves_objects_and_refuses_destructive_downgrad
         head_before = await database.migration_heads()
         exit_code = await migrate("20260928_0012", "downgrade")
         assert exit_code == (0 if data else 1)
-        expected = frozenset({"20260928_0012"}) if data else head_before
+        # On refusal, earlier revisions in the downgrade had committed. The
+        # failed size migration keeps its nonnegative-size constraints and head.
+        expected = frozenset({"20260928_0012" if data else "20261009_0013"})
         assert await database.migration_heads() == expected
         assert await migrate("head", "upgrade") == 0
+        assert await database.migration_heads() == head_before
         async with database.sessions() as session:
+            assert await session.scalar(
+                text("SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass(:index)"),
+                {"index": "ix_outbox_events_pending_recipient_sequence"},
+            )
             row = await session.get(StorageObject, UUID(metadata["id"]))
             assert row is not None
             assert row.actual_size == len(data) and row.expected_size == len(data)

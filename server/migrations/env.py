@@ -28,6 +28,7 @@ def run_migrations_offline() -> None:
         dialect_opts={"paramstyle": "named"},
         compare_type=True,
         compare_server_default=True,
+        transaction_per_migration=True,
     )
     with context.begin_transaction():
         context.run_migrations()
@@ -39,6 +40,8 @@ def do_run_migrations(connection: Connection) -> None:
         target_metadata=target_metadata,
         compare_type=True,
         compare_server_default=True,
+        # Concurrent index operations in 0017 require an autocommit block.
+        transaction_per_migration=True,
     )
     with context.begin_transaction():
         context.run_migrations()

@@ -51,7 +51,7 @@ docker compose --env-file deploy/server.env.example --env-file deploy/network.en
 ```
 
 The checked-in `deploy/livekit.production.example.yaml` matches the renderer and pinned
-`livekit/livekit-server` image digest (`v1.13.3`). It sets `rtc.tcp_port: 7883`, the single-port
+`livekit/livekit-server` image digest (`v1.14.0`). It sets `rtc.tcp_port: 7883`, the single-port
 `rtc.udp_port: 7882` mux, and `turn.enabled: false`; it does not set a UDP range. The image's
 `livekit-server ports --config /etc/livekit.yaml` command can parse and inspect that config without
 starting the SFU. LiveKit's `rtc.use_external_ip: true` requires outbound STUN access for that check.

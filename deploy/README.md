@@ -14,6 +14,11 @@ Invoke-RestMethod http://127.0.0.1:8000/health/ready
 Stop it without deleting data with `docker compose down`. Add `--volumes` only for an explicitly
 disposable test project. Migration jobs run `alembic upgrade head`; rerunning that command is safe.
 
+Alembic commits schema changes per revision. If a downgrade stops at the zero-byte
+attachment constraint, inspect the current revision and recover with `alembic upgrade head`.
+Keep the API and multipart workers stopped during this round trip. Before downgrading
+0019, preserve the list of pending multipart keys that still need storage reconciliation.
+
 `compose.integration.yaml` is only a local host-to-container test override. It changes the CORS
 origin and network reachability for the headless production-renderer test and must not be used as
 an Internet deployment definition.
@@ -32,7 +37,7 @@ Redis, and ClamAV remain private. API, LiveKit, and MinIO use unique aliases on 
 `orbitchat-proxy`; details are in the [Caddy guide](../infra/caddy/README.md).
 
 Copy `server.env.example` to an ignored production env file and populate secrets using the host
-secret manager. The checked-in `livekit.production.example.yaml` matches the pinned LiveKit 1.13.3
+secret manager. The checked-in `livekit.production.example.yaml` matches the pinned LiveKit 1.14.0
 image: `rtc.tcp_port: 7883`, `rtc.udp_port: 7882`, no UDP range, and `turn.enabled: false`. TURN
 remains `TURN_TLS_BLOCKED`; do not share the existing coturn service. Do not configure 8443, 7881,
 3478, 49160-49259, 50000-50100, or 9445 for OrbitChat.
