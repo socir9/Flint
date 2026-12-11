@@ -93,6 +93,16 @@ class BenchmarkAttestationTests(unittest.TestCase):
                     "Actor": {"ID": API_ID, "Attributes": {}},
                 },
             )
+        if fault == "probe-updated":
+            events.insert(
+                -1,
+                {
+                    "Type": "container",
+                    "Action": "update",
+                    "timeNano": 1797026342100000000,
+                    "Actor": {"ID": PROBE_ID, "Attributes": {}},
+                },
+            )
         if fault == "network-changed":
             events.insert(
                 1,
@@ -153,6 +163,7 @@ class BenchmarkAttestationTests(unittest.TestCase):
             if command[:2] == ["docker", "events"]:
                 return "\n".join(map(json.dumps, events)).encode()
             if command[:2] == ["docker", "rm"]:
+                commands.append(command)
                 return b""
             raise AssertionError(command)
 
@@ -161,9 +172,12 @@ class BenchmarkAttestationTests(unittest.TestCase):
             inspect["Config"]["Env"] = [
                 part for part in command if part.startswith(("ORBITCHAT_", "DISABLE_TELEMETRY="))
             ]
+            if fault == "process-error":
+                raise OSError("mock attached process failure")
             return subprocess.CompletedProcess(command, 0)
 
-        def sample(_workspace, _containers, _run_id, _interval, _done, result, _output):
+        def sample(_workspace, _containers, _run_id, _interval, _done, result, output_dir):
+            (output_dir / "docker-stats.jsonl").write_text("{}\n", encoding="utf-8")
             result.append(0)
 
         args = argparse.Namespace(
@@ -213,6 +227,7 @@ class BenchmarkAttestationTests(unittest.TestCase):
             "missing-events",
             "missing-attachment",
             "api-restarted",
+            "probe-updated",
             "network-changed",
             "exit-mismatch",
         ):
@@ -221,6 +236,13 @@ class BenchmarkAttestationTests(unittest.TestCase):
                 self.assertEqual(status, 1)
                 self.assertEqual(metadata["status"], "FAILED")
                 self.assertFalse(summary)
+
+    def test_owned_container_is_removed_on_attached_process_error(self) -> None:
+        status, metadata, commands, summary = self.run_fixture("process-error")
+        self.assertEqual(status, 1)
+        self.assertEqual(metadata["status"], "FAILED")
+        self.assertFalse(summary)
+        self.assertIn(["docker", "rm", "-f", PROBE_ID], commands)
 
     def test_existing_run_directory_is_never_reused(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 from collections import defaultdict
@@ -163,6 +164,12 @@ def summarize_run(run_dir: Path) -> dict:
             or not attestation.get("fixture")
         ):
             raise ValueError("This benchmark run has no verified container attestation")
+        inputs = attestation.get("inputs_sha256") or {}
+        if set(inputs) != {"benchmark.jsonl", "docker-stats.jsonl"} or any(
+            hashlib.sha256((run_dir / name).read_bytes()).hexdigest() != expected
+            for name, expected in inputs.items()
+        ):
+            raise ValueError("Benchmark inputs do not match the attestation")
     for source in ("benchmark", "docker_stats"):
         code = metadata[f"{source}_exit_code"]
         if code != 0:

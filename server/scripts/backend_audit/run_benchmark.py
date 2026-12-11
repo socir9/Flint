@@ -462,8 +462,11 @@ def audit_events(workspace: Path, probe: dict, fixture: dict) -> dict:
     for timestamp, kind, action, actor, value in relevant:
         if not start[0][0] <= timestamp <= die[0][0]:
             continue
-        if kind == "container" and actor != probe["Id"] and action in MUTATING_EVENTS:
-            raise ValueError("Fixture container lifecycle changed during the benchmark")
+        if kind == "container" and action in MUTATING_EVENTS:
+            if actor != probe["Id"]:
+                raise ValueError("Fixture container lifecycle changed during the benchmark")
+            if action not in {"start", "die"}:
+                raise ValueError("Probe runtime changed during the benchmark")
         # Docker can remove the probe endpoint after FinishedAt but before die.
         if kind == "network" and (
             value != probe["Id"]
@@ -670,33 +673,34 @@ def run(args: argparse.Namespace) -> int:
             args=(workspace, containers, run_id, args.stats_interval, done, result, output),
         )
         metadata["started_utc"] = now()
-        collector.start()
+        probe_item = None
         try:
-            with (
-                (output / "benchmark.jsonl").open("xb") as stdout,
-                (output / "benchmark.stderr.txt").open("xb") as stderr,
-            ):
-                try:
-                    process = subprocess.run(
-                        command,
-                        cwd=workspace,
-                        stdout=stdout,
-                        stderr=stderr,
-                        env={**os.environ, "DISABLE_TELEMETRY": "1"},
-                        check=False,
-                        timeout=args.timeout,
-                    )
-                    metadata["benchmark_exit_code"] = process.returncode
-                except subprocess.TimeoutExpired:
-                    metadata["benchmark_exit_code"] = 124
-                    stderr.write(b"Benchmark command timed out\n")
-        finally:
-            done.set()
-            collector.join()
-            metadata["finished_utc"] = now()
-            metadata["docker_stats_exit_code"] = result[0] if result else 1
-        probe_item = inspect_probe(workspace, probe_name, args.project_name, run_id, revision)
-        try:
+            collector.start()
+            try:
+                with (
+                    (output / "benchmark.jsonl").open("xb") as stdout,
+                    (output / "benchmark.stderr.txt").open("xb") as stderr,
+                ):
+                    try:
+                        process = subprocess.run(
+                            command,
+                            cwd=workspace,
+                            stdout=stdout,
+                            stderr=stderr,
+                            env={**os.environ, "DISABLE_TELEMETRY": "1"},
+                            check=False,
+                            timeout=args.timeout,
+                        )
+                        metadata["benchmark_exit_code"] = process.returncode
+                    except subprocess.TimeoutExpired:
+                        metadata["benchmark_exit_code"] = 124
+                        stderr.write(b"Benchmark command timed out\n")
+            finally:
+                done.set()
+                collector.join()
+                metadata["finished_utc"] = now()
+                metadata["docker_stats_exit_code"] = result[0] if result else 1
+            probe_item = inspect_probe(workspace, probe_name, args.project_name, run_id, revision)
             probe_evidence = prove_probe(
                 workspace,
                 probe_item,
@@ -707,7 +711,16 @@ def run(args: argparse.Namespace) -> int:
                 metadata["benchmark_exit_code"],
             )
         finally:
-            check_output(["docker", "rm", "-f", probe_item["Id"]], workspace)
+            if probe_item is None:
+                try:
+                    probe_item = inspect_probe(
+                        workspace, probe_name, args.project_name, run_id, revision
+                    )
+                except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+                    metadata["probe_cleanup"] = "no attestable owned container"
+            if probe_item is not None:
+                check_output(["docker", "rm", "-f", probe_item["Id"]], workspace)
+                metadata["probe_cleanup"] = "removed by ID"
         current, current_ids = compose_environment(
             workspace, compose, args.project_name, benchmark=True
         )
@@ -734,6 +747,10 @@ def run(args: argparse.Namespace) -> int:
             "probe": probe_evidence,
             "fixture": config["fixture_containers"],
             "network": config["network_identity"],
+            "inputs_sha256": {
+                name: sha256((output / name).read_bytes())
+                for name in ("benchmark.jsonl", "docker-stats.jsonl")
+            },
         }
         config["container_image_ids"]["benchmark"] = probe_evidence["image_id"]
         metadata["checkout_revision_matches_image_labels"] = True

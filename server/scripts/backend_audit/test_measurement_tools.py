@@ -189,6 +189,34 @@ class MeasurementToolTests(unittest.TestCase):
         demo = next(row for row in inventory["packages"] if row["name"] == "demo")
         self.assertEqual(demo["latest_stable"], "2.0")
 
+    def test_summary_rejects_output_changed_after_attestation(self) -> None:
+        run = self.prepare_run("modern", "rest", ["1MiB"], 7)
+        path = run / "metadata.json"
+        metadata = json.loads(path.read_text(encoding="utf-8"))
+        metadata.update(
+            git_sha="a" * 40,
+            attestation_required=True,
+            attestation={
+                "run_id": "modern",
+                "source_revision": "a" * 40,
+                "probe": {"id": "b" * 64, "exit_code": 0},
+                "fixture": {"api": {"id": "c" * 64}},
+                "inputs_sha256": {
+                    name: hashlib.sha256((run / name).read_bytes()).hexdigest()
+                    for name in ("benchmark.jsonl", "docker-stats.jsonl")
+                },
+            },
+        )
+        path.write_text(json.dumps(metadata), encoding="utf-8")
+        self.assertEqual(self.summarize(run).returncode, 0)
+        stats = run / "docker-stats.jsonl"
+        stats.write_text(
+            stats.read_text(encoding="utf-8").replace("1MiB", "9MiB"), encoding="utf-8"
+        )
+        result = self.summarize(run)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("inputs do not match the attestation", result.stderr)
+
     def test_benchmark_rejects_stale_live_compose_configuration(self) -> None:
         # A normal deployment was restarted with the previous fixture settings.
         # The project, network name and container names all still match.
