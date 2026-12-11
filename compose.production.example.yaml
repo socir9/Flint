@@ -98,7 +98,7 @@ services:
     security_opt: [no-new-privileges:true]
 
   livekit:
-    image: livekit/livekit-server@sha256:483b8b7b5b0654f91f1e8bdc7b46fcd37fd9911612ecf627f97e3185a89825bd
+    image: livekit/livekit-server@sha256:b0d5e14b41154c43a4b0128f58f82be2aa2ed1eaddbc4bb9aec2913b4fc23df2
     restart: unless-stopped
     command: ["--config", "/etc/livekit.yaml"]
     environment:
