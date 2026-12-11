@@ -821,7 +821,7 @@ def test_mutation_budget_is_shared_by_devices_and_exact_retry_is_free(
             )
             assert (
                 client.post(
-                    message_path + "/reactions", headers=authorization(owner), json={"emoji": "🙂"}
+                    message_path + "/reactions", headers=authorization(owner), json={"emoji": "👍"}
                 ).status_code
                 == 429
             )
