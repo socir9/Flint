@@ -39,10 +39,13 @@ struct NativeChecker {
 
 #[cfg(target_os = "linux")]
 pub fn linux_update_profile() -> Result<(String, PathBuf), String> {
-    let data = std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
-        .ok_or("Missing Linux private data directory")?;
+    let xdg = std::env::var_os("XDG_DATA_HOME");
+    let home = std::env::var_os("HOME");
+    let data = orbitchat_update_core::pacman::update_data_home(
+        xdg.as_deref().map(std::path::Path::new),
+        home.as_deref().map(std::path::Path::new),
+    )
+    .ok_or("Missing Linux private data directory")?;
     let name = std::env::var("ORBITCHAT_PROFILE").unwrap_or_else(|_| "default".into());
     let api = screenshare::network::endpoints::Endpoints::from_environment()?.api;
     let directory = orbitchat_update_core::pacman::scoped_profile_directory(&data, &name, &api)
@@ -333,15 +336,20 @@ impl Runtime {
     }
 }
 pub fn setup(app: &AppWindow) -> Runtime {
-    setup_with_activity_guard(app, Arc::new(|| false))
+    setup_with_activity_guard(app, Arc::new(|| false), None)
 }
 pub fn setup_with_activity_guard(
     app: &AppWindow,
     activity: Arc<dyn Fn() -> bool + Send + Sync>,
+    unavailable: Option<String>,
 ) -> Runtime {
-    let checker: Arc<dyn UpdateChecker> = match NativeChecker::new() {
+    let checker: Arc<dyn UpdateChecker> = match unavailable.map_or_else(NativeChecker::new, Err) {
         Ok(checker) => Arc::new(checker),
-        Err(error) => Arc::new(Unavailable(error)),
+        Err(error) => {
+            let status = format!("Native updates unavailable: {error}");
+            app.set_updates_status(status.clone().into());
+            return setup_with_checker_and_activity_guard(app, Arc::new(Unavailable(status)), activity);
+        }
     };
     let mut runtime = setup_with_checker_and_activity_guard(app, checker, activity);
     for (mode, delay) in [

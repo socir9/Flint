@@ -85,13 +85,31 @@ impl RestartContext {
                 }
             }
         }
-        let base = self
-            .environment
-            .get("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| self.home.join(".local/share"));
+        let base = update_data_home(
+            self.environment.get("XDG_DATA_HOME").map(Path::new),
+            Some(&self.home),
+        )
+        .ok_or_else(|| Error::new("context", "Missing Linux private data directory"))?;
         scoped_profile_directory(&base, &self.profile, &url)
     }
+}
+
+pub fn update_data_home(xdg: Option<&Path>, home: Option<&Path>) -> Option<PathBuf> {
+    xdg.filter(|path| path.is_absolute())
+        .map(Path::to_path_buf)
+        .or_else(|| home.filter(|path| path.is_absolute()).map(|path| path.join(".local/share")))
+}
+
+#[cfg(test)]
+#[test]
+fn updater_data_home_follows_xdg_absolute_path_rule() {
+    let home = Path::new("/home/tester");
+    for xdg in [None, Some(Path::new("")), Some(Path::new("relative/data"))] {
+        assert_eq!(update_data_home(xdg, Some(home)), Some(home.join(".local/share")));
+    }
+    let absolute = Path::new("/run/user/data");
+    assert_eq!(update_data_home(Some(absolute), None).as_deref(), Some(absolute));
+    assert_eq!(update_data_home(Some(Path::new("relative")), None), None);
 }
 
 pub fn scoped_profile_directory(data: &Path, profile: &str, api: &url::Url) -> Result<PathBuf> {
