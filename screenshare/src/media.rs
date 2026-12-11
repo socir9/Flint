@@ -768,6 +768,10 @@ pub fn setup(app: &AppWindow) -> Runtime {
             rows: AppWindow::get_chat_history_rows,
             index: AppWindow::invoke_chat_history_index,
             changed: |app| {
+                // Decoded pixels update the projection without changing a row's geometry.
+                #[cfg(not(target_os = "android"))]
+                app.invoke_chat_history_published(slint::ModelRc::default());
+                #[cfg(target_os = "android")]
                 app.set_chat_content_revision(app.get_chat_content_revision().wrapping_add(1));
             },
         },

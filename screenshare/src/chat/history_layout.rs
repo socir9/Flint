@@ -41,23 +41,7 @@ impl HistoryLayout {
                 })
         {
             for &(id, estimate, geometry) in &rows[self.rows.len()..] {
-                let index = self.rows.len();
-                let row = Row {
-                    id,
-                    estimate: estimate_height(estimate),
-                    geometry,
-                    measured: None,
-                };
-                let block_start = index + 1 - block_len(index + 1);
-                let mut sum = row.height();
-                let mut end = index;
-                while end > block_start {
-                    sum += self.sums[end - 1];
-                    end -= block_len(end);
-                }
-                self.indices.insert(id, index);
-                self.rows.push(row);
-                self.sums.push(sum);
+                self.append(id, estimate, geometry);
             }
             return Vec::new();
         }
@@ -99,6 +83,47 @@ impl HistoryLayout {
         invalidated
     }
 
+    pub(super) fn append(&mut self, id: i32, estimate: f32, geometry: u64) {
+        let index = self.rows.len();
+        let row = Row { id, estimate: estimate_height(estimate), geometry, measured: None };
+        let block_start = index + 1 - block_len(index + 1);
+        let mut sum = row.height();
+        let mut end = index;
+        while end > block_start {
+            sum += self.sums[end - 1];
+            end -= block_len(end);
+        }
+        self.indices.insert(id, index);
+        self.rows.push(row);
+        self.sums.push(sum);
+    }
+
+    /// Returns whether the previous measurement is invalid and whether the height changed.
+    pub(super) fn update_geometry(
+        &mut self,
+        index: usize,
+        estimate: f32,
+        geometry: u64,
+        mounted: bool,
+    ) -> (bool, bool) {
+        let row = &mut self.rows[index];
+        let estimate = estimate_height(estimate);
+        if row.geometry == geometry && row.estimate == estimate {
+            return (false, false);
+        }
+        let previous = row.height();
+        row.estimate = estimate;
+        row.geometry = geometry;
+        // A retained delegate reports a new height if its layout actually changes.
+        // An unmounted row has only its estimate until it is rendered again.
+        if !mounted {
+            row.measured = None;
+        }
+        let delta = row.height() - previous;
+        self.adjust_height(index, delta);
+        (!mounted, delta != 0.0)
+    }
+
     pub(super) fn clear_measurements(&mut self) {
         for row in &mut self.rows {
             row.measured = None;
@@ -121,13 +146,19 @@ impl HistoryLayout {
         if delta == 0.0 {
             return false;
         }
+        self.adjust_height(index, delta);
+        true
+    }
 
+    fn adjust_height(&mut self, index: usize, delta: f64) {
+        if delta == 0.0 {
+            return;
+        }
         let mut end = index + 1;
         while end <= self.sums.len() {
             self.sums[end - 1] += delta;
             end += block_len(end);
         }
-        true
     }
 
     pub(super) fn len(&self) -> usize {

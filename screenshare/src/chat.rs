@@ -1113,6 +1113,15 @@ fn stable_rows<T: Clone + PartialEq + 'static>(
     rows: Vec<T>,
     allow_tail_append: bool,
 ) -> ModelRc<T> {
+    stable_rows_tracking(current, rows, allow_tail_append, |_| {})
+}
+
+fn stable_rows_tracking<T: Clone + PartialEq + 'static>(
+    current: &ModelRc<T>,
+    rows: Vec<T>,
+    allow_tail_append: bool,
+    mut changed: impl FnMut(usize),
+) -> ModelRc<T> {
     if let Some(model) = current.as_any().downcast_ref::<VecModel<T>>() {
         let existing_count = model.row_count();
         if existing_count == rows.len() || (allow_tail_append && existing_count < rows.len()) {
@@ -1120,6 +1129,7 @@ fn stable_rows<T: Clone + PartialEq + 'static>(
             for (index, row) in rows.by_ref().take(existing_count).enumerate() {
                 if model.row_data(index).as_ref() != Some(&row) {
                     model.set_row_data(index, row);
+                    changed(index);
                 }
             }
             if !rows.as_slice().is_empty() {
@@ -1585,9 +1595,11 @@ impl ChatController {
         let mut group_start: Option<Message> = None;
         let mut previous_day = None;
         let today = chrono::Local::now().date_naive();
+        let mut changed_rows = Vec::new();
         let messages = visible_messages
             .into_iter()
-            .map(|m| {
+            .enumerate()
+            .map(|(index, m)| {
                 let day = m.sent_at.and_then(|ts| chrono::DateTime::from_timestamp(ts, 0))
                     .map(|date| date.with_timezone(&chrono::Local).date_naive());
                 let day_changed = previous_day != Some(day);
@@ -1646,7 +1658,7 @@ impl ChatController {
                         ""
                     }
                     .into(),
-                    extra_attachments: stable_rows(
+                    extra_attachments: stable_rows_tracking(
                         &old.map(|row| row.extra_attachments.clone()).unwrap_or_default(),
                         self.backend
                             .additional_attachments(&m.conversation, m.id)
@@ -1666,6 +1678,11 @@ impl ChatController {
                             })
                             .collect::<Vec<_>>(),
                         false,
+                        |_| {
+                            if windowed {
+                                changed_rows.push(index as i32);
+                            }
+                        },
                     ),
                     reactions: stable_rows(
                         &old.map(|row| row.reactions.clone()).unwrap_or_default(),
@@ -1737,7 +1754,11 @@ impl ChatController {
                 .zip(messages.iter())
                 .all(|(old, new)| old.id == new.id);
         app.set_chat_messages(if keeps_row_order {
-            stable_rows(&current_messages, messages, tail_append)
+            stable_rows_tracking(&current_messages, messages, tail_append, |index| {
+                if windowed {
+                    changed_rows.push(index as i32);
+                }
+            })
         } else {
             ModelRc::new(VecModel::from(messages))
         });
@@ -1783,6 +1804,11 @@ impl ChatController {
         app.set_chat_scroll_revision(self.revision);
         app.set_chat_prepend_revision(self.prepend_revision);
         app.set_chat_has_older(self.backend.has_older(&self.active));
+        #[cfg(not(target_os = "android"))]
+        if windowed {
+            app.invoke_chat_history_published(ModelRc::new(VecModel::from(changed_rows)));
+        }
+        #[cfg(target_os = "android")]
         app.set_chat_content_revision(app.get_chat_content_revision().wrapping_add(1));
     }
 }

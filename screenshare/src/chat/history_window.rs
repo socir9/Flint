@@ -31,6 +31,7 @@ struct History {
     window: Range<usize>,
     measurements: HashMap<i32, (f32, f32)>,
     ratios: HashMap<(i32, i32), (SharedString, f32)>,
+    published: Option<HashSet<usize>>,
     content_revision: (i32, i32),
     scroll_revision: i32,
     jump_revision: i32,
@@ -112,6 +113,13 @@ pub fn setup(app: &AppWindow) {
     });
     let schedule = refresh.clone();
     app.on_chat_history_changed(schedule);
+    let published = history.clone();
+    let schedule = refresh.clone();
+    app.on_chat_history_published(move |indices| {
+        published.borrow_mut().published.get_or_insert_with(HashSet::new)
+            .extend(indices.iter().filter_map(|index| usize::try_from(index).ok()));
+        schedule();
+    });
     let schedule = refresh.clone();
     let weak = app.as_weak();
     app.on_chat_history_measured(move |scope, id, width, height| {
@@ -239,24 +247,50 @@ fn refresh_window(app: &AppWindow, state: &RefCell<History>) {
             state.ratios.clear();
         }
         let content_changed = content_revision.1 != state.content_revision.1;
-        let invalidated = if replace || count_changed || content_changed {
+        let published = state.published.take();
+        let patched = published.is_some();
+        let count = source.row_count();
+        let layout_count = state.layout.len();
+        let mut invalidated = HashSet::new();
+        let mut corrected = false;
+        if let Some(indices) = published.filter(|_| !replace && count >= layout_count) {
+            // Same-model publishes preserve every existing row index. Touch only
+            // the affected rows and the new tail, rather than hashing the history.
+            let stable_view = !moved && !width_changed && !viewport_changed && !seek_latest
+                && jump_revision == state.jump_revision;
+            for index in indices.into_iter().filter(|&index| index < layout_count) {
+                if let Some(message) = source.row_data(index) {
+                    let (discard, height_changed) = state.layout.update_geometry(
+                        index,
+                        estimate(&message),
+                        geometry_key(&message),
+                        stable_view && old_range.contains(&index),
+                    );
+                    if discard {
+                        invalidated.insert(message.id);
+                    }
+                    corrected |= height_changed;
+                }
+            }
+            for index in layout_count..count {
+                if let Some(message) = source.row_data(index) {
+                    state.layout.append(message.id, estimate(&message), geometry_key(&message));
+                }
+            }
+        } else if replace || count_changed || content_changed {
             let rows = source
                 .iter()
                 .map(|message| (message.id, estimate(&message), geometry_key(&message)))
                 .collect::<Vec<_>>();
-            let invalidated = state.layout.reconcile(&rows, scope_changed);
+            invalidated.extend(state.layout.reconcile(&rows, scope_changed));
             if replace {
                 let History { layout, ratios, .. } = &mut *state;
                 ratios.retain(|(id, _), _| layout.index(*id).is_some());
             }
-            invalidated
-        } else {
-            Vec::new()
-        };
+        }
         if width_changed {
             state.layout.clear_measurements();
         }
-        let mut corrected = false;
         for (id, (measured_width, height)) in std::mem::take(&mut state.measurements) {
             if !scope_changed
                 && (width - measured_width).abs() < POSITION_TOLERANCE
@@ -320,6 +354,7 @@ fn refresh_window(app: &AppWindow, state: &RefCell<History>) {
         };
         let update_rows = replace
             || count_changed
+            || patched
             || old_range != range
             || content_revision != state.content_revision;
         let top = source

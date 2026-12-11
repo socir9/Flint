@@ -80,6 +80,7 @@ export component AppWindow inherits Window {
     out property <length> chat-history-viewport-height;
     out property <length> chat-history-visual-y;
     callback chat-history-changed();
+    callback chat-history-published([int]);
     callback chat-history-measured(string,int,length,length);
     pure callback chat-history-index(int) -> int;
     pure callback chat-history-ratio(string,int,int,string) -> float;

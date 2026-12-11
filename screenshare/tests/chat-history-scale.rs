@@ -80,6 +80,10 @@ impl Fixture {
             .set_chat_content_revision(self.app.get_chat_content_revision().wrapping_add(1));
     }
 
+    fn publish_updates(&self, indices: &[i32]) {
+        self.app.invoke_chat_history_published(ModelRc::new(VecModel::from(indices.to_vec())));
+    }
+
     fn settle(&mut self) -> [f64; 6] {
         // Run deferred geometry updates without adding 80ms of wall time for animation.
         let mut frames = [0.0; 6];
@@ -317,7 +321,7 @@ fn an_offscreen_edit_replaces_measured_geometry_and_keeps_the_anchor(
     edited.body = "Additional line.\n".repeat(24).into();
     edited.edited = true;
     model.set_row_data(39, edited);
-    fixture.publish();
+    fixture.publish_updates(&[39]);
     fixture.settle();
 
     let growth = fixture.app.get_chat_history_height() - before_height;
@@ -325,6 +329,38 @@ fn an_offscreen_edit_replaces_measured_geometry_and_keeps_the_anchor(
     assert!((fixture.app.get_chat_scroll_position() - before_position + growth).abs() < 2.0);
     assert!(fixture.app.get_chat_history_rows().iter().any(|row| row.id == 650));
     assert!(!fixture.app.get_chat_history_rows().iter().any(|row| row.id == 40));
+    Ok(())
+}
+
+#[test]
+fn same_geometry_visible_edit_retains_an_accepted_measurement()
+    -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut fixture = Fixture::new()?;
+    let model = history(1, 100);
+    let mut last = message(100);
+    last.edited = true;
+    last.body = format!("{}xx", "Same-width wrapped text. ".repeat(20)).into();
+    model.set_row_data(99, last.clone());
+    fixture.load(model.clone());
+    fixture.app.show()?;
+    fixture.settle();
+    let scope = fixture.app.get_chat_active_id();
+    let width = fixture.app.get_chat_history_viewport_width();
+    assert!(fixture.app.get_chat_history_rows().iter().any(|row| row.id == 100));
+    let before = fixture.app.get_chat_history_height();
+    fixture.app.invoke_chat_history_measured(scope, 100, width, 180.0);
+    fixture.settle();
+    let measured = fixture.app.get_chat_history_height();
+    assert!((measured - before).abs() > 5.0, "test requires an accepted measurement");
+
+    last.body = format!("{}xx", "Same-width wrapped test. ".repeat(20)).into();
+    model.set_row_data(99, last);
+    fixture.publish_updates(&[99]);
+    fixture.settle();
+    let after = fixture.app.get_chat_history_height();
+    assert!(fixture.app.get_chat_history_rows().iter().any(|row| row.id == 100));
+    assert!((after - measured).abs() < 0.1, "same-height content changed measured history geometry");
     Ok(())
 }
 
@@ -406,7 +442,7 @@ fn measure_desktop_history_scale() -> Result<(), Box<dyn std::error::Error>> {
     })?;
     fixture.measure("append", rows + 1, |fixture| {
         model.push(message(count + 1));
-        fixture.publish();
+        fixture.publish_updates(&[]);
         Ok(())
     })?;
     fixture.measure("far_scroll", rows + 1, |fixture| {
@@ -425,7 +461,7 @@ fn measure_desktop_history_scale() -> Result<(), Box<dyn std::error::Error>> {
         row.body = "Edited message.\n".repeat(10).into();
         row.edited = true;
         model.set_row_data((target - 1) as usize, row);
-        fixture.publish();
+        fixture.publish_updates(&[target - 1]);
         Ok(())
     })?;
     Ok(())
