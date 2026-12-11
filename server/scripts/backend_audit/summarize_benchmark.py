@@ -29,9 +29,12 @@ def used_memory_bytes(usage: str) -> int:
     return int(Decimal(match[1]) * MEMORY_UNITS[match[2]])
 
 
+def parse_jsonl(contents: bytes) -> list[dict]:
+    return [json.loads(line) for line in contents.decode("utf-8-sig").splitlines() if line.strip()]
+
+
 def read_jsonl(path: Path) -> list[dict]:
-    with path.open(encoding="utf-8-sig") as file:
-        return [json.loads(line) for line in file if line.strip()]
+    return parse_jsonl(path.read_bytes())
 
 
 def timestamp(value: str) -> datetime:
@@ -151,7 +154,7 @@ def summarize_records(
     }
 
 
-def verify_attestation(run_dir: Path, metadata: dict, benchmark: list[dict]) -> None:
+def verify_attestation(contents: dict[str, bytes], metadata: dict, benchmark: list[dict]) -> None:
     attestation = metadata.get("attestation") or {}
     probe = attestation.get("probe") or {}
     fixture = attestation.get("fixture") or {}
@@ -206,9 +209,8 @@ def verify_attestation(run_dir: Path, metadata: dict, benchmark: list[dict]) -> 
     ):
         raise ValueError("Benchmark lifecycle does not match the attestation")
     inputs = attestation.get("inputs_sha256") or {}
-    if set(inputs) != {"benchmark.jsonl", "docker-stats.jsonl"} or any(
-        hashlib.sha256((run_dir / name).read_bytes()).hexdigest() != expected
-        for name, expected in inputs.items()
+    if set(inputs) != set(contents) or any(
+        hashlib.sha256(contents[name]).hexdigest() != expected for name, expected in inputs.items()
     ):
         raise ValueError("Benchmark inputs do not match the attestation")
     addresses = sorted({address for item in apis for address in item.get("addresses", [])})
@@ -228,13 +230,16 @@ def summarize_run(run_dir: Path, *, publishing: bool = False, legacy: bool = Fal
         code = metadata[f"{source}_exit_code"]
         if code != 0:
             raise ValueError(f"{source} exited with status {code}")
-    benchmark = read_jsonl(run_dir / "benchmark.jsonl")
+    contents = {
+        name: (run_dir / name).read_bytes() for name in ("benchmark.jsonl", "docker-stats.jsonl")
+    }
+    benchmark = parse_jsonl(contents["benchmark.jsonl"])
     if not legacy:
-        verify_attestation(run_dir, metadata, benchmark)
+        verify_attestation(contents, metadata, benchmark)
     summary = summarize_records(
         metadata["run_id"],
         benchmark,
-        read_jsonl(run_dir / "docker-stats.jsonl"),
+        parse_jsonl(contents["docker-stats.jsonl"]),
         metadata,
     )
     summary["attestation"] = "legacy-unverified" if legacy else "verified"

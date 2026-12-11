@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import subprocess
 import sys
@@ -13,6 +14,7 @@ from unittest.mock import patch
 
 import pypi_inventory
 from run_benchmark import compose_environment
+from summarize_benchmark import summarize_run
 
 TOOLS = Path(__file__).parent
 START = "2026-12-11T18:17:00+00:00"
@@ -262,6 +264,16 @@ class MeasurementToolTests(unittest.TestCase):
         )
         path.write_text(json.dumps(metadata), encoding="utf-8")
         self.assertEqual(self.summarize(run, legacy=False).returncode, 0)
+        original_open = Path.open
+        different_view = benchmark.read_text().replace('"ms": [7]', '"ms": [700]')
+
+        def racing_open(file, mode="r", *args, **kwargs):
+            if file == benchmark and mode == "r":
+                return io.StringIO(different_view)
+            return original_open(file, mode, *args, **kwargs)
+
+        with patch.object(Path, "open", racing_open):
+            self.assertEqual(summarize_run(run)["http"][0]["median_ms"], 7)
         stats = run / "docker-stats.jsonl"
         stats.write_text(
             stats.read_text(encoding="utf-8").replace("1MiB", "9MiB"), encoding="utf-8"
