@@ -34,7 +34,7 @@ class LegacyPreferencesTest {
             migrateLegacyPreferences(directory, prefs)
             assertEquals(0xff3066b8L, legacyPalette(prefs.getString("legacyPalette", null))?.first())
             assertTrue(prefs.getBoolean("captureAudio", false))
-            assertEquals(120, prefs.getInt("captureFps", 0))
+            assertFalse(prefs.contains("captureFps"))
             assertEquals(25.5f, prefs.getFloat("inputVolume", 0f), 0f)
             assertEquals(42f, prefs.getFloat("volume", 0f), 0f)
             assertEquals("fixture-account", prefs.getString("loginIdentifier", null))

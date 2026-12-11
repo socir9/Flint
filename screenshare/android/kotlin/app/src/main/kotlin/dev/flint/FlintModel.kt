@@ -46,6 +46,8 @@ internal data class SearchHit(
 )
 internal data class FriendRequest(val id: String, val sender: Person)
 
+internal const val SCREEN_SHARE_FPS = 60
+
 internal data class FlintState(
     val user: Person? = null, val restoring: Boolean = true, val busy: Boolean = false,
     val page: Page = Page.Home, val notice: String = "", val online: Boolean = false,
@@ -61,7 +63,7 @@ internal data class FlintState(
     val callStatus: String = "", val connected: Boolean = false, val muted: Boolean = true,
     val camera: Boolean = false, val sharing: Boolean = false, val media: MediaFile? = null,
     val swatches: Int = 0, val theme: ThemeMode = ThemeMode.System,
-    val captureAudio: Boolean = false, val captureFps: Int = 30,
+    val captureAudio: Boolean = false,
     val volume: Float = 100f, val inputVolume: Float = 100f,
     val legacyPalette: List<Long>? = null
 ) {
@@ -95,7 +97,7 @@ internal class FlintModel private constructor(
             ?: if (!prefs.contains("light")) ThemeMode.System
             else if (prefs.getBoolean("light", false)) ThemeMode.Light else ThemeMode.Dark,
         swatches = prefs.getInt("swatches", 0),
-        captureAudio = prefs.getBoolean("captureAudio", false), captureFps = prefs.getInt("captureFps", 30),
+        captureAudio = prefs.getBoolean("captureAudio", false),
         volume = prefs.getFloat("volume", 100f), inputVolume = prefs.getFloat("inputVolume", 100f),
         legacyPalette = legacyPalette(prefs.getString("legacyPalette", null))
     ))
@@ -1056,10 +1058,6 @@ internal class FlintModel private constructor(
         current = current.copy(captureAudio = value)
         prefs.edit().putBoolean("captureAudio", value).apply()
     }
-    fun setCaptureFps(value: Int) {
-        current = current.copy(captureFps = value)
-        prefs.edit().putInt("captureFps", value).apply()
-    }
     fun setVolume(value: Float, input: Boolean) {
         if (input) current = current.copy(inputVolume = value) else current = current.copy(volume = value)
         prefs.edit().putFloat(if (input) "inputVolume" else "volume", value).apply()
@@ -1208,7 +1206,7 @@ internal class FlintModel private constructor(
         bridge("rtcCaptureRequest", JSONObject().put("id", invite.id).put("source", source).put("generation", generation))
         bridge("rtcVideo", JSONObject().put("id", invite.id).put("camera", camera).put("generation", generation)
             .put("codec", "h264").put("resolution", if (camera) "1280x720" else "source")
-            .put("fps", if (camera) 30 else current.captureFps)
+            .put("fps", if (camera) 30 else SCREEN_SHARE_FPS)
             .put("bitrate", 5_000_000).put("captureAudio", current.captureAudio))
     }
     fun endCall() = finishCall(CallTone.End)

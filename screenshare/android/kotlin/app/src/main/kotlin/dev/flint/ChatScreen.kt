@@ -577,10 +577,10 @@ private fun Composer(state: FlintState, model: FlintModel, palette: ChatPalette)
             val shape = RoundedCornerShape(22.dp)
             val canSend = !state.sendingHere && !state.importingHere && (draft.text.isNotBlank() || draft.files.isNotEmpty())
             if (request == null) Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(vertical = 3.dp),
-                horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.Bottom) {
+                horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
                 val canAttach = draft.editing.isBlank() && !state.sendingHere && !state.importingHere &&
                     draft.files.none(StagedFile::recordedVoice)
-                Box(Modifier.padding(bottom = 6.dp)) {
+                Box {
                     FlintAction({ attach = true }, Modifier.size(48.dp), enabled = canAttach) {
                         Box(Modifier.size(32.dp).clip(CircleShape)
                             .background(colors.primary.copy(alpha = if (canAttach) 1f else 0.35f)),
@@ -613,7 +613,7 @@ private fun Composer(state: FlintState, model: FlintModel, palette: ChatPalette)
                         })
                 }
                 if (canSend) {
-                    FlintAction(model::send, Modifier.padding(bottom = 2.dp).size(48.dp)) {
+                    FlintAction(model::send, Modifier.size(48.dp)) {
                         Box(Modifier.size(39.dp).clip(CircleShape).background(colors.primary), contentAlignment = Alignment.Center) {
                             FlintIcon(R.drawable.flint_send, if (draft.editing.isNotBlank()) "Save message" else "Send message",
                                 Modifier.size(23.dp), colors.onPrimary)
@@ -624,7 +624,7 @@ private fun Composer(state: FlintState, model: FlintModel, palette: ChatPalette)
                         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
                             recording = CompletableDeferred()
                         else permission.launch(Manifest.permission.RECORD_AUDIO)
-                    }, Modifier.padding(bottom = 2.dp).size(48.dp), enabled = canRecord) {
+                    }, Modifier.size(48.dp), enabled = canRecord) {
                         FlintIcon(R.drawable.flint_microphone, "Record voice message", Modifier.size(24.dp),
                             if (canRecord) colors.primary else palette.muted)
                     }

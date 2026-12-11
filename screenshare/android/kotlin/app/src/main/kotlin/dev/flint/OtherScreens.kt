@@ -333,12 +333,8 @@ internal fun SettingsScreen(state: FlintState, model: FlintModel) {
         Toggle("Capture device audio", "Share device audio with your screen.", R.drawable.flint_audio,
             state.captureAudio, model::setCaptureAudio)
         FlintPanel(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                val frameRates = screenShareFrameRates
-                PanelHeading("Frame rate", "Higher frame rates make motion smoother.")
-                SettingSegments(frameRates.map { "$it FPS" }, frameRates.indexOf(state.captureFps)) {
-                    model.setCaptureFps(frameRates[it])
-                }
+            Column(Modifier.padding(16.dp)) {
+                PanelHeading("Frame rate", "$SCREEN_SHARE_FPS FPS")
             }
         }
         Text("Audio", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
