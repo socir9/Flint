@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pypi_inventory
+from run_benchmark import compose_environment
 
 TOOLS = Path(__file__).parent
 START = "2026-12-11T18:17:00+00:00"
@@ -187,6 +188,103 @@ class MeasurementToolTests(unittest.TestCase):
         self.assertEqual(inventory["python_version"], "3.12.13")
         demo = next(row for row in inventory["packages"] if row["name"] == "demo")
         self.assertEqual(demo["latest_stable"], "2.0")
+
+    def test_benchmark_rejects_stale_live_compose_configuration(self) -> None:
+        # A normal deployment was restarted with the previous fixture settings.
+        # The project, network name and container names all still match.
+        project = "audit"
+        network = f"{project}_test"
+        compose = ["docker", "compose", "-p", project]
+        env = {
+            "ORBITCHAT_ENVIRONMENT": "test",
+            "ORBITCHAT_DATABASE_URL": "postgresql+asyncpg://test@postgres-test:5432/db",
+            "ORBITCHAT_REDIS_URL": "redis://redis-test:6379/1",
+            "ORBITCHAT_MINIO_ENDPOINT": "minio-test:9000",
+        }
+        dependencies = {"postgres-test", "redis-test", "minio-test", "livekit-test"}
+        services = {kind: {"networks": {"test": {}}} for kind in dependencies}
+        services["api-test"] = {"networks": {"test": {}}, "environment": env}
+        services["backend-test"] = {
+            "networks": {"test": {}},
+            "environment": {**env, "ORBITCHAT_RUN_INTEGRATION": "1"},
+        }
+        model = {
+            "name": project,
+            "networks": {"test": {"name": network, "internal": True}},
+            "services": services,
+        }
+        actual = []
+        for service in sorted(dependencies | {"api-test"}):
+            actual.append(
+                {
+                    "Id": service,
+                    "Name": f"/{project}-{service}-1",
+                    "Image": "sha256:test-image",
+                    "Config": {
+                        "Labels": {
+                            "com.docker.compose.project": project,
+                            "com.docker.compose.service": service,
+                            "com.docker.compose.config-hash": "old"
+                            if service == "api-test"
+                            else "new",
+                        },
+                        "Env": [
+                            f"{name}={value.replace('/1', '/0')}" for name, value in env.items()
+                        ]
+                        if service == "api-test"
+                        else [],
+                    },
+                    "State": {"Running": True},
+                    "HostConfig": {"NetworkMode": network},
+                    "NetworkSettings": {"Networks": {network: {"Aliases": [service]}}},
+                    "Mounts": [],
+                }
+            )
+
+        def fake_docker(cmd: list[str], _cwd: Path) -> bytes:
+            if cmd == [*compose, "config", "--format", "json"]:
+                return json.dumps(model).encode()
+            if cmd == [*compose, "config", "--hash", "*"]:
+                return "\n".join(f"{name} new" for name in services).encode()
+            if cmd == [*compose, "ps", "--status", "running", "-q"]:
+                return "\n".join(row["Id"] for row in actual).encode()
+            if cmd[:2] == ["docker", "inspect"]:
+                if "--format" in cmd:
+                    return "\n".join(f"{row['Name']} {row['Image']}" for row in actual).encode()
+                return json.dumps(actual).encode()
+            if cmd == ["docker", "network", "inspect", network]:
+                return json.dumps(
+                    [
+                        {
+                            "Internal": True,
+                            "Labels": {
+                                "com.docker.compose.project": project,
+                                "com.docker.compose.network": "test",
+                            },
+                            "Containers": {row["Id"]: {} for row in actual},
+                        }
+                    ]
+                ).encode()
+            if cmd[:3] == ["docker", "image", "inspect"]:
+                if "--format" in cmd:
+                    return b"sha256:test-image"
+                return b'[{"RepoDigests": [], "Config": {"Labels": {}}}]'
+            raise AssertionError(cmd)
+
+        with patch("run_benchmark.check_output", side_effect=fake_docker):
+            with self.assertRaisesRegex(ValueError, "api-test.*configuration"):
+                compose_environment(self.directory, compose, project)
+            live_api = next(row for row in actual if row["Id"] == "api-test")
+            live_api["Config"]["Labels"]["com.docker.compose.config-hash"] = "new"
+            with self.assertRaisesRegex(ValueError, "api-test.*configuration"):
+                compose_environment(self.directory, compose, project)
+            live_api["Config"]["Env"] = [f"{name}={value}" for name, value in env.items()]
+            evidence, containers = compose_environment(self.directory, compose, project)
+            self.assertTrue(evidence["isolated_test_network"])
+            self.assertIn("api-test", containers)
+            live_api["HostConfig"]["PortBindings"] = {"8000/tcp": [{"HostPort": "8080"}]}
+            with self.assertRaisesRegex(ValueError, "api-test.*not isolated"):
+                compose_environment(self.directory, compose, project)
 
 
 if __name__ == "__main__":

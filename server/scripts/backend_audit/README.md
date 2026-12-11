@@ -16,6 +16,18 @@ Powtórz `--compose-file` w kolejności plików użytych przy uruchomieniu stosu
 
 `benchmark.jsonl` i `benchmark.stderr.txt` zawierają odpowiednio stdout i stderr sondy. `docker-stats.jsonl` i `docker-stats.stderr.txt` zawierają dane oraz diagnostykę próbkowania. `metadata.json` zapisuje m.in. kod zakończenia obu procesów, konfigurację, SHA i digesty obrazów. `summary.json` powstaje po udanym odczycie właściwych wejść. Statystyki zasobów biorą próbki w oknie między rozpoczęciem właściwego pomiaru a końcowym rekordem sondy. P95 jest liczony metodą najbliższej rangi z surowych obserwacji w danej grupie. Porównanie maksymalnego RAM używa części przed ukośnikiem i normalizuje jednostki do bajtów. Limit pamięci nie uczestniczy w porównaniu.
 
+Przed wysłaniem pierwszego żądania runner porównuje definicje Compose z etykietami konfiguracji i zmiennymi działających kontenerów. Weryfikuje aktywną sieć wewnętrzną, aliasy, brak publikacji portów oraz własność wolumenów fixtures. Metadane rozdzielają deklarowane i działające limity zasobów. Dla obrazów bez etykiety rewizji pole `checkout_revision_matches_image_labels` ma wartość `false`. [Polecenie Docker Compose config](https://docs.docker.com/reference/cli/docker/compose/config/).
+
+## Kwalifikacja równoległych shardów
+
+Zbuduj obraz `backend-test` z czystego checkoutu i nadaj mu `--label "org.opencontainers.image.revision=$sha"`, gdzie `$sha` pochodzi z `git rev-parse --verify HEAD`. W pliku nakładki Compose podaj lokalne nazwy gotowych obrazów metodą `services.<nazwa>.image` dla `api-test`, `migrate-test`, `backend-test`, `minio-test` i `minio-init-test`. Runner nie buduje obrazów. Każdy plik `.args` zawiera rozłączną listę pełnych identyfikatorów pytest `tests/...py::test_...`. Identyfikatory można zebrać z obrazu testowego poleceniem `pytest --collect-only -q`.
+
+```powershell
+python server/scripts/backend_audit/run_shards.py --compose-file compose.test.yaml --compose-file ../qualification-images.yaml --output-root ../evidence/qualification --shard-file ../evidence/shard-1.args --shard-file ../evidence/shard-2.args --jobs 2
+```
+
+Runner tworzy nowy katalog `qualification-<UUID>` oraz odrębny projekt Compose dla każdego sharda. Zapisuje kody zakończenia, SHA, identyfikator obrazu, listę przypadków i skróty artefaktów w `receipt.json`. Zestawia JUnit z listą wybranych przypadków i sprawdza poprawność danych coverage przed scaleniem. Błąd startu dowolnego sharda, brak testu lub pliku dowodowego skutkuje niezerowym kodem zakończenia i statusem `FAIL` w `run.json`. Scalenie i próg 90% dotyczą wyłącznie dowodów tego przebiegu. Tymczasowe zasoby Compose są sprzątane per projekt. Pliki dowodowe pozostają w katalogu przebiegu.
+
 Porównanie historycznych plików wymaga jawnego wskazania obu wejść. Dane bez identyfikatora są akceptowane tylko w tym trybie.
 
 ```powershell

@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 import threading
 from datetime import UTC, datetime
@@ -80,25 +81,46 @@ def collect_stats(
     result.append(0)
 
 
-def compose_environment(
-    workspace: Path, compose: list[str], project_name: str
-) -> tuple[dict, list[str]]:
-    config = json.loads(check_output([*compose, "config", "--format", "json"], workspace))
+def validate_test_model(config: dict, project_name: str) -> None:
     services = config["services"]
     api = services["api-test"]
     test = services["backend-test"]
+    network = config["networks"]["test"]
     if (
-        not config["networks"]["test"].get("internal")
+        config["name"] != project_name
+        or not network.get("internal")
+        or network.get("external")
+        or set(config["networks"]) != {"test"}
         or any(
-            set(service["networks"]) != {"test"}
+            set(service.get("networks", {})) != {"test"}
+            or service.get("network_mode")
             or service.get("ports")
-            or service["environment"].get("ORBITCHAT_ENVIRONMENT") != "test"
-            for service in (api, test)
+            or service.get("privileged")
+            or service.get("external_links")
+            or service.get("pid") == "host"
+            or service.get("ipc") == "host"
+            for service in services.values()
+        )
+        or any(
+            service["environment"].get("ORBITCHAT_ENVIRONMENT") != "test" for service in (api, test)
         )
         or test["environment"].get("ORBITCHAT_RUN_INTEGRATION") != "1"
     ):
-        raise ValueError("Benchmark requires an unexposed Compose test network and test services")
-    check_targets = [services[name]["environment"] for name in ("api-test", "backend-test")]
+        raise ValueError("Audit requires an unexposed Compose test network and test services")
+
+    for name in ("postgres-test", "redis-test", "minio-test"):
+        for mount in services[name].get("volumes", []):
+            volume = config.get("volumes", {}).get(mount.get("source"), {})
+            if (
+                mount["type"] != "volume"
+                or not volume.get("name")
+                or volume.get("external")
+                or volume.get("driver", "local") != "local"
+                or volume.get("driver_opts")
+            ):
+                raise ValueError(f"{name} must use a project-owned local fixture volume")
+
+    check_targets = [service["environment"] for service in (api, test)]
     if any(
         not env["ORBITCHAT_DATABASE_URL"].split("@")[-1].startswith("postgres-test:")
         or not env["ORBITCHAT_REDIS_URL"].startswith("redis://redis-test:")
@@ -109,23 +131,117 @@ def compose_environment(
             "Compose test services must use local fixture database, Redis, and storage"
         )
 
+
+FIXTURE_SERVICES = {"api-test", "postgres-test", "redis-test", "minio-test", "livekit-test"}
+
+
+def compose_environment(
+    workspace: Path, compose: list[str], project_name: str
+) -> tuple[dict, list[str]]:
+    config = json.loads(check_output([*compose, "config", "--format", "json"], workspace))
+    validate_test_model(config, project_name)
+    services = config["services"]
+    test = services["backend-test"]
+    expected_hashes = dict(
+        line.split()
+        for line in check_output([*compose, "config", "--hash", "*"], workspace)
+        .decode()
+        .splitlines()
+    )
+    network_name = config["networks"]["test"]["name"]
     containers = (
         check_output([*compose, "ps", "--status", "running", "-q"], workspace).decode().split()
     )
     if not containers:
         raise ValueError("Start the isolated stack before collecting measurements")
-    identity_template = "{{.Name}} {{.Image}}"
-    identities = (
-        check_output(
-            ["docker", "inspect", "--format", identity_template, *containers],
-            workspace,
-        )
-        .decode()
-        .splitlines()
-    )
-    image_ids = dict(line.split() for line in identities)
-    if not any(name.startswith(f"/{project_name}-api-test-") for name in image_ids):
-        raise ValueError("No disposable api-test service is running in this Compose project")
+    running = json.loads(check_output(["docker", "inspect", *containers], workspace))
+    image_ids, resources = {}, {}
+    counts: dict[str, int] = {}
+    fixtures: set[tuple[str, str]] = set()
+    for item in running:
+        labels = item["Config"]["Labels"]
+        service = labels.get("com.docker.compose.service")
+        if (
+            service not in FIXTURE_SERVICES
+            or labels.get("com.docker.compose.project") != project_name
+            or not item["State"]["Running"]
+        ):
+            raise ValueError("The live project is not the expected test stack")
+        counts[service] = counts.get(service, 0) + 1
+        declared = services[service]
+        live_env = dict(entry.split("=", 1) for entry in item["Config"].get("Env", []))
+        if labels.get("com.docker.compose.config-hash") != expected_hashes[service] or any(
+            live_env.get(key) != value for key, value in declared.get("environment", {}).items()
+        ):
+            raise ValueError(
+                f"{service} live configuration differs from the requested Compose stack"
+            )
+        host_config = item["HostConfig"]
+        networks = item["NetworkSettings"]["Networks"]
+        if (
+            set(networks) != {network_name}
+            or host_config["NetworkMode"] != network_name
+            or host_config.get("PortBindings")
+            or host_config.get("PublishAllPorts")
+            or host_config.get("Privileged")
+        ):
+            raise ValueError(f"{service} live network is not isolated")
+        aliases = set(networks[network_name].get("Aliases") or ())
+        if aliases & FIXTURE_SERVICES != {service}:
+            raise ValueError(f"{service} live network aliases do not match the test stack")
+        if service in {"postgres-test", "redis-test", "minio-test"}:
+            mounts = {entry["Destination"]: entry for entry in item["Mounts"]}
+            for declared_mount in declared.get("volumes", []):
+                key = declared_mount["source"]
+                name = config["volumes"][key]["name"]
+                mount = mounts.pop(declared_mount["target"], {})
+                if mount.get("Type") != "volume" or mount.get("Name") != name:
+                    raise ValueError(f"{service} live fixture volume differs from Compose")
+                fixtures.add((key, name))
+            for mount in mounts.values():
+                # Images such as Redis may declare anonymous, Docker-owned volumes.
+                # A stale externally supplied volume is never evidence for this run.
+                if (
+                    mount["Type"] != "volume"
+                    or mount.get("Driver") != "local"
+                    or not re.fullmatch(r"[a-f0-9]{64}", mount["Name"])
+                ):
+                    raise ValueError(f"{service} has an unexpected live mount")
+                volume = json.loads(
+                    check_output(["docker", "volume", "inspect", mount["Name"]], workspace)
+                )[0]
+                labels = volume.get("Labels") or {}
+                if volume.get("Options") or set(labels) - {"com.docker.volume.anonymous"}:
+                    raise ValueError(f"{service} has an unexpected named volume")
+
+        image_ids[item["Name"]] = item["Image"]
+        resources[item["Name"]] = {
+            field: host_config.get(field)
+            for field in ("Memory", "NanoCpus", "CpuQuota", "CpuPeriod")
+        }
+
+    if set(counts) != FIXTURE_SERVICES or any(
+        count != 1 for service, count in counts.items() if service != "api-test"
+    ):
+        raise ValueError("Expected one running instance of each test dependency and a test API")
+    network = json.loads(check_output(["docker", "network", "inspect", network_name], workspace))[0]
+    if (
+        not network.get("Internal")
+        or network["Labels"].get("com.docker.compose.project") != project_name
+        or network["Labels"].get("com.docker.compose.network") != "test"
+        or set(network["Containers"]) != {item["Id"] for item in running}
+    ):
+        raise ValueError("The live test network is not internal and exclusive to this project")
+    for key, name in sorted(fixtures):
+        volume = json.loads(check_output(["docker", "volume", "inspect", name], workspace))[0]
+        if (
+            volume["Driver"] != "local"
+            or volume.get("Options")
+            or volume["Labels"].get("com.docker.compose.project") != project_name
+            or volume["Labels"].get("com.docker.compose.volume") != key
+        ):
+            raise ValueError("The live fixture volume is not owned by this project")
+
     benchmark_image = test.get("image", f"{project_name}-backend-test")
     image_ids["benchmark"] = (
         check_output(
@@ -136,19 +252,21 @@ def compose_environment(
         .strip()
     )
     image_evidence = {}
+    image_revisions = {}
     for image_id in sorted(set(image_ids.values())):
-        digests = check_output(
-            ["docker", "image", "inspect", "--format", "{{json .RepoDigests}}", image_id],
-            workspace,
-        )
-        image_evidence[image_id] = json.loads(digests) or []
+        image = json.loads(check_output(["docker", "image", "inspect", image_id], workspace))[0]
+        image_evidence[image_id] = image.get("RepoDigests") or []
+        labels = image.get("Config", {}).get("Labels") or {}
+        image_revisions[image_id] = labels.get("org.opencontainers.image.revision")
     return {
         "container_image_ids": image_ids,
         "image_repo_digests_by_id": image_evidence,
         "configured_images": {name: service.get("image") for name, service in services.items()},
-        "resources": {
+        "declared_resource_limits": {
             name: service.get("deploy", {}).get("resources") for name, service in services.items()
         },
+        "live_resource_limits": resources,
+        "image_revisions_by_id": image_revisions,
         "isolated_test_network": True,
     }, containers
 
@@ -213,6 +331,16 @@ def run(args: argparse.Namespace) -> int:
         )
         config, containers = compose_environment(workspace, compose, args.project_name)
         metadata["configuration"] = config
+        api_revisions = {
+            config["image_revisions_by_id"][image_id]
+            for name, image_id in config["container_image_ids"].items()
+            if name.startswith(f"/{args.project_name}-api-test-") or name == "benchmark"
+        }
+        metadata["checkout_revision_matches_image_labels"] = (
+            api_revisions == {metadata["git_sha"]} and not metadata["git_status"]
+        )
+        if api_revisions - {None, metadata["git_sha"]}:
+            raise ValueError("Live API or benchmark image was built from another revision")
         command = [
             *compose,
             "run",
