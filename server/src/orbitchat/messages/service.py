@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from math import ceil
+from typing import Literal
 from uuid import UUID
 
 from sqlalchemy import and_, exists, func, literal, or_, select, text, tuple_
@@ -103,15 +104,18 @@ def member_timed_out(until: datetime) -> ApiError:
     )
 
 
+type BudgetObservation = Literal["counted", "unmetered", "exceeded"]
+
+
 class MessageService:
     def __init__(self, session: AsyncSession, settings: Settings) -> None:
         self.session = session
         self.settings = settings
 
-    async def _account_budget(self, user_id: UUID) -> None:
+    async def _account_budget(self, user_id: UUID) -> BudgetObservation | None:
         mode = self.settings.message_budget_mode
         if mode == "off":
-            return
+            return None
 
         # The account window participates in the mutation commit. An already-running
         # mutation of the same account has priority; no request waits on its budget.
@@ -148,12 +152,13 @@ class MessageService:
                     503,
                     "message_budget_unavailable",
                     "Another message mutation is committing",
+                    {"retry_after_seconds": 1},
                     headers={"Retry-After": "1"},
                 )
-            return
+            return "unmetered"
         consumed, remaining = row
         if consumed <= limit:
-            return
+            return "counted" if mode == "observe" else None
         if isinstance(metrics, HttpMetrics):
             metrics.increment("message_budget_exceeded_total")
         if mode == "enforce":
@@ -165,6 +170,18 @@ class MessageService:
                 {"retry_after_seconds": retry_after},
                 headers={"Retry-After": str(retry_after)},
             )
+        return "exceeded"
+
+    async def _commit_observed_mutation(self, observation: BudgetObservation | None) -> None:
+        await self.session.commit()
+        metrics = self.session.info.get("metrics")
+        if observation is None or not isinstance(metrics, HttpMetrics):
+            return
+        metrics.increment("message_budget_observe_committed_total")
+        if observation == "unmetered":
+            metrics.increment("message_budget_observe_unmetered_commits_total")
+        elif observation == "exceeded":
+            metrics.increment("message_budget_observe_exceeded_commits_total")
 
     async def channel_scope(
         self,
@@ -654,7 +671,7 @@ class MessageService:
             raise RuntimeError("message insert failed")
         await self._attach_uploads(context.user.id, message, scope, payload.attachment_ids)
         # Replays and rejected attachments return before reserving a slot.
-        await self._account_budget(context.user.id)
+        observation = await self._account_budget(context.user.id)
         response = await self._response(message)
         await enqueue_events(
             self.session,
@@ -676,7 +693,7 @@ class MessageService:
         )
         if scope.conversation is not None:
             scope.conversation.last_activity_at = now
-        await self.session.commit()
+        await self._commit_observed_mutation(observation)
         return MessageMutationResult(message=response, created=True)
 
     async def get(self, user_id: UUID, message_id: UUID) -> MessageResponse:
@@ -750,7 +767,7 @@ class MessageService:
             raise member_timed_out(scope.timeout_until)
         if message.deleted_at is not None:
             raise ApiError(409, "message_deleted", "Deleted messages cannot be edited")
-        await self._account_budget(context.user.id)
+        observation = await self._account_budget(context.user.id)
         now = datetime.now(UTC)
         message.content = content
         message.edited_at = now
@@ -771,7 +788,7 @@ class MessageService:
             target_type="message",
             target_id=message.id,
         )
-        await self.session.commit()
+        await self._commit_observed_mutation(observation)
         return await self._response(message)
 
     async def _ensure_author_moderatable(
@@ -834,8 +851,9 @@ class MessageService:
             await self._ensure_author_moderatable(permissions, message.author_id)
         if message.deleted_at is not None:
             return
-        if own and not moderator_request:
-            await self._account_budget(context.user.id)
+        observation = (
+            await self._account_budget(context.user.id) if own and not moderator_request else None
+        )
         now = datetime.now(UTC)
         message.content = None
         message.deleted_at = now
@@ -900,7 +918,7 @@ class MessageService:
                 target_id=message.id,
                 metadata_safe=metadata,
             )
-        await self.session.commit()
+        await self._commit_observed_mutation(observation)
 
     async def add_reaction(
         self,
@@ -931,7 +949,7 @@ class MessageService:
             .returning(MessageReaction.created_at)
         )
         if inserted is not None:
-            await self._account_budget(context.user.id)
+            observation = await self._account_budget(context.user.id)
             message.reactions_revision += 1
             await self.session.flush()
             snapshot = await self._response(message)
@@ -958,7 +976,7 @@ class MessageService:
                 target_id=message.id,
                 metadata_safe={"emoji": emoji},
             )
-            await self.session.commit()
+            await self._commit_observed_mutation(observation)
         reaction_time = inserted or await self.session.scalar(
             select(MessageReaction.created_at).where(
                 MessageReaction.message_id == message.id,
@@ -994,7 +1012,7 @@ class MessageService:
         )
         if reaction is None:
             raise ApiError(404, "reaction_not_found", "Reaction not found")
-        await self._account_budget(context.user.id)
+        observation = await self._account_budget(context.user.id)
         await self.session.delete(reaction)
         message.reactions_revision += 1
         await self.session.flush()
@@ -1023,7 +1041,7 @@ class MessageService:
             target_id=message.id,
             metadata_safe={"emoji": emoji},
         )
-        await self.session.commit()
+        await self._commit_observed_mutation(observation)
 
     async def reaction_users(
         self, user_id: UUID, message_id: UUID, emoji: str, limit: int, cursor: str | None

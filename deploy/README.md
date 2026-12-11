@@ -16,8 +16,10 @@ disposable test project. Migration jobs run `alembic upgrade head`; rerunning th
 
 Alembic commits schema changes per revision. If a downgrade stops at the zero-byte
 attachment constraint, inspect the current revision and recover with `alembic upgrade head`.
-Keep the API and multipart workers stopped during this round trip. Before downgrading
-0019, preserve the list of pending multipart keys that still need storage reconciliation.
+Keep the API and multipart workers stopped during the downgrade. Revision 0019 refuses
+to roll back while any multipart completion still needs reconciliation. If it refuses,
+stay on 0019 and resume reconciliation with the matching API and worker. A missing object
+at a single HEAD request does not settle a completion that was already sent to storage.
 
 `compose.integration.yaml` is only a local host-to-container test override. It changes the CORS
 origin and network reachability for the headless production-renderer test and must not be used as
@@ -128,12 +130,17 @@ and unchanged volume as the fallback. The example alone is not a storage migrati
 ## Message mutation budget
 
 The default is `ORBITCHAT_MESSAGE_BUDGET_MODE=off`. Set `observe` to count operations
-using a PostgreSQL window per account without enforcing the limit. Set `enforce` to return
-429 and `Retry-After` for exceeded budgets, or 503 if a concurrent mutation of the account owns the budget reservation. The fixed
+using a PostgreSQL window per account without enforcing the limit. During contention,
+`observe` lets the mutation commit and records the sample as unmetered. Set `enforce` to return
+429 for exceeded budgets or 503 if a concurrent mutation owns the account budget reservation.
+Both errors include `Retry-After` and `error.details.retry_after_seconds`. The fixed
 window begins at the first counted mutation. `ORBITCHAT_MESSAGE_BUDGET_ATTEMPTS` and
 `ORBITCHAT_MESSAGE_BUDGET_WINDOW_SECONDS` both default to 60. These values establish a
 testable starting configuration for observation. Select deployment settings from observed
-traffic. Exact idempotent replays, duplicate reactions and moderator deletes do not
+traffic. The three `orbitchat_message_budget_observe_*` counters report committed, unmetered
+and known-exceeded operations. Compare the unmetered and committed rates before using
+the observed exceedance to choose a threshold. A high unmetered rate leaves the per-account
+threshold unqualified. Exact idempotent replays, duplicate reactions and moderator deletes do not
 consume slots. A committed mutation and its budget reservation use one transaction across devices and workers.
 
 When metrics are enabled, use `histogram_quantile(0.95, sum by (le, method, route)

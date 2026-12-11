@@ -28,6 +28,20 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # An older worker cannot reconcile tombstones with uncertain storage completion.
+    # Hold the same lock as DROP COLUMN so no writer can schedule reconciliation
+    # between the check and the schema change.
+    op.execute("LOCK TABLE multipart_transfers IN ACCESS EXCLUSIVE MODE")
+    op.execute(
+        """
+        DO $$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM multipart_transfers WHERE completion_pending) THEN
+                RAISE EXCEPTION 'Cannot downgrade 0019 with pending multipart completions'
+                    USING HINT = 'Keep a backend that can reconcile pending completions';
+            END IF;
+        END;
+        $$
+        """
+    )
     op.drop_column("multipart_transfers", "cleanup_failures")
     op.drop_column("multipart_transfers", "completion_pending")
