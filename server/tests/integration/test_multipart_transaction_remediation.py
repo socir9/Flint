@@ -8,7 +8,8 @@ from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
-from minio.datatypes import Part
+from minio.datatypes import Object, Part
+from sqlalchemy import func, select
 from sqlalchemy.exc import DBAPIError
 
 from orbitchat.app import create_app
@@ -219,12 +220,198 @@ async def test_cancel_does_not_race_in_flight_s3_completion(
         async with database.sessions() as session:
             transfer = await session.get(MultipartTransfer, UUID(upload_id), with_for_update=True)
             assert transfer is not None and transfer.state == "cancelled"
+            assert not transfer.completion_pending
             transfer.lease_until = datetime.now(UTC) - timedelta(seconds=1)
             await session.commit()
         assert await worker.cleanup_once(limit=1) == 1
         async with database.sessions() as session:
             upload = await session.get(StorageObject, UUID(upload_id))
             assert upload is not None and upload.deleted_at is not None
+    finally:
+        await database.close()
+
+
+async def test_cleanup_visits_fresh_transfers_even_when_earlier_retries_are_due(
+    multipart_client: tuple[TestClient, Settings], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, settings = multipart_client
+    owner, _ = _account(client, "cleanup.fairness.owner")
+    member, _ = _account(client, "cleanup.fairness.member")
+    _, channel = _community(client, owner, member)
+    headers = authorization(owner)
+    ids = [
+        UUID(prepare(client, owner, channel, value)["upload"]["id"])
+        for value in (b"first broken", b"second broken", b"healthy")
+    ]
+    for upload_id in ids:
+        cancelled = client.delete(f"/api/v1/uploads/{upload_id}/multipart", headers=headers)
+        assert cancelled.status_code == 204
+
+    storage = client.app.state.resources.storage
+    database = Database(settings)
+    try:
+        keys = []
+        async with database.sessions() as session:
+            for upload_id in ids:
+                row = await session.get(StorageObject, upload_id)
+                assert row is not None
+                keys.append(row.object_key)
+
+        attempted: list[str] = []
+        original_delete = storage.delete
+
+        async def delete(key: str) -> None:
+            attempted.append(key)
+            if key != keys[-1]:
+                await asyncio.sleep(0.06)
+                raise OSError("temporary storage failure for an isolated fixture")
+            await original_delete(key)
+
+        monkeypatch.setattr("orbitchat.uploads.worker.CLEANUP_BACKOFF_SECONDS", 0.01)
+        monkeypatch.setattr(storage, "delete", delete)
+        worker = MultipartWorker(database, storage, settings)
+        assert await worker.cleanup_once(limit=6) == 1, attempted
+        assert attempted == keys
+    finally:
+        await database.close()
+
+
+async def test_cleanup_cooperates_across_workers_and_persists_capped_backoff(
+    multipart_client: tuple[TestClient, Settings], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, settings = multipart_client
+    owner, _ = _account(client, "cleanup.backoff.owner")
+    member, _ = _account(client, "cleanup.backoff.member")
+    _, channel = _community(client, owner, member)
+    headers = authorization(owner)
+    broken = UUID(prepare(client, owner, channel, b"broken")["upload"]["id"])
+    healthy = UUID(prepare(client, owner, channel, b"healthy")["upload"]["id"])
+    for upload_id in (broken, healthy):
+        cancelled = client.delete(f"/api/v1/uploads/{upload_id}/multipart", headers=headers)
+        assert cancelled.status_code == 204
+
+    database = Database(settings)
+    storage = client.app.state.resources.storage
+    entered, release = asyncio.Event(), asyncio.Event()
+    try:
+        async with database.sessions() as session:
+            row = await session.get(StorageObject, broken)
+            assert row is not None
+            broken_key = row.object_key
+        original_delete = storage.delete
+
+        async def delete(key: str) -> None:
+            if key == broken_key:
+                entered.set()
+                await asyncio.wait_for(release.wait(), 5)
+                raise OSError("temporary storage failure for an isolated fixture")
+            await original_delete(key)
+
+        monkeypatch.setattr(storage, "delete", delete)
+        first = asyncio.create_task(MultipartWorker(database, storage, settings).cleanup_once())
+        try:
+            await asyncio.wait_for(entered.wait(), 5)
+            assert await MultipartWorker(database, storage, settings).cleanup_once(limit=1) == 1
+        finally:
+            release.set()
+            assert await asyncio.wait_for(first, 5) == 0
+
+        delays = (5, 10, 20, 40, 80, 160, 300, 300)
+        for failures, delay in enumerate(delays, start=1):
+            async with database.sessions() as session, session.begin():
+                now = await session.scalar(select(func.clock_timestamp()))
+                transfer = await session.get(MultipartTransfer, broken, with_for_update=True)
+                assert isinstance(now, datetime)
+                assert transfer is not None and transfer.retry_at is not None
+                assert transfer.cleanup_failures == min(failures, 7)
+                assert delay - 3 < (transfer.retry_at - now).total_seconds() <= delay
+                if failures != len(delays):
+                    transfer.retry_at = now - timedelta(seconds=1)
+            if failures != len(delays):
+                assert await MultipartWorker(database, storage, settings).cleanup_once(limit=1) == 0
+    finally:
+        await database.close()
+
+
+async def test_cleanup_reconciles_completion_settling_after_lease_and_first_delete(
+    multipart_client: tuple[TestClient, Settings], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, settings = multipart_client
+    owner, _ = _account(client, "late.complete.owner")
+    member, _ = _account(client, "late.complete.member")
+    _, channel = _community(client, owner, member)
+    data = b"controlled completion after an expired database lease"
+    upload_id = UUID(prepare(client, owner, channel, data)["upload"]["id"])
+    put(client, owner, str(upload_id), 1, data)
+    path = f"/api/v1/uploads/{upload_id}/multipart"
+    headers = authorization(owner)
+    assert client.post(path + "/finalize", headers=headers).status_code == 202
+
+    storage = client.app.state.resources.storage
+    entered, release = asyncio.Event(), asyncio.Event()
+    remote_object_exists = False
+    original_delete = storage.delete
+    original_stat = storage.stat
+
+    async def delayed_completion(*args) -> None:
+        nonlocal remote_object_exists
+        entered.set()
+        await asyncio.wait_for(release.wait(), 10)
+        remote_object_exists = True
+
+    async def delete(key: str) -> None:
+        nonlocal remote_object_exists
+        await original_delete(key)
+        remote_object_exists = False
+
+    stat_attempts = 0
+
+    async def stat(key: str) -> Object:
+        nonlocal stat_attempts
+        stat_attempts += 1
+        if not remote_object_exists:
+            return await original_stat(key)
+        return Object(bucket_name="orbitchat", object_name=key)
+
+    monkeypatch.setattr(storage, "complete_multipart", delayed_completion)
+    monkeypatch.setattr(storage, "delete", delete)
+    monkeypatch.setattr(storage, "stat", stat)
+    database = Database(settings)
+    verification = asyncio.create_task(MultipartWorker(database, storage, settings).run_once())
+    try:
+        try:
+            await asyncio.wait_for(entered.wait(), 5)
+            assert client.delete(path, headers=headers).status_code == 204
+            worker = MultipartWorker(database, storage, settings)
+            assert await worker.cleanup_once(limit=1) == 0
+            async with database.sessions() as session, session.begin():
+                transfer = await session.get(MultipartTransfer, upload_id, with_for_update=True)
+                assert transfer is not None
+                transfer.lease_until = datetime.now(UTC) - timedelta(seconds=1)
+            assert await worker.cleanup_once(limit=1) == 1
+            assert not remote_object_exists
+            async with database.sessions() as session, session.begin():
+                transfer = await session.get(MultipartTransfer, upload_id, with_for_update=True)
+                assert transfer is not None and transfer.completion_pending
+                assert transfer.retry_at is not None and transfer.retry_at > datetime.now(UTC)
+                transfer.retry_at = datetime.now(UTC) - timedelta(seconds=1)
+            # A negative HEAD after the first delete does not settle the old request.
+            assert await worker.cleanup_once(limit=1) == 0
+            assert stat_attempts == 1
+        finally:
+            release.set()
+            await asyncio.wait_for(verification, 5)
+
+        assert remote_object_exists
+        async with database.sessions() as session, session.begin():
+            transfer = await session.get(MultipartTransfer, upload_id, with_for_update=True)
+            assert transfer is not None and transfer.state == "cancelled"
+            transfer.retry_at = datetime.now(UTC) - timedelta(seconds=1)
+        # A fresh worker has no process-local knowledge of the previous verification.
+        recovered = MultipartWorker(database, storage, settings)
+        assert await recovered.cleanup_once(limit=2) == 0
+        assert not remote_object_exists
+        assert stat_attempts == 2
     finally:
         await database.close()
 

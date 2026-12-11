@@ -767,6 +767,12 @@ class MultipartTransfer(Base):
     retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     finalized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completion_pending: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    cleanup_failures: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=0, server_default=text("0")
+    )
 
     __table_args__ = (
         UniqueConstraint("owner_id", "client_nonce", name="uq_multipart_owner_nonce"),

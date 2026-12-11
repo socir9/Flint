@@ -222,8 +222,8 @@ class MultipartService:
         if transfer.state == "ready":
             raise ApiError(409, "upload_in_use", "Ready transfers use the existing delete API")
         if transfer.state != "cancelled":
-            # The state fences old verification writes. Preserve its expiry so
-            # cleanup cannot race an already-issued complete_multipart request.
+            # Fence publication and let a current completion settle before cleanup.
+            # A request that outlives the lease keeps its reconciliation marker.
             transfer.state = "cancelled"
             transfer.retry_at = None
         upload.state = UploadState.DELETED
