@@ -135,3 +135,15 @@ When metrics are enabled, use `histogram_quantile(0.95, sum by (le, method, rout
 (rate(orbitchat_http_route_duration_seconds_bucket[5m])))` for route percentiles.
 Track `orbitchat_outbox_oldest_pending_seconds` with the pending count and alert
 according to the actual service objective.
+
+### Isolated relay qualification
+
+The embedded LiveKit TURN server rejects private peers by default. For a test network
+with an RFC 1918 SFU address, a fixture can allow its single node IP as a /32 under
+`turn.allow_restricted_peer_cidrs`. Keep that fixture on an internal network with no
+published TURN ports. Do not copy the fixture allowlist into a deployment. The same
+relay-only audio and reconnect checks can use a separate coturn test instance.
+
+The backend test image copies the Node executable from a digest-pinned Node image
+for local Pyright. npm and its package tree are not part of that image. To run Pyright
+outside Docker, install a compatible Node runtime separately.
