@@ -182,16 +182,21 @@ class MultipartService:
             self.settings.upload_url_ttl_seconds,
             max(1, int((upload.expires_at - datetime.now(UTC)).total_seconds())),
         )
+        object_key, storage_id = upload.object_key, transfer.storage_upload_id
+        await self.session.commit()
         result: list[MultipartUrl] = []
         for number in numbers:
-            url = await self.storage.part_url(
-                upload.object_key, transfer.storage_upload_id, number, ttl
-            )
-            result.append(
-                MultipartUrl(
-                    number=number, url=url, expires_at=datetime.now(UTC) + timedelta(seconds=ttl)
-                )
-            )
+            expires_at = datetime.now(UTC) + timedelta(seconds=ttl)
+            url = await self.storage.part_url(object_key, storage_id, number, ttl)
+            result.append(MultipartUrl(number=number, url=url, expires_at=expires_at))
+
+        current_upload, current_transfer = await self.owned(context, upload_id)
+        self.live(current_upload, current_transfer)
+        if (
+            current_upload.object_key != object_key
+            or current_transfer.storage_upload_id != storage_id
+        ):
+            raise ApiError(409, "multipart_changed", "Resume the transfer before requesting parts")
         if self.storage.metrics:
             self.storage.metrics.increment("multipart_part_urls_total", len(result))
         return result
@@ -217,9 +222,9 @@ class MultipartService:
         if transfer.state == "ready":
             raise ApiError(409, "upload_in_use", "Ready transfers use the existing delete API")
         if transfer.state != "cancelled":
+            # The state fences old verification writes. Preserve its expiry so
+            # cleanup cannot race an already-issued complete_multipart request.
             transfer.state = "cancelled"
-            transfer.lease_token = None
-            transfer.lease_until = None
             transfer.retry_at = None
         upload.state = UploadState.DELETED
         await self.session.commit()

@@ -14,6 +14,7 @@ _BACKEND_METRICS = {
     "multipart_part_retries_reported_total": "counter",
     "multipart_part_errors_reported_total": "counter",
     "multipart_storage_errors_total": "counter",
+    "multipart_cleanup_retries_total": "counter",
     "multipart_verification_retries_total": "counter",
     "multipart_bytes_verified_total": "counter",
     "multipart_verification_seconds_sum": "counter",
@@ -141,13 +142,9 @@ class HttpMetrics:
             total = 0
             for boundary, count in zip((*_HTTP_BUCKETS, "+Inf"), counts, strict=True):
                 total += count
-                lines.append(
-                    f'{histogram}_bucket{{{labels},le="{boundary}"}} {total}'
-                )
+                lines.append(f'{histogram}_bucket{{{labels},le="{boundary}"}} {total}')
             lines.append(f"{histogram}_count{{{labels}}} {total}")
-            lines.append(
-                f"{histogram}_sum{{{labels}}} {route_sums[(method, route)]:.6f}"
-            )
+            lines.append(f"{histogram}_sum{{{labels}}} {route_sums[(method, route)]:.6f}")
         for name, value in backend.items():
             lines.extend(
                 [

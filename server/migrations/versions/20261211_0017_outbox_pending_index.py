@@ -13,25 +13,15 @@ _INDEX = "ix_outbox_events_pending_recipient_sequence"
 
 def upgrade() -> None:
     with op.get_context().autocommit_block():
-        # A failed concurrent build can leave an invalid index with our new name.
-        # Remove that incomplete attempt before creating the index again.
-        op.execute(
-            sa.text(
-                """
-                DO $$
-                BEGIN
-                    IF EXISTS (
-                        SELECT 1 FROM pg_index
-                        WHERE indexrelid = to_regclass('ix_outbox_events_pending_recipient_sequence')
-                        AND NOT indisvalid
-                    ) THEN
-                        EXECUTE 'DROP INDEX ix_outbox_events_pending_recipient_sequence';
-                    END IF;
-                END
-                $$
-                """
+        if not op.get_context().as_sql:
+            invalid = op.get_bind().scalar(
+                sa.text(
+                    "SELECT NOT indisvalid FROM pg_index WHERE indexrelid = to_regclass(:name)"
+                ),
+                {"name": _INDEX},
             )
-        )
+            if invalid:
+                op.drop_index(_INDEX, table_name="outbox_events", postgresql_concurrently=True)
         op.create_index(
             _INDEX,
             "outbox_events",
@@ -44,4 +34,6 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     with op.get_context().autocommit_block():
-        op.drop_index(_INDEX, table_name="outbox_events", postgresql_concurrently=True)
+        op.drop_index(
+            _INDEX, table_name="outbox_events", postgresql_concurrently=True, if_exists=True
+        )

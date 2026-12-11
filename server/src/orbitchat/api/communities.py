@@ -38,6 +38,7 @@ from orbitchat.communities.schemas import (
     ServerCapabilities,
     ServerCreate,
     ServerMemberResponse,
+    ServerMembersPage,
     ServerMembersResponse,
     ServerMemberUpdate,
     ServerResponse,
@@ -45,7 +46,8 @@ from orbitchat.communities.schemas import (
     ServerUpdate,
 )
 from orbitchat.communities.server_service import ServerService
-from orbitchat.core.errors import ErrorEnvelope
+from orbitchat.core.errors import ApiError, ErrorEnvelope
+from orbitchat.core.pagination import decode_cursor, encode_cursor
 from orbitchat.db.models import (
     Channel,
     ChannelPermissionOverride,
@@ -260,6 +262,49 @@ async def list_server_members(
     return ServerMembersResponse(
         items=await ServerService(session).list_members(context.user.id, server_id)
     )
+
+
+@router.get(
+    "/servers/{server_id}/members/page",
+    response_model=ServerMembersPage,
+    tags=["server-members"],
+    responses={**ERRORS, 400: {"model": ErrorEnvelope, "description": "Invalid member cursor"}},
+    operation_id="serverMembersPage",
+)
+async def page_server_members(
+    server_id: UUID,
+    context: AuthDependency,
+    session: SessionDependency,
+    settings: SettingsDependency,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    cursor: Annotated[str | None, Query(max_length=1024)] = None,
+) -> ServerMembersPage:
+    after = None
+    if cursor is not None:
+        payload = decode_cursor(cursor, settings)
+        try:
+            joined_at = datetime.fromisoformat(payload["member_joined_at"])
+            if payload["member_server_id"] != str(server_id) or joined_at.tzinfo is None:
+                raise ValueError("cursor does not identify this member list")
+            after = (joined_at, UUID(payload["member_id"]))
+        except (KeyError, ValueError) as exc:
+            raise ApiError(400, "invalid_cursor", "Pagination cursor is invalid") from exc
+    rows = await ServerService(session).list_members(
+        context.user.id, server_id, after=after, fetch_limit=limit + 1
+    )
+    items = rows[:limit]
+    next_cursor = None
+    if len(rows) > limit:
+        last = items[-1]
+        next_cursor = encode_cursor(
+            {
+                "member_server_id": str(server_id),
+                "member_joined_at": last.joined_at.isoformat(),
+                "member_id": str(last.id),
+            },
+            settings,
+        )
+    return ServerMembersPage(items=items, next_cursor=next_cursor)
 
 
 @router.patch(

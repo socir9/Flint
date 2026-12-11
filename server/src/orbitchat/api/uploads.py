@@ -385,14 +385,17 @@ async def playback_compatible(
             "description": "One playback block, at most 1 MiB; X-Block-SHA256 verifies its bytes",
             "headers": {
                 "Content-Range": {
+                    "required": True,
                     "description": "Returned byte range and representation size.",
                     "schema": {"type": "string"},
                 },
                 "ETag": {
+                    "required": True,
                     "description": "Strong validator for this playback representation.",
                     "schema": {"type": "string"},
                 },
                 "X-Block-SHA256": {
+                    "required": True,
                     "description": "Lowercase hexadecimal SHA-256 of the response body.",
                     "schema": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
                 },
@@ -402,7 +405,11 @@ async def playback_compatible(
             },
         },
         412: {"model": ErrorEnvelope, "description": "Playback validator changed"},
-        416: {"model": ErrorEnvelope, "description": "Unsatisfiable byte range"},
+        416: {
+            "model": ErrorEnvelope,
+            "description": "Unsatisfiable byte range",
+            "headers": {"Content-Range": {"schema": {"type": "string"}, "required": True}},
+        },
     },
     operation_id="uploadsPlaybackBlock",
     response_class=Response,

@@ -16,7 +16,9 @@ from summarize_benchmark import summarize_run
 
 METRICS = {
     "http_ms": "Client latency around the full HTTP request",
-    "ws_ms": "From POST start to matching message.created at each live subscriber",
+    "ws_ms": (
+        "From POST start to client observation of message.created after HTTP response completion"
+    ),
     "ws_replay_ms": "From socket connection start through receipt of expected offline messages",
     "outbox_ms": "occurred_at to published_at for message.created recipients",
     "percentiles": "p50 median; p95 nearest rank, ceil(0.95 * n)",

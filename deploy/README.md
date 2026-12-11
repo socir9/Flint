@@ -119,3 +119,19 @@ may use a different owner. Take a recoverable, verified backup and test a restor
 with the candidate image. Start the new image against the copied volume and validate
 multipart, Range and access policy before scheduling any cutover. Retain the old image
 and unchanged volume as the fallback. The example alone is not a storage migration.
+
+## Message mutation budget
+
+The default is `ORBITCHAT_MESSAGE_BUDGET_MODE=off`. Set `observe` to count operations
+using a shared Redis key per account without rejecting requests. Set `enforce` to return
+429 and `Retry-After` for exceeded budgets, or 503 if Redis is unavailable. The fixed
+window begins at the first counted mutation. `ORBITCHAT_MESSAGE_BUDGET_ATTEMPTS` and
+`ORBITCHAT_MESSAGE_BUDGET_WINDOW_SECONDS` both default to 60. These values establish a
+testable starting configuration for observation. Select deployment settings from observed
+traffic. Exact idempotent replays, duplicate reactions and moderator deletes do not
+consume slots. Active requests share the same Redis counter across devices and workers.
+
+When metrics are enabled, use `histogram_quantile(0.95, sum by (le, method, route)
+(rate(orbitchat_http_route_duration_seconds_bucket[5m])))` for route percentiles.
+Track `orbitchat_outbox_oldest_pending_seconds` with the pending count and alert
+according to the actual service objective.

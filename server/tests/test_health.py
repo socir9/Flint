@@ -2,12 +2,14 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from aiohttp import ClientConnectionError
 from fastapi import Response
 from fastapi.testclient import TestClient
 from minio.error import S3Error
 from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy.exc import OperationalError
 
+from orbitchat.adapters.livekit import LiveKitAdapter
 from orbitchat.api.auth import _clear_refresh_cookie, _set_refresh_cookie
 from orbitchat.api.dependencies import get_redis, get_session
 from orbitchat.api.health import EXPECTED_MIGRATION_REVISION
@@ -186,7 +188,11 @@ def test_development_cors_keeps_the_loopback_origin_only_in_development() -> Non
     [
         ("redis", RedisConnectionError("private connection detail"), 503),
         ("database", OperationalError(None, None, OSError("private connection detail")), 503),
-        ("storage", S3Error("InternalError", "private connection detail", None, None, None, None), 503),
+        (
+            "storage",
+            S3Error("InternalError", "private connection detail", None, None, None, None),
+            503,
+        ),
         ("storage", TimeoutError("private connection detail"), 503),
         ("storage", RuntimeError("private connection detail"), 500),
     ],
@@ -222,3 +228,21 @@ def test_readiness_distinguishes_dependency_failures_from_programming_errors(
         assert all(
             item["status"] == "ready" for key, item in body["components"].items() if key != target
         )
+
+
+async def test_livekit_health_propagates_unexpected_adapter_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    list_rooms = AsyncMock(side_effect=RuntimeError("an unexpected invariant failed"))
+    closed = AsyncMock()
+    api = SimpleNamespace(room=SimpleNamespace(list_rooms=list_rooms), aclose=closed)
+    monkeypatch.setattr("orbitchat.adapters.livekit.api.LiveKitAPI", lambda *_: api)
+    adapter = LiveKitAdapter(Settings(environment="test"))
+    with pytest.raises(RuntimeError, match="unexpected invariant"):
+        await adapter.ping()
+    closed.assert_awaited_once()
+
+    list_rooms.side_effect = ClientConnectionError("transport unavailable")
+    with pytest.raises(ConnectionError, match="LiveKit server is unavailable"):
+        await adapter.ping()
+    assert closed.await_count == 2

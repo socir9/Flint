@@ -62,7 +62,9 @@ def test_playback_auth_ranges_virtual_faststart_and_unchanged_original(
     assert api_client.get(base + "/playback/content", headers=headers).status_code == 412
     headers.pop("If-Range")
     headers["Range"] = f"bytes={len(data)}-"
-    assert api_client.get(base + "/playback/content", headers=headers).status_code == 416
+    unavailable_range = api_client.get(base + "/playback/content", headers=headers)
+    assert unavailable_range.status_code == 416
+    assert unavailable_range.headers["content-range"] == f"bytes */{len(data)}"
     for range_header in ({}, {"Range": "bytes=0-2,4-7"}):
         rejected = api_client.get(
             base + "/playback/content", headers={**authorization(member), **range_header}

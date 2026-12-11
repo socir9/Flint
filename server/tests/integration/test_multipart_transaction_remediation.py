@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from threading import Event
 from uuid import UUID
 
@@ -176,5 +177,92 @@ async def test_cleanup_commits_healthy_object_with_a_permanent_storage_error(
                 broken = await session.get(StorageObject, UUID(broken_id))
                 assert healthy is not None and healthy.deleted_at is not None
                 assert broken is not None and broken.deleted_at is None
+    finally:
+        await database.close()
+
+
+async def test_cancel_does_not_race_in_flight_s3_completion(
+    multipart_client: tuple[TestClient, Settings], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, settings = multipart_client
+    owner, _ = _account(client, "fence.owner")
+    member, _ = _account(client, "fence.member")
+    _, channel = _community(client, owner, member)
+    data = b"fenced multipart completion"
+    upload_id = prepare(client, owner, channel, data)["upload"]["id"]
+    put(client, owner, upload_id, 1, data)
+    path = f"/api/v1/uploads/{upload_id}/multipart"
+    headers = authorization(owner)
+    assert client.post(path + "/finalize", headers=headers).status_code == 202
+
+    storage = client.app.state.resources.storage
+    original = storage.complete_multipart
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def delayed(*args):
+        entered.set()
+        await asyncio.wait_for(release.wait(), 5)
+        return await original(*args)
+
+    monkeypatch.setattr(storage, "complete_multipart", delayed)
+    database = Database(settings)
+    worker = MultipartWorker(database, storage, settings)
+    verification = asyncio.create_task(worker.run_once())
+    try:
+        try:
+            await asyncio.wait_for(entered.wait(), 3)
+            assert client.delete(path, headers=headers).status_code == 204
+            assert await worker.cleanup_once(limit=1) == 0
+        finally:
+            release.set()
+            await asyncio.wait_for(verification, 5)
+        async with database.sessions() as session:
+            transfer = await session.get(MultipartTransfer, UUID(upload_id), with_for_update=True)
+            assert transfer is not None and transfer.state == "cancelled"
+            transfer.lease_until = datetime.now(UTC) - timedelta(seconds=1)
+            await session.commit()
+        assert await worker.cleanup_once(limit=1) == 1
+        async with database.sessions() as session:
+            upload = await session.get(StorageObject, UUID(upload_id))
+            assert upload is not None and upload.deleted_at is not None
+    finally:
+        await database.close()
+
+
+async def test_part_signing_releases_locks_and_rechecks_cancelled_transfer(
+    multipart_client: tuple[TestClient, Settings], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, settings = multipart_client
+    owner, _ = _account(client, "signed.owner")
+    member, _ = _account(client, "signed.member")
+    _, channel = _community(client, owner, member)
+    identifier = prepare(client, owner, channel, b"presigned fixture")["upload"]["id"]
+    path = f"/api/v1/uploads/{identifier}/multipart"
+    headers = authorization(owner)
+    storage = client.app.state.resources.storage
+    original = storage.part_url
+    entered, release = Event(), Event()
+
+    async def delayed(*args):
+        entered.set()
+        if not await asyncio.to_thread(release.wait, 5):
+            raise TimeoutError("test signing gate expired")
+        return await original(*args)
+
+    monkeypatch.setattr(storage, "part_url", delayed)
+    signing = asyncio.create_task(
+        asyncio.to_thread(client.post, path + "/parts", headers=headers, json={"numbers": [1]})
+    )
+    database = Database(settings)
+    try:
+        try:
+            assert await asyncio.to_thread(entered.wait, 3)
+            assert await row_can_lock(database, identifier)
+            assert client.delete(path, headers=headers).status_code == 204
+        finally:
+            release.set()
+            observed = await asyncio.wait_for(signing, 5)
+        assert observed.status_code == 409
+        assert observed.json()["error"]["code"] == "multipart_not_uploading"
     finally:
         await database.close()

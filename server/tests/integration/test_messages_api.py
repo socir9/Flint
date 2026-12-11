@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import func, select, update
 
 from orbitchat.app import create_app
@@ -810,8 +812,43 @@ def test_mutation_budget_is_shared_by_devices_and_exact_retry_is_free(
         if mode == "enforce":
             assert second.json()["error"]["code"] == "message_budget_exceeded"
             assert int(second.headers["retry-after"]) >= 1
+            message_path = f"/api/v1/messages/{first.json()['id']}"
+            assert (
+                client.patch(
+                    message_path, headers=authorization(owner), json={"content": "changed"}
+                ).status_code
+                == 429
+            )
+            assert (
+                client.post(
+                    message_path + "/reactions", headers=authorization(owner), json={"emoji": "🙂"}
+                ).status_code
+                == 429
+            )
+            assert client.delete(message_path, headers=authorization(owner)).status_code == 429
         exact = _message(client, channel, second_device, "first", "first")
         assert exact.status_code == 200
         assert exact.json()["id"] == first.json()["id"]
         independent = _message(client, channel, member, "other account", "other")
         assert independent.status_code == 201
+
+
+@pytest.mark.parametrize(("mode", "expected"), [("observe", 201), ("enforce", 503)])
+def test_mutation_budget_redis_transport_failure(
+    integration_settings: Settings, mode: str, expected: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = integration_settings.model_copy(update={"message_budget_mode": mode})
+    app = create_app(settings)
+    with TestClient(app) as client:
+        owner, _ = _account(client, "budget.failure.owner")
+        member, _ = _account(client, "budget.failure.peer")
+        _, channel, _ = _community_with_member(client, owner, member)
+        monkeypatch.setattr(
+            app.state.resources.redis,
+            "rate_limit",
+            AsyncMock(side_effect=RedisConnectionError("fixture outage")),
+        )
+        result = _message(client, channel, owner, "new", "new")
+        assert result.status_code == expected
+        if mode == "enforce":
+            assert result.json()["error"]["code"] == "message_budget_unavailable"

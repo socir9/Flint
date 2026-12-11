@@ -65,6 +65,9 @@ MUTATION_RESPONSES: dict[int | str, dict[str, Any]] = {
 CREATE_RESPONSES: dict[int | str, dict[str, Any]] = {
     **MUTATION_RESPONSES,
     200: {"model": MessageResponse, "description": "Exact idempotent replay"},
+}
+CHANNEL_CREATE_RESPONSES: dict[int | str, dict[str, Any]] = {
+    **CREATE_RESPONSES,
     429: {
         **MUTATION_RESPONSES[429],
         "description": "Account message budget or channel slowmode. Retry-After is in seconds.",
@@ -145,7 +148,7 @@ async def list_channel_messages(
     response_model=MessageResponse,
     status_code=status.HTTP_201_CREATED,
     tags=["messages"],
-    responses=CREATE_RESPONSES,
+    responses=CHANNEL_CREATE_RESPONSES,
     operation_id="channelMessagesCreate",
 )
 async def create_channel_message(

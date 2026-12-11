@@ -635,12 +635,12 @@ class MessageService:
             if existing is None:  # pragma: no cover - unique index invariant
                 raise RuntimeError("idempotent message lookup failed")
             return await self._replay(existing, payload)
-        # Exact and concurrent retries return before reserving another slot.
-        await self._account_budget(context.user.id)
         message = await self.session.get(Message, inserted_id)
         if message is None:  # pragma: no cover - returned by insert
             raise RuntimeError("message insert failed")
         await self._attach_uploads(context.user.id, message, scope, payload.attachment_ids)
+        # Replays and rejected attachments return before reserving a slot.
+        await self._account_budget(context.user.id)
         response = await self._response(message)
         await enqueue_events(
             self.session,

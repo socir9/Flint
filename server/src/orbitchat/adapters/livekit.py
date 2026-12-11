@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import NamedTuple
 
+from aiohttp import ClientError
 from livekit import api
 
 from orbitchat.config import Settings
@@ -59,7 +60,7 @@ class LiveKitAdapter:
         client = api.LiveKitAPI(self.server_url, self.api_key, self.api_secret)
         try:
             await client.room.list_rooms(api.ListRoomsRequest(names=[]))
-        except Exception as exc:
+        except (ClientError, api.TwirpError) as exc:
             raise ConnectionError("LiveKit server is unavailable") from exc
         finally:
             await client.aclose()

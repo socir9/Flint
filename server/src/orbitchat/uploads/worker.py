@@ -347,7 +347,7 @@ class MultipartWorker:
             except (MinioException, OSError, HTTPError, RuntimeError) as exc:
                 logger.warning("multipart_cleanup_storage_retry error_type=%s", type(exc).__name__)
                 if self.storage.metrics:
-                    self.storage.metrics.increment("multipart_storage_errors_total")
+                    self.storage.metrics.increment("multipart_cleanup_retries_total")
                 await self._finish_cleanup(claim, deleted=False)
             else:
                 cleaned += await self._finish_cleanup(claim, deleted=True)

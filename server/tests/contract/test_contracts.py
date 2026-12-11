@@ -71,6 +71,8 @@ def test_playback_range_contract_is_usable_without_out_of_band_headers() -> None
     }
     for header in ("Content-Range", "ETag", "X-Block-SHA256"):
         assert response["headers"][header]["schema"]["type"] == "string"
+        assert response["headers"][header]["required"] is True
+    assert responses["416"]["headers"]["Content-Range"]["required"] is True
 
 
 def test_operation_ids_are_unique_and_secrets_are_not_response_fields() -> None:
