@@ -1,0 +1,39 @@
+# Audyt backendu
+
+Sondy REST i WebSocket oparto na niezmienionym pakiecie audytu `OrbitChat-backend-audit-4dffeb9-handoff-r2.zip`. Wspólny runner zapisuje dane sondy i próbki Dockera z identyfikatorem przebiegu, czasem UTC oraz metadanymi. Wyniki porównuj tylko między próbami o tych samych parametrach danych i równoważnych konfiguracjach. Zmiany obrazu, konfiguracji lub SHA są widoczne w metadanych.
+
+## Nowy przebieg
+
+Uruchom wcześniej własny stos testowy Compose z gotowym `api-test` i obrazem `backend-test`. Runner używa istniejących obrazów i nie uruchamia serwisów zależnych. Uruchom w katalogu repozytorium i wybierz nową ścieżkę wyjściową dla każdej próby. Przebiegi A/B wykonuj kolejno, poza kompilacjami i innymi testami.
+
+```powershell
+python server/scripts/backend_audit/run_benchmark.py --kind rest --project-name orbitchat-local-audit --compose-file compose.test.yaml --output-dir ../evidence/run-a-rest
+python server/scripts/backend_audit/run_benchmark.py --kind ws --subscribers 4 --project-name orbitchat-local-audit --compose-file compose.test.yaml --output-dir ../evidence/run-a-ws
+python server/scripts/backend_audit/summarize_benchmark.py --run-dir ../evidence/run-a-ws
+```
+
+Powtórz `--compose-file` w kolejności plików użytych przy uruchomieniu stosu, jeżeli stos korzysta z nakładki. Domyślne REST to 30 000 przygotowanych rekordów, 120 żądań w każdej próbie i współbieżność 1 oraz 8. Domyślne WS to 30 zapisów na próbę i jeden subskrybent. Obie sondy wykonują trzy próby. Dodatkowe flagi są opisane w `--help`. Sondy tworzą syntetyczne konta i dane. Przed porównaniem stron A/B odtwórz bazy testowe z tych samych warunków początkowych.
+
+`benchmark.jsonl` i `benchmark.stderr.txt` zawierają odpowiednio stdout i stderr sondy. `docker-stats.jsonl` i `docker-stats.stderr.txt` zawierają dane oraz diagnostykę próbkowania. `metadata.json` zapisuje m.in. kod zakończenia obu procesów, konfigurację, SHA i digesty obrazów. `summary.json` powstaje po udanym odczycie właściwych wejść. Statystyki zasobów biorą próbki w oknie między rozpoczęciem właściwego pomiaru a końcowym rekordem sondy. P95 jest liczony metodą najbliższej rangi z surowych obserwacji w danej grupie. Porównanie maksymalnego RAM używa części przed ukośnikiem i normalizuje jednostki do bajtów. Limit pamięci nie uczestniczy w porównaniu.
+
+Porównanie historycznych plików wymaga jawnego wskazania obu wejść. Dane bez identyfikatora są akceptowane tylko w tym trybie.
+
+```powershell
+python server/scripts/backend_audit/summarize_benchmark.py --historical-benchmark ../audit/raw/benchmark-resource-run.jsonl --historical-stats ../audit/raw/docker-stats-benchmark.jsonl
+```
+
+## Inwentarz zależności
+
+Podaj wersję Pythona i opcjonalną wersję uv deklarowane dla sprawdzanego obrazu. Lista wdrożonych pakietów jest opcjonalnym wejściem historycznym w formacie `nazwa==wersja`. Skrypt wykonuje odczyty PyPI i tworzy datowaną zawartość w wymaganym nowym katalogu. Zastany katalog powoduje błąd przed zapytaniem do PyPI.
+
+```powershell
+python server/scripts/backend_audit/pypi_inventory.py --server-dir server --python-version 3.12.13 --uv-version 0.11.8 --deployed-versions ../audit/raw/production-versions.txt --output-dir ../evidence/inventory-20261211
+```
+
+## Test narzędzi
+
+```powershell
+python -m unittest discover -s server/scripts/backend_audit
+```
+
+Test korzysta z syntetycznych rekordów REST i WS, bez Dockera i zapytań do PyPI.
