@@ -34,7 +34,7 @@ services:
     security_opt: [no-new-privileges:true]
 
   minio:
-    image: minio/minio@sha256:a1ea29fa28355559ef137d71fc570e508a214ec84ff8083e39bc5428980b015e
+    build: {context: ./infra/minio, target: storage}
     restart: unless-stopped
     command: ["server", "/data"]
     environment:
@@ -48,7 +48,7 @@ services:
     volumes:
       - minio_data:/data
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      test: ["CMD", "/usr/local/bin/busybox", "wget", "-qO", "/dev/null", "http://localhost:9000/minio/health/live"]
       interval: 10s
       timeout: 3s
       retries: 12
@@ -59,7 +59,7 @@ services:
     security_opt: [no-new-privileges:true]
 
   minio-init:
-    image: minio/mc@sha256:470f5546b596e16c7816b9c3fa7a78ce4076bb73c2c73f7faeec0c8043923123
+    build: {context: ./infra/minio, target: bootstrap}
     restart: "no"
     depends_on:
       minio:
@@ -71,7 +71,7 @@ services:
       ORBITCHAT_MINIO_SECRET_KEY: ${ORBITCHAT_MINIO_SECRET_KEY:?set the bucket-scoped API secret}
     volumes:
       - ./infra/minio/api-policy.example.json:/policy/api.json:ro
-    entrypoint: [/bin/sh, -ec]
+    entrypoint: ["/usr/local/bin/busybox", "sh", "-ec"]
     command:
       - |
         mc alias set local http://minio:9000 "$${MINIO_ROOT_USER}" "$${MINIO_ROOT_PASSWORD}"

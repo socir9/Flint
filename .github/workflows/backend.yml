@@ -32,8 +32,8 @@ env:
   UV_VERSION: "0.11.8"
   POSTGRES_IMAGE: "postgres@sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193"
   REDIS_IMAGE: "redis@sha256:9d317178eceac8454a2284a9e6df2466b93c745529947f0cd42a0fa9609d7005"
-  MINIO_IMAGE: "minio/minio@sha256:a1ea29fa28355559ef137d71fc570e508a214ec84ff8083e39bc5428980b015e"
-  MINIO_MC_IMAGE: "minio/mc@sha256:470f5546b596e16c7816b9c3fa7a78ce4076bb73c2c73f7faeec0c8043923123"
+  MINIO_IMAGE: "orbitchat-minio:ci"
+  MINIO_MC_IMAGE: "orbitchat-minio-bootstrap:ci"
   LIVEKIT_IMAGE: "livekit/livekit-server@sha256:483b8b7b5b0654f91f1e8bdc7b46fcd37fd9911612ecf627f97e3185a89825bd"
   POSTGRES_PASSWORD: "ci-only-postgres-password"
   MINIO_SECRET_KEY: "ci-only-minio-secret-key"
@@ -103,7 +103,9 @@ jobs:
         run: |
           docker build --pull --file server/Dockerfile --tag orbitchat-backend:ci server
           docker build --pull --file server/Dockerfile.test --tag orbitchat-backend-test:ci server
-          docker image inspect orbitchat-backend:ci orbitchat-backend-test:ci \
+          docker build --pull --target storage --tag "${MINIO_IMAGE}" infra/minio
+          docker build --pull --target bootstrap --tag "${MINIO_MC_IMAGE}" infra/minio
+          docker image inspect orbitchat-backend:ci orbitchat-backend-test:ci "${MINIO_IMAGE}" "${MINIO_MC_IMAGE}" \
             --format '{{index .RepoTags 0}} {{.Id}}' \
             > "${RUNNER_TEMP}/orbitchat-backend-reports/docker-images.txt"
 
@@ -139,7 +141,7 @@ jobs:
           docker run -d --name "${CI_PREFIX}-minio" --network "${network}" \
             --network-alias minio \
             --security-opt no-new-privileges:true \
-            --health-cmd "curl -fsS http://127.0.0.1:9000/minio/health/ready" \
+            --health-cmd "/usr/local/bin/busybox wget -qO /dev/null http://127.0.0.1:9000/minio/health/ready" \
             --health-interval 1s --health-timeout 3s --health-start-period 5s --health-retries 60 \
             -e MINIO_ROOT_USER=orbitchat_test \
             -e MINIO_ROOT_PASSWORD="${MINIO_SECRET_KEY}" \
@@ -171,9 +173,9 @@ jobs:
             orbitchat-backend-test:ci python -c \
             "import socket, urllib.request; [socket.getaddrinfo(name, None) for name in ('postgres', 'redis', 'minio', 'livekit')]; response = urllib.request.urlopen('http://minio:9000/minio/health/ready', timeout=3); assert response.status == 200"
           docker run --rm --network "${network}" --security-opt no-new-privileges:true \
-            --entrypoint /bin/sh \
+            --entrypoint /usr/local/bin/busybox \
             -e MC_HOST_local="http://orbitchat_test:${MINIO_SECRET_KEY}@minio:9000" \
-            "${MINIO_MC_IMAGE}" -c "mc mb --ignore-existing local/orbitchat"
+            "${MINIO_MC_IMAGE}" sh -ec "mc mb --ignore-existing local/orbitchat"
 
       - name: Upgrade empty database and verify schema drift
         run: |
