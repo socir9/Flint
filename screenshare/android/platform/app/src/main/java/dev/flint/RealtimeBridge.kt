@@ -138,6 +138,9 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
     private var screenJob: Job? = null
     private var screenTargetFps = 30
     @Volatile private var streamAudio: StreamAudio? = null
+    @Volatile private var drainingStreamAudio: StreamAudio? = null
+    private data class PendingScreenAudio(val generation: Long, val track: VideoTrack, val bitrate: Int)
+    private var pendingScreenAudio: PendingScreenAudio? = null
     @Volatile private var microphoneWanted = false
     private var captureAudio = false
     private var screenAudioBitrate = 128000
@@ -157,16 +160,62 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
     private fun applyVolumes() { remoteSound.forEach { (track, source) ->
         (track as? io.livekit.android.room.track.RemoteAudioTrack)?.setVolume(if(source == Track.Source.SCREEN_SHARE_AUDIO) screenGain else voiceGain)
     } }
-    private suspend fun stopStreamAudio(current: Room) {
-        val old = synchronized(this) { streamAudio }
-        if (old != null) {
-            // End/replacement must still capture this owner while close is in
-            // SDK unpublish/dispose. Clearing first would let Room.release pass it.
-            old.stopAcceptingCallbacks()
-            if (onMainThread()) withContext(Dispatchers.IO) { old.close() } else old.close()
+    private fun retireStreamAudio(): StreamAudio? = synchronized(this) {
+        pendingScreenAudio = null
+        val old = streamAudio ?: return@synchronized null
+        if (old === drainingStreamAudio) return@synchronized null
+        // Keep the owner discoverable by End until native disposal has finished.
+        old.stopAcceptingCallbacks()
+        drainingStreamAudio = old
+        old
+    }
+
+    private suspend fun startStreamAudio(current: Room, callId: String, track: VideoTrack, bitrate: Int) {
+        val audio = synchronized(this) {
+            if (room !== current || id != callId) return
+            StreamAudio(activity, current, microphoneGain, callId, cleanupDiagnostics).also { streamAudio = it }
+        }
+        audio.start(track, microphoneWanted, bitrate)
+    }
+
+    private fun drainStreamAudio(current: Room, old: StreamAudio) {
+        teardownExecutor.execute { old.close() }
+        scope.launch {
             old.awaitClosed()
-            synchronized(this) { if (streamAudio === old) streamAudio = null }
-            applyMicrophone(current, microphoneWanted)
+            mediaMutex.withLock {
+                val next = synchronized(this@RealtimeBridge) {
+                    if (room !== current || streamAudio !== old) return@withLock
+                    streamAudio = null
+                    drainingStreamAudio = null
+                    pendingScreenAudio.also { pendingScreenAudio = null }
+                }
+                if (next != null && screenOwner == next.generation && captures.live("screen", next.generation)) {
+                    try {
+                        startStreamAudio(current, id, next.track, next.bitrate)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        if (room === current && captures.owns("screen", next.generation)) {
+                            failScreenCapture(current, next.generation, failure)
+                        }
+                    }
+                } else {
+                    try {
+                        applyMicrophone(current, microphoneWanted && !microphoneRequiresUserAction)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        synchronized(this@RealtimeBridge) {
+                            if (room === current) {
+                                microphoneWanted = false
+                                microphoneGain.muted = true
+                                activity.microphoneChanged(id, false)
+                                error = "Could not restore the microphone after screen sharing."
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
     @Volatile private var captures = CaptureFence()
@@ -248,9 +297,14 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
             check(current.localParticipant.setCameraEnabled(false))
             cameraOwner = 0
         } else {
-            stopStreamAudio(current)
-            check(current.localParticipant.setScreenShareEnabled(false))
-            screenOwner = 0
+            val audio = retireStreamAudio()
+            try {
+                check(current.localParticipant.setScreenShareEnabled(false))
+                screenOwner = 0
+            } finally {
+                // Video publication and the media mutex must not wait for PCM.
+                if (audio != null) drainStreamAudio(current, audio)
+            }
         }
         refreshPreview(current)
     }
@@ -565,11 +619,12 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                             }
                             val audio=streamAudio
                             if(audio?.active==true) audio.microphone(enabled)
-                            else applyMicrophone(current, enabled)
+                            else if (drainingStreamAudio == null) applyMicrophone(current, enabled)
                             if (room !== current || commandEpoch != connectionEpoch.get() || muteIntent != microphoneIntent.get()) return@withLock
                             if (enabled && commandTransport != transportEpoch.get()) {
                                 microphoneGain.muted = true
-                                if (audio?.active == true) audio.microphone(false) else applyMicrophone(current,false)
+                                if (audio?.active == true) audio.microphone(false)
+                                else if (drainingStreamAudio == null) applyMicrophone(current,false)
                                 microphoneWanted = false
                                 microphoneFailureRequest = data.optLong("muteRequest")
                                 error = "Call reconnected during microphone activation. Tap Unmute again."
@@ -783,8 +838,14 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                     val track = current.localParticipant.getTrackPublication(Track.Source.SCREEN_SHARE)?.track as? VideoTrack
                         ?: error("Screen track unavailable")
                     if(captureAudio) {
-                        val audio=StreamAudio(activity,current,microphoneGain,callId,cleanupDiagnostics); streamAudio=audio
-                        audio.start(track,microphoneWanted,screenAudioBitrate)
+                        val deferred = synchronized(this@RealtimeBridge) {
+                            if (room !== current || epoch != connectionEpoch.get()) return@withLock
+                            if (drainingStreamAudio == null) false else {
+                                pendingScreenAudio = PendingScreenAudio(request, track, screenAudioBitrate)
+                                true
+                            }
+                        }
+                        if (!deferred) startStreamAudio(current, callId, track, screenAudioBitrate)
                         if (room !== current || epoch != connectionEpoch.get()) return@withLock
                         if (!captures.starting("screen",request)) {
                             stopSource(current,"screen")
@@ -798,14 +859,18 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: Exception) {
                     if(room === current && epoch == connectionEpoch.get()) {
-                        stopSource(current,"screen")
-                        captures.complete("screen",request,"failed")
-                        error = if(failure is MicrophoneProcessingUnavailable) failure.message.orEmpty()
-                            else "Screen sharing audio/video could not start. Check capture and audio permissions."
+                        failScreenCapture(current, request, failure)
                     }
                 }
             }
         }
+    }
+
+    private suspend fun failScreenCapture(current: Room, request: Long, failure: Exception) {
+        stopSource(current, "screen")
+        captures.complete("screen", request, "failed")
+        error = if (failure is MicrophoneProcessingUnavailable) failure.message.orEmpty()
+            else "Screen sharing audio/video could not start. Check capture and audio permissions."
     }
     // Validate and dispatch together: an old callback waiting for this monitor
     // must not apply close/reconnect to a replacement that acquired it first.
@@ -932,6 +997,8 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
         val preview = localVideo; val previewSink = localSink; localVideo = null; localSink = null
         val remote = video; val sink = remoteSink; video = null; remoteSink = null
         val audio = streamAudio; streamAudio = null
+        drainingStreamAudio = null
+        pendingScreenAudio = null
         audio?.stopAcceptingCallbacks()
         val sound = remoteSound.keys.toList(); remoteSound.clear()
         val previousRoom = room; room = null
@@ -980,7 +1047,20 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
         // No Room/token or FGS teardown may overtake an accepted PCM callback
         // or an unfinished publication's disposal owner.
         val pending: () -> Unit = {
-            SdkCleanup(cleanupDiagnostics).step("stream.close") { audio?.close() }.run()
+            var screenTrack: VideoTrack? = null
+            var stopped = false
+            SdkCleanup(cleanupDiagnostics)
+                .step("screen.video.unpublish") {
+                    previousRoom?.localParticipant?.let { participant ->
+                        screenTrack = participant.getTrackPublication(Track.Source.SCREEN_SHARE)?.track as? VideoTrack
+                        screenTrack?.let { participant.unpublishTrack(it, true) }
+                    }
+                    stopped = true
+                }
+                .step("screen.video.disable", retry = true) {
+                    if (!stopped) screenTrack?.enabled = false
+                }
+                .step("stream.close") { audio?.close() }.run()
             if (audio == null) release.run() else audio.beforeRoomRelease { release.run() }
         }
         val syncStarted = (System.nanoTime() / 1_000_000)

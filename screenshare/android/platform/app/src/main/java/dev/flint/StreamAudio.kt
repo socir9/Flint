@@ -40,7 +40,7 @@ internal class StreamAudio @JvmOverloads constructor(private val activity: RtcHo
     private var lastLog = 0L
     fun stats() = org.json.JSONObject().put("frames",captured.get()).put("nonzeroFrames",nonzero.get()).put("peakS16",peak).put("state",captureState)
 
-    val active get() = track != null
+    val active get() = acceptingCallbacks.get() && track != null
     private val module get() = room.lkObjects.audioDeviceModule as JavaAudioDeviceModule
 
     suspend fun start(video: VideoTrack, microphone: Boolean, bitrate: Int) {
