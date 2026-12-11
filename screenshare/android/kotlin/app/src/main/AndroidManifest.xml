@@ -20,6 +20,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".IncomingCallAnswerActivity" android:exported="false"
+            android:theme="@android:style/Theme.NoDisplay" />
+        <receiver android:name=".IncomingCallDeclineReceiver" android:exported="false" />
         <provider android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.updates" android:exported="false"
             android:grantUriPermissions="true">

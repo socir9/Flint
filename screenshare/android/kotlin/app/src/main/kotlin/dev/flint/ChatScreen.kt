@@ -386,7 +386,8 @@ private fun MessageQuote(
     message: ChatMessage, original: ChatMessage?, model: FlintModel, palette: ChatPalette, jump: () -> Unit
 ) {
     val media = if (original == null) {
-        key(message.replyId) {
+        val revision by model.attachmentChanges.collectAsState()
+        key(message.replyId, revision) {
             produceState<Attachment?>(null) { value = model.sharedAttachments(message.replyId).replyMedia() }.value
         }
     } else if (original.deleted) null else original.attachments.replyMedia()
@@ -704,7 +705,7 @@ internal fun MediaViewer(media: MediaFile, model: FlintModel) {
                 }
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     when {
-                        media.attachment.video -> VideoPlayback(media.attachment, model, Modifier.fillMaxSize())
+                        media.attachment.video -> VideoPlayback(media, model, Modifier.fillMaxSize())
                         media.attachment.image && media.file != null -> {
                             val edge = with(LocalDensity.current) { maxOf(maxWidth, maxHeight).roundToPx().coerceIn(1, 2560) }
                             val image by produceState<Bitmap?>(null, media.file, edge) {

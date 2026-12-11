@@ -450,22 +450,30 @@ internal class OrbitApi(
                 if (BuildConfig.DEBUG) runCatching {
                     android.util.Log.d("FlintEvents", "realtime type=$type sequence=${event.optLong("sequence")}")
                 }
-                when (type) {
-                    "connection.ready" -> trySend(RealtimeEvent("connected"))
-                    "connection.resync_required" -> lastEvent.set(event.optJSONObject("data")?.optLong("current_sequence") ?: 0)
-                    "connection.heartbeat" -> webSocket.send(JSONObject().put("op", "heartbeat").toString())
+                if (type == "connection.heartbeat") webSocket.send(JSONObject().put("op", "heartbeat").toString())
+                val messageId = event.optJSONObject("data")?.let { data ->
+                    data.string("message_id").ifBlank { data.optJSONObject("message")?.string("id").orEmpty() }
+                }.orEmpty()
+                val update = when {
+                    type == "connection.ready" -> RealtimeEvent("connected")
+                    type == "connection.resync_required" -> RealtimeEvent("resync")
+                    type.startsWith("message.") || type.startsWith("reaction.") || type.startsWith("call.") ||
+                        type.startsWith("conversation.") || type.startsWith("friend.") || type == "user.profile_updated" ->
+                        RealtimeEvent(type, messageId)
+                    else -> null
+                }
+                if (update != null && trySend(update).isFailure) {
+                    // Reconnect and refresh the loaded range instead of acknowledging a dropped update.
+                    close(IOException("Realtime event queue closed or full"))
+                    return
+                }
+                if (type == "connection.resync_required") {
+                    lastEvent.set(event.optJSONObject("data")?.optLong("current_sequence") ?: 0)
                 }
                 val sequence = event.optLong("sequence")
                 if (sequence > 0) {
                     lastEvent.accumulateAndGet(sequence, ::maxOf)
                     webSocket.send(JSONObject().put("op", "ack").put("sequence", sequence).toString())
-                }
-                val messageId = event.optJSONObject("data")?.let { data ->
-                    data.string("message_id").ifBlank { data.optJSONObject("message")?.string("id").orEmpty() }
-                }.orEmpty()
-                if (type.startsWith("message.") || type.startsWith("reaction.") || type.startsWith("call.") ||
-                    type.startsWith("conversation.") || type.startsWith("friend.") || type == "user.profile_updated") {
-                    trySend(RealtimeEvent(type, messageId))
                 }
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { close(t) }

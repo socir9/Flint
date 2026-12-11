@@ -55,6 +55,11 @@ internal fun reconcileMessage(messages: List<ChatMessage>, updated: ChatMessage)
     }
 }
 
+internal fun reconcileMessages(messages: List<ChatMessage>, updates: Map<String, ChatMessage?>): List<ChatMessage> {
+    if (updates.isEmpty() || messages.none { it.id in updates && it != updates[it.id] }) return messages
+    return messages.mapNotNull { if (it.id in updates) updates[it.id] else it }
+}
+
 /**
  * Prepends an older page to the held history, keeping it ordered by time.
  *

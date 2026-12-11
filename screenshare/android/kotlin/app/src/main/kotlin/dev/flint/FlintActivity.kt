@@ -37,14 +37,13 @@ class FlintActivity : ComponentActivity() {
         shareTicket = savedInstanceState?.getString("shareCall")?.let { it to savedInstanceState.getLong("shareGeneration") }
         window.decorView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateDrawerRegion() }
         setContent { FlintApp(model, ::setDrawerEdge) }
-        handleCallIntent(intent)
         startTestTone(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleCallIntent(intent)
+        model.answerFromNotification()
         startTestTone(intent)
     }
 
@@ -72,11 +71,6 @@ class FlintActivity : ComponentActivity() {
             track.play()
             tone = track
         } catch (_: Exception) { /* diagnostics only */ }
-    }
-
-    private fun handleCallIntent(intent: Intent?) {
-        if (intent?.action != IncomingCallNotifier.ACTION_DECLINE) return
-        model.declineInvitation(intent.getStringExtra(IncomingCallNotifier.EXTRA_CALL_ID).orEmpty())
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
