@@ -144,6 +144,23 @@ component AttachmentCard inherits Rectangle {
     }
 }
 
+export struct ChatTextSpan { anchor: int, focus: int, active: bool }
+
+export global ChatSelection {
+    in-out property <int> count;
+    in-out property <int> revision;
+    pure callback contains(int, int) -> bool;
+    callback toggle(int);
+    in-out property <int> text-revision;
+    pure callback span(int, int) -> ChatTextSpan;
+    callback text-offset(int, length, length, length, length) -> int;
+    callback range(int, int, int, int);
+    callback clear-range();
+    callback range-text() -> string;
+    callback clear();
+    callback text() -> string;
+}
+
 export component MessageRow inherits Rectangle {
     in property <string> media-conversation;
     in property <length> media-viewport-top;
@@ -164,6 +181,35 @@ export component MessageRow inherits Rectangle {
     in property <bool> highlighted;
     callback edit(int);
     callback copy(string);
+    callback select-message(int);
+    callback drag-selection(int, int, length, length);
+    callback end-text-selection(int);
+    in property <bool> range-origin;
+    private property <bool> applying-text-span;
+    private property <ChatTextSpan> text-span: ChatSelection.span(root.message.id, ChatSelection.text-revision);
+
+    public function text-offset(x: length, y: length) -> int {
+        if y < body.absolute-position.y { return 0; }
+        if y >= body.absolute-position.y + body.height { return 2147483647; }
+        return ChatSelection.text-offset(root.message.id, x, y, body.absolute-position.x, body.absolute-position.y);
+    }
+
+    changed text-span => {
+        if root.text-span.active {
+            root.apply-text-span();
+        } else if !body.has-focus {
+            body.clear-selection();
+        }
+    }
+
+    function apply-text-span() {
+        root.applying-text-span = true;
+        body.set-selection-offsets(root.text-span.anchor, root.text-span.focus);
+        root.applying-text-span = false;
+    }
+    callback selection-key(KeyEvent) -> EventResult;
+    in property <bool> selection-mode;
+    private property <bool> selected: ChatSelection.count > 0 && ChatSelection.contains(root.message.id, ChatSelection.revision);
     callback delete(int);
     callback hide(int);
     callback open-media(string);
@@ -183,7 +229,7 @@ export component MessageRow inherits Rectangle {
     private property <bool> audio-only: root.message.attachment-kind == "audio" && root.message.body == "" && root.message.extra-attachments.length == 0;
     private property <bool> attachment-hovered: false;
     private property <bool> row-active: row-hover.has-hover || body.has-focus || root.attachment-hovered || row-menu.hovered || row-menu.focused || options.is-open;
-    Rectangle { width: parent.width; height: parent.height; border-radius: 6px; background: root.highlighted ? Theme.selected : root.row-active ? Theme.text.with-alpha(0.065) : transparent; animate background { duration: 95ms; } }
+    Rectangle { width: parent.width; height: parent.height; border-radius: 6px; background: root.highlighted || root.selected ? Theme.selected : root.row-active ? Theme.text.with-alpha(0.065) : transparent; animate background { duration: 95ms; } }
     row-hover := TouchArea { width: parent.width; height: parent.height; pointer-event(event) => { EventResult.reject } }
     height: max(root.plain-message ? 24px : 44px, bubble.height + bubble.y) + (root.plain-message ? 2px : 4px) + (root.message.receipt != "" ? 18px : 0px) + (root.message.reactions.length > 0 ? 32px : 0px);
     measure := Text { color: Theme.text; visible: false; text: root.message.body; font-size: root.message.emoji-only ? 32px : 16px; font-weight: 400; font-family: root.message.emoji-only ? "Flint Text Emoji" : "Flint UI"; }
@@ -230,13 +276,41 @@ export component MessageRow inherits Rectangle {
                 EventResult.reject
             }
         }
-        body := TextInput {
-            x: root.plain-message ? 0px : 16px; y: root.plain-message ? 2px : 12px; width: parent.width - (root.plain-message ? 0px : 32px); height: root.message.body == "" ? 0px : max(self.preferred-height + 4px, root.message.emoji-images.length > 0 ? ceil(root.message.emoji-images.length / max(1, floor(self.width / 40px))) * 40px : 0px);
-            text: root.message.body; read-only: true; color: root.message.emoji-only && root.message.emoji-images.length > 0 ? transparent : Theme.text; font-size: root.message.emoji-only ? 32px : 16px; font-weight: 400; wrap: word-wrap; font-family: root.message.emoji-only ? (EmojiPicker.image-rendering ? "Flint Text Emoji" : "Flint Chat Emoji") : "Flint UI";
-            selection-background-color: Theme.accent; selection-foreground-color: Theme.on-accent;
+        text-pointer := TouchArea {
+            x: root.plain-message ? 0px : 16px; y: root.plain-message ? 2px : 12px;
+            width: body.width; height: body.height;
+            mouse-cursor: text;
+            pointer-event(event) => {
+                if event.button == PointerEventButton.right && event.kind == PointerEventKind.down { options.show(); }
+            }
+            body := TextInput {
+                x: 0px; y: 0px; width: bubble.width - (root.plain-message ? 0px : 32px); height: root.message.body == "" ? 0px : max(self.preferred-height + 4px, root.message.emoji-images.length > 0 ? ceil(root.message.emoji-images.length / max(1, floor(self.width / 40px))) * 40px : 0px);
+                text: root.message.body; read-only: true; single-line: false; color: root.message.emoji-only && root.message.emoji-images.length > 0 ? transparent : Theme.text; font-size: root.message.emoji-only ? 32px : 16px; font-weight: 400; wrap: word-wrap; font-family: root.message.emoji-only ? (EmojiPicker.image-rendering ? "Flint Text Emoji" : "Flint Chat Emoji") : "Flint UI";
+                selection-background-color: Theme.accent; selection-foreground-color: Theme.on-accent;
+                cursor-position-changed(_) => {
+                    if !root.applying-text-span && !root.selection-mode && body.has-focus && text-pointer.has-hover {
+                        let pointer-x = text-pointer.absolute-position.x + text-pointer.mouse-x;
+                        let pointer-y = text-pointer.absolute-position.y + text-pointer.mouse-y;
+                        if pointer-y < root.absolute-position.y || pointer-y >= root.absolute-position.y + root.height {
+                            root.drag-selection(root.message.id, body.anchor-position-byte-offset, pointer-x, pointer-y);
+                            if root.text-span.active { root.apply-text-span(); }
+                        } else if root.range-origin {
+                            root.end-text-selection(root.message.id);
+                        }
+                    }
+                }
+                changed has-focus => {
+                    if !self.has-focus { root.end-text-selection(root.message.id); }
+                }
+                key-pressed(event) => {
+                    let result = root.selection-key(event);
+                    if result == accept && event.text == Key.Escape { self.clear-selection(); }
+                    result
+                }
+            }
         }
         if root.message.emoji-only && root.message.emoji-images.length > 0: Rectangle {
-            x: body.x; y: body.y; width: body.width; height: body.height;
+            x: text-pointer.x; y: text-pointer.y; width: body.width; height: body.height;
             for item[index] in root.message.emoji-images: EmojiIcon {
                 x: mod(index, max(1, floor(parent.width / 40px))) * 40px;
                 y: floor(index / max(1, floor(parent.width / 40px))) * 40px;
@@ -244,7 +318,7 @@ export component MessageRow inherits Rectangle {
             }
         }
         attachment-list := VerticalLayout {
-            x: 6px; y: root.file-only || root.audio-only ? 6px : body.y + body.height + 8px; width: parent.width - 12px; spacing: 6px;
+            x: 6px; y: root.file-only || root.audio-only ? 6px : text-pointer.y + body.height + 8px; width: parent.width - 12px; spacing: 6px;
             if root.message.attachment != "": AttachmentCard {
                 property <string> interest-conversation: root.media-conversation;
                 changed interest-conversation => { root.attachment-interest(root.message.id,0,self.interest); }
@@ -286,11 +360,28 @@ export component MessageRow inherits Rectangle {
             clicked => { root.react(root.message.id, item.emoji); }
         }
     }
+    if root.selection-mode && root.message.body != "": Action {
+        width: parent.width; height: parent.height;
+        label: root.selected ? "Deselect message" : "Select message";
+        focus-on-click: false;
+        background: self.hovered ? Theme.text.with-alpha(0.06) : transparent;
+        Rectangle {
+            x: parent.width - 30px; y: (parent.height - 18px) / 2;
+            width: 18px; height: 18px; border-radius: 5px;
+            border-width: 1px; border-color: root.selected ? Theme.accent : Theme.muted;
+            background: root.selected ? Theme.accent : transparent;
+            if root.selected: Image {
+                x: 2px; y: 2px; width: 14px; height: 14px;
+                source: @image-url("icons/check.svg"); colorize: Theme.on-accent;
+            }
+        }
+        clicked => { root.select-message(root.message.id); }
+    }
     options := PopupWindow {
         x: max(0px, row-menu.x + row-menu.width - self.width + 4px);
         private property <bool> open-above: root.y + row-menu.y + row-menu.height + self.height + 4px > root.viewport-bottom-y;
         y: self.open-above ? row-menu.y - self.height + 1px : row-menu.y + row-menu.height - 1px; width: 212px;
-        height: (root.message.outgoing ? 236px : 190px) + (root.message.attachment != "" ? 44px : 0px) + 8px;
+        height: (root.message.outgoing ? 236px : 190px) + (root.message.attachment != "" ? 44px : 0px) + (root.message.body != "" ? 44px : 0px) + 8px;
         close-policy: close-on-click-outside;
         MotionEntrance {
             x: 0px; y: options.open-above ? 0px : 8px; width: parent.width; height: parent.height - 8px;
@@ -320,6 +411,13 @@ export component MessageRow inherits Rectangle {
                     Image { x: 12px; y: 12px; width: 20px; height: 20px; source: @image-url("icons/copy.svg"); colorize: Theme.muted; }
                     Text { x: 48px; height: parent.height; text: "Copy text"; color: Theme.text; font-size: 14px; font-weight: 600; vertical-alignment: center; }
                     clicked => { root.copy(root.message.body); options.close(); }
+                }
+                if root.message.body != "": Action {
+                    label: "Select messages"; height: 44px;
+                    background: self.hovered ? Theme.selected : transparent;
+                    Image { x: 12px; y: 12px; width: 20px; height: 20px; source: @image-url("icons/check.svg"); colorize: Theme.muted; }
+                    Text { x: 48px; height: parent.height; text: parent.label; color: Theme.text; font-size: 14px; font-weight: 600; vertical-alignment: center; }
+                    clicked => { let id = root.message.id; options.close(); root.select-message(id); }
                 }
                 if root.message.attachment != "": Action {
                     label: "Download"; height: 44px;
@@ -424,7 +522,14 @@ export component ChatPanel inherits MotionEntrance {
     private property <length> draft-top: root.draft-header-top - (root.pending-attachments.length > 0 ? root.draft-preview-height + 8px : 0px);
     private property <length> status-top: root.draft-top - (root.status != "" ? 20px : 0px);
     private property <length> reply-top: root.status-top - (root.reply-label != "" && !root.editing ? 42px : 0px);
-    private property <length> typing-top: root.reply-top - (root.typing-name != "" ? 22px : 0px);
+    private property <bool> selecting;
+    private property <int> drag-anchor;
+    private property <int> drag-offset;
+    private property <int> drag-revision;
+    private property <length> drag-x;
+    private property <length> drag-y;
+    private property <length> selection-top: root.reply-top - (root.selecting ? 40px : 0px);
+    private property <length> typing-top: root.selection-top - (root.typing-name != "" ? 22px : 0px);
     in property <bool> picking-attachment;
     in-out property <string> status;
     in property <int> scroll-revision;
@@ -436,7 +541,7 @@ export component ChatPanel inherits MotionEntrance {
     callback draft-updated(string);
     callback insert-emoji(string, int, int);
     private property <bool> emoji-open;
-    changed active-id => { root.emoji-open = false; root.reaction-id = 0; root.highlight-id = 0; root.browse-mode = 0; }
+    changed active-id => { root.emoji-open = false; root.reaction-id = 0; root.highlight-id = 0; root.browse-mode = 0; root.clear-selection(); }
     callback edit-message(int);
     callback delete-message(int);
     callback hide-message(int);
@@ -467,7 +572,40 @@ export component ChatPanel inherits MotionEntrance {
     function copy-text(value: string) {
         clipboard.text = value; clipboard.select-all(); clipboard.copy(); root.status = "Text copied.";
     }
-    clipboard := ChatInput { width: 0px; height: 0px; visible: false; }
+    function copy-selected() {
+        let text = ChatSelection.text();
+        if text != "" { root.copy-text(text); }
+        root.clear-selection();
+    }
+    function clear-selection() {
+        root.selecting = false;
+        root.clear-text-selection();
+        ChatSelection.clear();
+    }
+    function clear-text-selection() {
+        root.drag-anchor = 0;
+        ChatSelection.clear-range();
+    }
+    function handle-selection-key(event: KeyEvent) -> EventResult {
+        if !root.selecting && root.drag-anchor == 0 { return reject; }
+        if event.text == Key.Escape { root.clear-selection(); return accept; }
+        if (event.modifiers.control || event.modifiers.meta) && (event.text == "c" || event.text == "C") {
+            if root.selecting {
+                if ChatSelection.count > 0 { root.copy-selected(); }
+            } else {
+                clipboard.text = ChatSelection.range-text();
+                clipboard.select-all();
+                clipboard.copy();
+            }
+            return accept;
+        }
+        reject
+    }
+    selection-keys := FocusScope {
+        enabled: root.selecting;
+        key-pressed(event) => { root.handle-selection-key(event) }
+    }
+    clipboard := ChatInput { width: 0px; height: 0px; visible: false; single-line: false; }
     contact-scroller := Flickable {
         x: 20px; y: 32px; width: min(max(0px, chat-tools.x - 104px), contact-list.preferred-width); height: 76px;
         mouse-drag-pan-enabled: true;
@@ -492,7 +630,12 @@ export component ChatPanel inherits MotionEntrance {
     }
     chat-tools := HorizontalLayout {
         x: parent.width - self.width - 24px; y: contact-scroller.y + 14px;
-        width: 80px; height: 36px; spacing: 8px;
+        width: 124px; height: 36px; spacing: 8px;
+        IconButton { icon: @image-url("icons/check.svg"); label: "Select messages";
+            enabled: root.messages.length > 0;
+            tint: root.selecting ? Theme.accent : Theme.muted;
+            clicked => { if root.selecting { root.clear-selection(); } else { root.clear-text-selection(); root.selecting = true; selection-keys.focus(); } }
+        }
         IconButton { icon: @image-url("icons/search.svg"); label: "Search messages"; clicked => { root.open-search(); } }
         IconButton { icon: @image-url("icons/paperclip.svg"); label: "Shared files and links";
             clicked => { root.browse-mode = 2; root.browse-search(""); } }
@@ -512,6 +655,12 @@ export component ChatPanel inherits MotionEntrance {
             width: parent.width; spacing: 6px; padding-bottom: 12px;
             for message in root.messages: Rectangle {
                 height: row.height + row.y;
+                property <int> drag-signal: root.drag-revision;
+                changed drag-signal => {
+                    if root.drag-anchor != 0 && root.drag-y >= self.absolute-position.y && root.drag-y < self.absolute-position.y + self.height + 6px {
+                        ChatSelection.range(root.drag-anchor, root.drag-offset, message.id, row.text-offset(root.drag-x, root.drag-y));
+                    }
+                }
                 property <bool> near-viewport: message.attachment != "" &&
                     self.y + history.content-y < history.height + 100px &&
                     self.y + self.height + history.content-y > -100px;
@@ -551,6 +700,19 @@ export component ChatPanel inherits MotionEntrance {
                     reply(id) => { root.reply-message(id); composer.focus(); }
                     edit(id) => { root.edit-message(id); composer.focus(); }
                     copy(value) => { root.copy-text(value); }
+                    selection-mode: root.selecting;
+                    select-message(id) => { root.clear-text-selection(); root.selecting = true; ChatSelection.toggle(id); selection-keys.focus(); }
+                    range-origin: root.drag-anchor != 0 && root.drag-anchor == message.id;
+                    end-text-selection(id) => { if root.drag-anchor == id { root.clear-text-selection(); } }
+                    drag-selection(id, offset, x, y) => {
+                        root.drag-anchor = id;
+                        root.drag-offset = offset;
+                        root.drag-x = x;
+                        root.drag-y = max(history.absolute-position.y,
+                            min(history.absolute-position.y + history.height - 1px, y));
+                        root.drag-revision += 1;
+                    }
+                    selection-key(event) => { root.handle-selection-key(event) }
                     delete(id) => { root.delete-message(id); }
                     hide(id) => { root.hide-message(id); }
                     open-media(path) => { root.open-media(path); }
@@ -590,6 +752,21 @@ export component ChatPanel inherits MotionEntrance {
         Text { y: 95px; width: parent.width; text: "This is the start of your conversation."; color: Theme.muted; font-size: 13px; horizontal-alignment: center; }
     }
     if root.typing-name != "": Text { x: 26px; y: root.typing-top; width: parent.width - 52px; height: 20px; text: root.typing-name + " is typing…"; color: Theme.muted; font-size: 12px; }
+    if root.selecting: Rectangle {
+        x: 16px; y: root.selection-top; width: parent.width - 32px; height: 34px;
+        border-radius: 8px; background: Theme.selected;
+        Text { x: 12px; width: max(0px, parent.width - 168px); height: parent.height;
+            text: ChatSelection.count + " selected"; color: Theme.text; font-size: 13px;
+            vertical-alignment: center; overflow: elide; }
+        Action { x: parent.width - 150px; width: 110px; height: 34px; label: "Copy selected"; enabled: ChatSelection.count > 0;
+            background: self.hovered ? Theme.text.with-alpha(0.08) : transparent;
+            Text { text: parent.label; color: parent.enabled ? Theme.text : Theme.muted; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+            clicked => { root.copy-selected(); }
+        }
+        IconButton { x: parent.width - 36px; width: 34px; height: 34px; icon: @image-url("icons/close.svg");
+            label: "Clear selection"; clicked => { root.clear-selection(); }
+        }
+    }
     if root.reply-label != "" && !root.editing: MotionEntrance {
         x: 16px; y: root.reply-top; width: parent.width - 32px; height: 36px; background: Theme.accent.with-alpha(0.08); border-radius: 8px;
         Text { x: 14px; width: parent.width - 60px; height: parent.height; text: "Replying to " + root.reply-label; color: Theme.muted; font-size: 12px; overflow: elide; vertical-alignment: center; }
@@ -616,30 +793,44 @@ export component ChatPanel inherits MotionEntrance {
         IconButton { x: parent.width - 38px; width: 36px; height: 36px; icon: @image-url("icons/close.svg"); label: root.editing ? "Cancel editing" : "Remove attachment"; enabled: !root.sending; clicked => { if root.editing { root.cancel-edit(); } else { root.remove-attachment(); } composer.focus(); } }
     }
     composer-shell := Rectangle {
-        x: 16px; y: parent.height - 84px; width: parent.width - 32px; height: 70px;
+        x: 16px; y: parent.height - self.height - 14px; width: parent.width - 32px;
+        height: composer-field.height + 22px;
         border-radius: 13px; border-width: 1px; border-color: Theme.line;
         IconButton { x: 10px; y: 17px; icon: @image-url("icons/paperclip.svg"); label: "Attach a file"; enabled: !root.editing && !root.picking-attachment; clicked => { root.pick-attachment(); } }
-        Rectangle {
-            x: 58px; y: 11px; width: parent.width - 138px; height: 48px;
+        composer-field := Rectangle {
+            x: 58px; y: 11px; width: parent.width - 138px;
+            height: min(max(48px, composer.preferred-height + 16px), min(132px, max(48px, root.height / 3)));
             border-radius: 12px; border-width: 1px; border-color: composer.has-focus ? Theme.accent.with-alpha(0.5) : Theme.line; animate border-color { duration: 105ms; }
             background: Theme.surface;
             Text { x: 16px; height: parent.height; width: parent.width - 64px; text: "Message " + root.active-name + "…"; color: Theme.muted; font-size: 15px; vertical-alignment: center; visible: root.draft == ""; }
             Rectangle {
                 x: 16px; width: parent.width - 64px; height: parent.height; clip: true;
                 composer := ChatInput {
-                    private property <length> computed-x: 0px;
-                    width: max(parent.width, self.preferred-width); height: parent.height;
-                    x: min(0px, max(parent.width - self.width - self.text-cursor-width, self.computed-x));
+                    private property <length> scroll-y;
+                    width: parent.width; height: max(parent.height, self.preferred-height + 4px);
+                    y: max(parent.height - self.height, min(0px, self.scroll-y));
                     cursor-position-changed(position) => {
-                        if position.x + self.computed-x < 0px { self.computed-x = -position.x; }
-                        else if position.x + self.computed-x > parent.width - self.text-cursor-width { self.computed-x = parent.width - position.x - self.text-cursor-width; }
+                        if position.y + self.y < 0px {
+                            self.scroll-y = -position.y;
+                        } else if position.y + self.y + 22px > parent.height {
+                            self.scroll-y = parent.height - position.y - 22px;
+                        }
                     }
-                    text <=> root.draft; single-line: true; color: Theme.text; font-size: 15px; vertical-alignment: center; font-family: "Flint UI";
+                    text <=> root.draft; single-line: false; wrap: word-wrap;
+                    color: Theme.text; font-size: 15px; vertical-alignment: center; font-family: "Flint UI";
                     selection-background-color: Theme.accent; selection-foreground-color: Theme.on-accent;
                     accessible-label: "Message " + root.active-name;
-                    accepted => { root.send(); }
                     edited => { root.draft-updated(self.text); }
-                    key-pressed(event) => { if event.modifiers.control && (event.text == "v" || event.text == "V") { root.paste-image(); return reject; } if event.modifiers.control && (event.text == "f" || event.text == "F") { root.open-search(); return accept; } if event.text == Key.Escape { if root.editing { root.cancel-edit(); return accept; } if root.reply-label != "" { root.cancel-reply(); return accept; } } reject }
+                    key-pressed(event) => {
+                        if event.text == Key.Return && !event.modifiers.shift { root.send(); return accept; }
+                        if event.modifiers.control && (event.text == "v" || event.text == "V") { root.paste-image(); return reject; }
+                        if event.modifiers.control && (event.text == "f" || event.text == "F") { root.open-search(); return accept; }
+                        if event.text == Key.Escape {
+                            if root.editing { root.cancel-edit(); return accept; }
+                            if root.reply-label != "" { root.cancel-reply(); return accept; }
+                        }
+                        reject
+                    }
                 }
             }
             IconButton {
