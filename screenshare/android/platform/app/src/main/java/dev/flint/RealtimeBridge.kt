@@ -139,6 +139,10 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
     private var screenTargetFps = 30
     @Volatile private var streamAudio: StreamAudio? = null
     @Volatile private var drainingStreamAudio: StreamAudio? = null
+    private var drainingAudioJob: Job? = null
+    internal var screenAudioFactory: (Room, MicrophoneGain, String) -> StreamAudio = { current, gain, callId ->
+        StreamAudio(activity, current, gain, callId, cleanupDiagnostics)
+    }
     private data class PendingScreenAudio(val generation: Long, val track: VideoTrack, val bitrate: Int)
     private var pendingScreenAudio: PendingScreenAudio? = null
     @Volatile private var microphoneWanted = false
@@ -173,14 +177,14 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
     private suspend fun startStreamAudio(current: Room, callId: String, track: VideoTrack, bitrate: Int) {
         val audio = synchronized(this) {
             if (room !== current || id != callId) return
-            StreamAudio(activity, current, microphoneGain, callId, cleanupDiagnostics).also { streamAudio = it }
+            screenAudioFactory(current, microphoneGain, callId).also { streamAudio = it }
         }
         audio.start(track, microphoneWanted, bitrate)
     }
 
     private fun drainStreamAudio(current: Room, old: StreamAudio) {
         teardownExecutor.execute { old.close() }
-        scope.launch {
+        val resume = scope.launch(start = CoroutineStart.LAZY) {
             old.awaitClosed()
             mediaMutex.withLock {
                 val next = synchronized(this@RealtimeBridge) {
@@ -217,6 +221,17 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                 }
             }
         }
+        synchronized(this) {
+            if (room !== current || streamAudio !== old) {
+                resume.cancel()
+                return
+            }
+            drainingAudioJob = resume
+        }
+        resume.invokeOnCompletion {
+            synchronized(this) { if (drainingAudioJob === resume) drainingAudioJob = null }
+        }
+        resume.start()
     }
     @Volatile private var captures = CaptureFence()
     private val mediaMutex = Mutex()
@@ -991,6 +1006,7 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
         microphoneIntent.incrementAndGet(); previewEpoch.incrementAndGet()
         val oldCaptures = captures
         val screen = screenJob; screenJob = null
+        val deferredAudio = drainingAudioJob; drainingAudioJob = null
         val events = eventJob; eventJob = null
         val cancellation = microphoneCancellation; microphoneCancellation = CompletableDeferred()
         val permission = microphonePermission; microphonePermission = null
@@ -1026,6 +1042,7 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
             }
             .step("capture.invalidate") { oldCaptures.close() }
             .step("screen.cancel") { screen?.cancel() }
+            .step("screen.audio.cancel") { deferredAudio?.cancel() }
             .step("microphone.cancel") { cancellation.complete(Unit) }
             .step("permission.cancel") { permission?.complete(false) }
             .step("events.cancel") { events?.cancel() }

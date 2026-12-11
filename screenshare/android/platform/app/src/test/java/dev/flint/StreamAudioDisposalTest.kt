@@ -178,10 +178,12 @@ class StreamAudioDisposalTest {
             `when`(participant.setMicrophoneEnabled(false)).thenReturn(true)
             `when`(participant.createAudioTrack(eq("screen-playback")?:"screen-playback",any(io.livekit.android.room.track.LocalAudioTrackOptions::class.java)?:io.livekit.android.room.track.LocalAudioTrackOptions())).thenReturn(output)
         }
+        val publicationStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
         suspend fun suspended(cancellable:Boolean=false) {
             startStubs()
             `when`(participant.publishAudioTrack(eq(output)?:output,any(io.livekit.android.room.participant.AudioTrackPublishOptions::class.java)?:io.livekit.android.room.participant.AudioTrackPublishOptions(),isNull())).thenAnswer {
                 inPublish=true
+                publicationStarted.complete(Unit)
                 @Suppress("UNCHECKED_CAST") val resume=it.rawArguments.last() as kotlin.coroutines.Continuation<Boolean>
                 if(cancellable) {
                     val pending:suspend()->Boolean={try {suspendCancellableCoroutine { continuation=it }} finally {inPublish=false}}
@@ -443,6 +445,46 @@ class StreamAudioDisposalTest {
         } finally {
             allowed.countDown()
             pcm.shutdownNow()
+        }
+    }
+
+    @Test fun endingCancelsTheDeferredReplacementAudioPublication() = withOwner { session, _ ->
+        val service = running(session)
+        val output = Output(session)
+        output.suspended(cancellable = true)
+        output.install()
+        val bridge = session.bridge
+        val old = StreamAudio(session, output.room, MicrophoneGain(), "old")
+        val captures = get(bridge, "captures") as CaptureFence
+        assertTrue(captures.request("screen", 2))
+        assertTrue(captures.start("screen", 2))
+        assertTrue(captures.complete("screen", 2, "active"))
+        set(bridge, "screenOwner", 2L)
+        set(bridge, "streamAudio", old)
+        set(bridge, "drainingStreamAudio", old)
+        bridge.screenAudioFactory = { _, _, _ -> output.audio }
+        val video = mock(io.livekit.android.room.track.LocalVideoTrack::class.java)
+        val pending = bridge.javaClass.declaredClasses.single { it.simpleName == "PendingScreenAudio" }
+            .declaredConstructors.single().also { it.isAccessible = true }
+            .newInstance(2L, video, 128000)
+        set(bridge, "pendingScreenAudio", pending)
+        bridge.javaClass.getDeclaredMethod("drainStreamAudio", Room::class.java, StreamAudio::class.java)
+            .also { it.isAccessible = true }.invoke(bridge, output.room, old)
+        try {
+            old.awaitClosed()
+            kotlinx.coroutines.withTimeout(5_000) { output.publicationStarted.await() }
+            assertTrue("The replacement reached the SDK publication", output.inPublish)
+            session.end("old")
+            runCurrent()
+            assertFalse("End must cancel the replacement publication before disposing the Room", output.inPublish)
+            verify(service, timeout(5000).times(1)).finish("old")
+            verify(output.room, times(1)).release()
+            output.assertDisposed()
+        } finally {
+            if (output.inPublish) {
+                output.complete(false)
+                runCurrent()
+            }
         }
     }
 
