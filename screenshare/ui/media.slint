@@ -169,12 +169,12 @@ export component MediaViewer inherits MotionEntrance {
     panel := Rectangle {
         animate width, height { duration: 105ms; easing: ease-out; }
         x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
-        width: root.fullscreen ? parent.width : min(root.kind == "audio" ? 620px : 900px, parent.width - 48px);
-        height: root.fullscreen ? parent.height : min(root.kind == "audio" ? 310px : 610px, parent.height - 48px);
-        border-radius: root.kind != "audio" ? 12px : 16px; background: Theme.surface; border-width: root.kind != "audio" ? 0.5px : 1px; border-color: Theme.line;
-        TouchArea { }
+        width: root.fullscreen || root.kind == "image" ? parent.width : min(root.kind == "audio" ? 620px : 900px, parent.width - 48px);
+        height: root.fullscreen || root.kind == "image" ? parent.height : min(root.kind == "audio" ? 310px : 610px, parent.height - 48px);
+        border-radius: root.kind != "audio" ? 12px : 16px; background: root.kind == "image" ? transparent : Theme.surface; border-width: root.kind == "image" ? 0px : root.kind != "audio" ? 0.5px : 1px; border-color: Theme.line;
+        TouchArea { clicked => { if root.kind == "image" { root.dismissed(); } } }
         Text { x: 24px; y: 18px; width: parent.width - 90px; height: 28px; text: root.filename; color: Theme.text; font-size: 18px; font-weight: 600; overflow: elide; vertical-alignment: center; visible: root.kind == "audio"; }
-        Rectangle { x: root.kind != "audio" ? 8px : 20px; y: root.kind != "audio" ? 8px : 66px; width: parent.width - (root.kind != "audio" ? 16px : 40px); height: parent.height - (root.kind == "image" ? 16px : root.kind == "video" ? 112px : 172px); background: Theme.background; border-radius: 8px; clip: true;
+        Rectangle { x: root.kind != "audio" ? 8px : 20px; y: root.kind != "audio" ? 8px : 66px; width: parent.width - (root.kind != "audio" ? 16px : 40px); height: parent.height - (root.kind == "image" ? 16px : root.kind == "video" ? 112px : 172px); background: root.kind == "image" ? transparent : Theme.background; border-radius: 8px; clip: true;
             if root.kind == "video" && !root.original-size: Image {
                 width: root.fullscreen ? parent.width : min(parent.width, root.frame.width * 1px / max(1, root.pixel-ratio));
                 height: root.fullscreen ? parent.height : min(parent.height, root.frame.height * 1px / max(1, root.pixel-ratio));
@@ -184,15 +184,15 @@ export component MediaViewer inherits MotionEntrance {
             if root.kind == "video" && root.original-size: Flickable { width: parent.width; height: parent.height; content-width: max(self.width, root.frame.width * root.zoom * 1px / max(1, root.pixel-ratio)); content-height: max(self.height, root.frame.height * root.zoom * 1px / max(1, root.pixel-ratio));
                 Image { width: root.frame.width * root.zoom * 1px / max(1, root.pixel-ratio); height: root.frame.height * root.zoom * 1px / max(1, root.pixel-ratio); source: root.frame; image-fit: contain; image-rendering: smooth; }
             }
-            photo := ZoomImage { visible: root.kind == "image"; width: parent.width; height: parent.height; source: root.frame; pixel-ratio: root.pixel-ratio; zoom <=> root.zoom; }
+            photo := ZoomImage { visible: root.kind == "image"; width: parent.width; height: parent.height; source: root.frame; pixel-ratio: root.pixel-ratio; zoom <=> root.zoom; dismissed => { root.dismissed(); } }
             if root.kind == "audio": Image { x: (parent.width - 52px) / 2; y: (parent.height - 52px) / 2; width: 52px; height: 52px; source: @image-url("icons/audio.svg"); colorize: Theme.accent; }
             Rectangle { opacity: root.loading || root.error != "" ? 1 : 0; animate opacity { duration: 110ms; } width: parent.width; height: parent.height; background: Theme.background.with-alpha(0.9);
                 Text { x: 24px; width: parent.width - 48px; height: parent.height; text: root.loading ? "Loading preview…" : root.error; color: Theme.muted; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; }
             }
         }
         if root.kind != "audio": Action { x: 14px; y: 14px; width: 64px; height: 36px; label: "Original pixels"; background: Theme.surface.with-alpha(0.9);
-            Text { text: root.kind == "image" ? (root.zoom > 1 ? "Fit" : "1:1") : (root.original-size ? "Fit" : "1:1"); color: Theme.text; horizontal-alignment: center; vertical-alignment: center; }
-            clicked => { if root.kind == "image" { if root.zoom > 1 { photo.zoom-center(1); } else { photo.original(); } } else { root.original-size = !root.original-size; root.zoom = 1; } }
+            Text { text: root.kind == "image" ? (root.zoom != 1 ? "Fit" : "1:1") : (root.original-size ? "Fit" : "1:1"); color: Theme.text; horizontal-alignment: center; vertical-alignment: center; }
+            clicked => { if root.kind == "image" { if root.zoom != 1 { photo.zoom-center(1); } else { photo.original(); } } else { root.original-size = !root.original-size; root.zoom = 1; } }
         }
         if root.kind == "image": Action { x: 84px; y: 14px; width: 40px; height: 36px; label: "Zoom out"; background: Theme.surface.with-alpha(0.95);
             Text { text: "−"; color: Theme.text; horizontal-alignment: center; vertical-alignment: center; }

@@ -268,7 +268,7 @@ export component MessageRow inherits Rectangle {
         Text { x: 10px; width: parent.width - 18px; height: parent.height; text: root.message.reply-label; color: Theme.muted; font-size: 12px; overflow: elide; vertical-alignment: center; }
     }
     if root.message.receipt != "": Rectangle {
-        x: root.align-right ? bubble.x + bubble.width - self.width : bubble.x;
+        x: root.align-right ? 0px : parent.width - self.width;
         y: bubble.y + bubble.height + 3px; width: 15px; height: 15px;
         border-radius: self.width / 2;
         border-width: root.message.receipt == "Read" && root.receipt-avatar.width > 0 ? 0px : 1.5px;
@@ -528,7 +528,19 @@ export component ChatPanel inherits MotionEntrance {
     callback browse-next();
     callback browse-viewport(int, int);
     callback jump-to(string, string);
-    callback paste-image();
+    callback paste-image(string) -> bool;
+    in property <int> paste-fallback;
+    private property <string> deferred-text;
+    private property <string> deferred-draft;
+    changed paste-fallback => {
+        if root.deferred-text != "" && composer.has-focus && root.draft == root.deferred-draft {
+            clipboard.text = "";
+            clipboard.paste();
+            if clipboard.text == root.deferred-text { composer.paste(); }
+            clipboard.text = "";
+        }
+        root.deferred-text = "";
+    }
     callback react(int, string);
     private property <int> reaction-id;
     private property <int> highlight-id;
@@ -708,13 +720,17 @@ export component ChatPanel inherits MotionEntrance {
         content-height: root.history-virtual ? root.history-height : message-list.preferred-height;
         content-y <=> root.scroll-position;
         message-list := VerticalLayout {
-            width: parent.width; spacing: 6px; padding-bottom: 12px;
+            // Match the width used to validate row measurements, including the scrollbar gutter.
+            width: history.width - (root.history-virtual && root.history-height > history.height ? history.scrollbar-gutter : 0px); height: self.preferred-height; spacing: 6px; padding-bottom: 12px;
             y: root.history-virtual ? root.history-top : 0px;
             for message in (root.history-virtual ? (root.history-scope == root.active-id ? root.history-rows : []) : root.messages): Rectangle {
                 height: row.height + row.y;
                 function report-height() {
                     if root.history-virtual { root.history-measured(root.active-id, message.id, self.width, self.height); }
                 }
+                // Reused delegates can keep the same size across IDs or a model refresh.
+                property <int> measured-id: message.id;
+                changed measured-id => { self.report-height(); }
                 changed height => { self.report-height(); }
                 changed width => { self.report-height(); }
                 property <int> drag-signal: root.drag-revision;
@@ -903,7 +919,19 @@ export component ChatPanel inherits MotionEntrance {
                     edited => { root.draft-updated(self.text); }
                     key-pressed(event) => {
                         if event.text == Key.Return && !event.modifiers.shift { root.send(); return accept; }
-                        if event.modifiers.control && (event.text == "v" || event.text == "V") { root.paste-image(); return reject; }
+                        if (event.modifiers.control && (event.text == "v" || event.text == "V")) || (event.modifiers.shift && event.text == Key.Insert) {
+                            // Screenshots can advertise both image/png and a local filename.
+                            clipboard.text = "";
+                            clipboard.paste();
+                            let offered = clipboard.text;
+                            clipboard.text = "";
+                            if root.paste-image(offered) {
+                                root.deferred-text = offered;
+                                root.deferred-draft = root.draft;
+                                return accept;
+                            }
+                            return reject;
+                        }
                         if event.modifiers.control && (event.text == "f" || event.text == "F") { root.open-search(); return accept; }
                         if event.text == Key.Escape {
                             if root.editing { root.cancel-edit(); return accept; }

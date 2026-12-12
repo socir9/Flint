@@ -259,7 +259,8 @@ export component AppWindow inherits Window {
     callback chat-browse-next();
     callback chat-browse-viewport(int, int);
     callback chat-jump-to(string, string);
-    callback chat-paste-image();
+    callback chat-paste-image(string) -> bool;
+    in property <int> chat-paste-fallback;
 
     in property <string> chat-active-id;
     in property <string> chat-active-name;
@@ -525,7 +526,8 @@ export component AppWindow inherits Window {
             browse-next => { root.chat-browse-next(); }
             browse-viewport(first, end) => { root.chat-browse-viewport(first, end); }
             jump-to(scope, key) => { root.chat-jump-to(scope, key); }
-            paste-image => { root.chat-paste-image(); }
+            paste-image(text) => { root.chat-paste-image(text) }
+            paste-fallback: root.chat-paste-fallback;
             react(id, emoji) => { root.chat-toggle-reaction(id, emoji); }
             active-id: root.chat-active-id; active-name: root.chat-active-name; active-avatar: root.chat-active-avatar; self-avatar: root.profile-small-picture; self-name: root.profile-preview-name;
             reply-label: root.chat-reply-label; typing-name: root.chat-typing-name;

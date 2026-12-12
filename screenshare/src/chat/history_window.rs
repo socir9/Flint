@@ -352,14 +352,25 @@ fn refresh_window(app: &AppWindow, state: &RefCell<History>) {
             state
                 .layout
                 .range(y, viewport, (viewport / 2.0).max(ATTACHMENT_NEARBY_MARGIN));
-        let retains_required = !replace
-            && !width_changed
-            && !viewport_changed
-            && old_range.start <= required.start
-            && old_range.end >= required.end
-            && old_range.end <= source.row_count();
-        let range = if retains_required {
-            old_range.clone()
+        // Prepending older messages replaces the model. Rebase the mounted
+        // range by ID so newly measured heights don't shift its overscan origin.
+        let retained = if !replace {
+            Some(old_range.clone())
+        } else if !scope_changed && count > layout_count && !old_range.is_empty() {
+            let mounted = app.get_chat_history_rows();
+            mounted.row_data(0).and_then(|row| state.layout.index(row.id)).map(|start| {
+                start..start + mounted.row_count()
+            })
+        } else {
+            None
+        };
+        let range = if let Some(retained) = retained.filter(|range| {
+            !width_changed && !viewport_changed
+                && range.start <= required.start
+                && range.end >= required.end
+                && range.end <= count
+        }) {
+            retained
         } else {
             state.layout.range(y, viewport, viewport.max(240.0))
         };

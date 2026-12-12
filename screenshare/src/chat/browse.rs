@@ -348,10 +348,14 @@ pub(super) fn setup(app: &AppWindow, controller: Rc<RefCell<ChatController>>) ->
     let weak = app.as_weak();
     let chat = controller.clone();
     let browse = state.clone();
-    app.on_chat_paste_image(move || {
-        let Some(app) = weak.upgrade() else { return };
+    app.on_chat_paste_image(move |text| {
+        let Some(app) = weak.upgrade() else { return false };
+        let defer_path = cfg!(target_os = "linux") && image_path_text(text.as_str());
+        if !text.is_empty() && !defer_path {
+            return false;
+        }
         let Some(directory) = clipboard_path.clone() else {
-            return;
+            return false;
         };
         let mut chat = chat.borrow_mut();
         if app.get_login_visible()
@@ -361,17 +365,18 @@ pub(super) fn setup(app: &AppWindow, controller: Rc<RefCell<ChatController>>) ->
             || chat.backend.is_sending(&chat.active)
             || chat.draft().editing.is_some()
         {
-            return;
+            return false;
         }
         let mut state = browse.borrow_mut();
         if state.paste.is_some() {
-            return;
+            return defer_path;
         }
         let (sender, receiver) = mpsc::channel();
         state.paste = Some((chat.active.clone(), receiver));
         std::thread::spawn(move || {
             let _ = sender.send(clipboard_image(&directory));
         });
+        defer_path
     });
     let weak = app.as_weak();
     let was_logged_in = Cell::new(!app.get_login_visible());
@@ -468,6 +473,9 @@ pub(super) fn setup(app: &AppWindow, controller: Rc<RefCell<ChatController>>) ->
                     };
                     chat.publish(&app);
                 }
+                Ok(None) if logged_in && chat.active == scope => {
+                    app.set_chat_paste_fallback(app.get_chat_paste_fallback().wrapping_add(1));
+                }
                 Err(error) if logged_in => {
                     chat.status = error;
                     chat.publish(&app);
@@ -515,6 +523,16 @@ pub(super) fn setup(app: &AppWindow, controller: Rc<RefCell<ChatController>>) ->
         poll,
         _clipboard_files: clipboard_files,
     }
+}
+
+fn image_path_text(text: &str) -> bool {
+    let path = text.trim();
+    (path.starts_with('/') || path.starts_with("file://") || path.starts_with("~/"))
+        && !path.contains(['\n', '\r'])
+        && Path::new(path).extension().and_then(|ext| ext.to_str()).is_some_and(|ext| {
+            matches!(ext.to_ascii_lowercase().as_str(),
+                "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "avif" | "heic" | "tiff")
+        })
 }
 
 fn clipboard_image(directory: &Path) -> Result<Option<Attachment>, String> {
@@ -722,6 +740,15 @@ mod tests {
                 .row_count(),
             0
         );
+    }
+
+    #[test]
+    fn clipboard_image_path_requires_a_single_local_image() {
+        assert!(image_path_text("/home/user/My Pictures/screenshot.PNG"));
+        assert!(image_path_text("file:///tmp/image.jpg\n"));
+        assert!(!image_path_text("https://example.org/image.png"));
+        assert!(!image_path_text("/tmp/image.png\n/tmp/other.png"));
+        assert!(!image_path_text("caption for image.png"));
     }
 
     #[cfg(target_os = "linux")]

@@ -319,7 +319,10 @@ fn message_and_file_content_activate_the_whole_row() {
     *copied.borrow_mut() = "ordinary text".into();
     let paste_calls = Rc::new(Cell::new(0));
     let calls = paste_calls.clone();
-    app.on_chat_paste_image(move || calls.set(calls.get() + 1));
+    app.on_chat_paste_image(move |text| {
+        calls.set(calls.get() + 1);
+        text == "/tmp/screenshot.png"
+    });
     let position = slint::LogicalPosition::new(420.0, 682.0);
     app.window().dispatch_event(WindowEvent::PointerPressed {
         position,
@@ -334,6 +337,13 @@ fn message_and_file_content_activate_the_whole_row() {
     app.window().dispatch_event(WindowEvent::KeyReleased { text: "v".into() });
     app.window().dispatch_event(WindowEvent::KeyReleased { text: slint::platform::Key::Control.into() });
     assert_eq!(paste_calls.get(), 1);
+    assert_eq!(app.get_chat_draft(), "ordinary text");
+    *copied.borrow_mut() = "/tmp/screenshot.png".into();
+    app.window().dispatch_event(WindowEvent::KeyPressed { text: slint::platform::Key::Control.into() });
+    app.window().dispatch_event(WindowEvent::KeyPressed { text: "v".into() });
+    app.window().dispatch_event(WindowEvent::KeyReleased { text: "v".into() });
+    app.window().dispatch_event(WindowEvent::KeyReleased { text: slint::platform::Key::Control.into() });
+    assert_eq!(paste_calls.get(), 2);
     assert_eq!(app.get_chat_draft(), "ordinary text");
 }
 
@@ -383,4 +393,43 @@ fn replacing_a_virtual_row_cannot_retarget_a_held_download() {
     press();
     release();
     assert_eq!(&*actions.borrow(), &[23]);
+}
+
+#[test]
+fn photo_click_zooms_drag_keeps_zoom_and_backdrop_dismisses() {
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    let clock = Rc::new(Cell::new(1000));
+    slint::platform::set_platform(Box::new(Headless(
+        window.clone(), Rc::new(RefCell::new(String::new())), clock.clone(),
+    ))).unwrap();
+    let app = AppWindow::new().unwrap();
+    window.set_size(slint::LogicalSize::new(1100.0, 740.0));
+    app.set_login_visible(false);
+    app.set_media_kind("image".into());
+    app.set_media_frame(slint::Image::from_rgb8(slint::SharedPixelBuffer::new(300, 300)));
+    app.set_media_open(true);
+    let closed = Rc::new(Cell::new(false));
+    let flag = closed.clone();
+    app.on_media_dismissed(move || flag.set(true));
+    app.show().unwrap();
+    row_background(&window);
+    clock.set(1400);
+    slint::platform::update_timers_and_animations();
+    row_background(&window);
+    let gesture = |x, end| {
+        let button = slint::platform::PointerEventButton::Left;
+        let pos = |x| slint::LogicalPosition::new(x, 370.0);
+        app.window().dispatch_event(WindowEvent::PointerPressed { position: pos(x), button });
+        app.window().dispatch_event(WindowEvent::PointerMoved { position: pos(end) });
+        app.window().dispatch_event(WindowEvent::PointerReleased { position: pos(end), button });
+    };
+    gesture(550.0, 550.0);
+    assert_eq!(app.get_media_zoom(), 2.0);
+    gesture(550.0, 650.0);
+    assert_eq!(app.get_media_zoom(), 2.0);
+    gesture(550.0, 550.0);
+    assert_eq!(app.get_media_zoom(), 1.0);
+    assert!(!closed.get());
+    gesture(45.0, 45.0);
+    assert!(closed.get());
 }

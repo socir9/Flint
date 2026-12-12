@@ -475,3 +475,41 @@ fn measure_desktop_history_scale() -> Result<(), Box<dyn std::error::Error>> {
     })?;
     Ok(())
 }
+
+#[test]
+#[cfg(not(flint_history_baseline))]
+fn last_photo_stays_reachable_after_preview_and_model_refresh() -> Result<(), Box<dyn std::error::Error>> {
+    let mut fixture = Fixture::new()?;
+    let model = history(1, 100);
+    fixture.load(model.clone());
+    fixture.app.show()?;
+    fixture.settle();
+    let before = fixture.app.get_chat_history_height();
+    let mut photo = ChatMessage {
+        id: 101, attachment: "photo.png".into(), attachment_kind: "image".into(),
+        ..Default::default()
+    };
+    model.push(photo.clone());
+    fixture.publish_updates(&[100]);
+    fixture.settle();
+    photo.attachment_path = "/tmp/photo.png".into();
+    let mut buffer = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(100, 400);
+    buffer.make_mut_slice().fill(slint::Rgb8Pixel::new(0, 255, 0));
+    photo.attachment_preview = slint::Image::from_rgb8(buffer);
+    model.set_row_data(100, photo.clone());
+    fixture.publish_updates(&[100]);
+    fixture.settle();
+    let height = fixture.app.get_chat_history_height();
+    assert!(height - before >= 380.0, "portrait height {}", height - before);
+    let visible_lines = fixture.pixels.chunks(WIDTH).filter(|line| {
+        line.iter().any(|pixel| pixel.0 == 0x07e0)
+    }).count();
+    assert!(visible_lines >= 318, "only {visible_lines} lines of the 320px preview visible");
+    photo.receipt = "Read".into();
+    model.set_row_data(100, photo);
+    fixture.publish();
+    fixture.settle();
+    assert!((fixture.app.get_chat_history_height() - height - 18.0).abs() < 1.0);
+    assert!((fixture.app.get_chat_scroll_position() + fixture.app.get_chat_scroll_range()).abs() < 2.0);
+    Ok(())
+}

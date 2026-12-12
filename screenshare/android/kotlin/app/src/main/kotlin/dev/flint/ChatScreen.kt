@@ -19,6 +19,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -718,6 +724,35 @@ private fun DraftPhoto(file: StagedFile, sending: Boolean, palette: ChatPalette,
 }
 
 @Composable
+private fun ZoomablePhoto(bitmap: Bitmap, description: String) {
+    val image = remember(bitmap) { bitmap.asImageBitmap() }
+    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
+        val width = constraints.maxWidth.toFloat()
+        val height = constraints.maxHeight.toFloat()
+        val fit = minOf(width / bitmap.width, height / bitmap.height)
+        var view by remember(bitmap, width, height) { mutableStateOf(PhotoTransform()) }
+        fun transform(focus: Offset, pan: Offset, factor: Float) {
+            view = view.update(width, height, bitmap.width * fit, bitmap.height * fit, focus, pan, factor)
+        }
+        Image(image, description, Modifier.fillMaxSize()
+            .pointerInput(bitmap, width, height) {
+                detectTapGestures(onDoubleTap = {
+                    if (view.scale > 1f) view = PhotoTransform() else transform(it, Offset.Zero, 2.5f)
+                })
+            }
+            .pointerInput(bitmap, width, height) {
+                detectTransformGestures { focus, pan, zoom, _ -> transform(focus, pan, zoom) }
+            }
+            .graphicsLayer {
+                scaleX = view.scale
+                scaleY = view.scale
+                translationX = view.offset.x
+                translationY = view.offset.y
+            }, filterQuality = FilterQuality.High)
+    }
+}
+
+@Composable
 internal fun MediaViewer(media: MediaFile, model: FlintModel) {
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(
         media.attachment.type.ifBlank { "application/octet-stream" })) { it?.let(model::saveMedia) }
@@ -740,8 +775,7 @@ internal fun MediaViewer(media: MediaFile, model: FlintModel) {
                                     try { decodePhoto(media.file, edge) } catch (_: java.io.IOException) { null }
                                 }
                             }
-                            image?.let { Image(it.asImageBitmap(), media.attachment.name, Modifier.fillMaxSize(),
-                                filterQuality = FilterQuality.High) }
+                            image?.let { ZoomablePhoto(it, media.attachment.name) }
                         }
                         media.attachment.audio && media.file != null -> AudioViewer(media.file)
                         else -> Text("Save this file to open it in another app.")
