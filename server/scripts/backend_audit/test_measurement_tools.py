@@ -218,11 +218,53 @@ class MeasurementToolTests(unittest.TestCase):
             seeded_rows=10,
             concurrency=[1, 8],
         )
-        stages = [
-            {**rows[1], "trial": 1, "method": method, "concurrency": c}
-            for method in ("GET", "POST")
-            for c in (1, 8)
-        ]
+        rows[0].update(
+            channel_members=2, limit=50, warmup=8, deep_cursor_offset=8, explain_repeats=3
+        )
+        rows[-1]["total_messages"] = 12
+        stages = []
+        for method in ("GET", "POST"):
+            for concurrency in (1, 8):
+                stage = {
+                    **rows[1],
+                    "trial": 1,
+                    "method": method,
+                    "concurrency": concurrency,
+                    "elapsed_s": 1,
+                    "counts": {"200" if method == "GET" else "201": 1},
+                    "median_ms": 7,
+                    "p95_ms": 7,
+                }
+                stages.append(stage)
+                if method == "POST":
+                    stages.append(
+                        {
+                            **stage,
+                            "kind": "outbox",
+                            "rows": 2,
+                            "published": 2,
+                            "pending": 0,
+                            "ms": [7, 7],
+                        }
+                    )
+        for name in (
+            "history-first",
+            "history-deep-disjunction",
+            "history-deep-tuple-hypothesis",
+            "search-selective",
+            "outbox-discovery",
+        ):
+            for trial in range(1, 4):
+                stages.append(
+                    {
+                        "kind": "explain",
+                        "name": name,
+                        "trial": trial,
+                        "utc": STATS_TIME,
+                        "run_id": run_id,
+                        "plan": {"Execution Time": 0.1, "Plan": {"Shared Hit Blocks": 1}},
+                    }
+                )
         write_rows(benchmark, [rows[0], *stages, rows[-1]])
         path = run / "metadata.json"
         metadata = json.loads(path.read_text(encoding="utf-8"))
@@ -406,6 +448,11 @@ class MeasurementToolTests(unittest.TestCase):
             ("attestation.probe.events", [[]]),
             ("attestation.probe.id", "x" * 64),
             ("parameters.operations", 2),
+            (
+                "configuration.declared_resource_limits.api-test",
+                {"limits": {"memory": "1073741824"}},
+            ),
+            ("configuration.declared_resource_limits.api-test", {"limits": {"cpus": 1}}),
         ]:
             with self.subTest(field=field):
                 damaged = copy.deepcopy(metadata)
@@ -440,6 +487,47 @@ class MeasurementToolTests(unittest.TestCase):
             summarize_run(run)
         path.write_text(json.dumps(metadata), encoding="utf-8")
         self.assertEqual(self.summarize(run, legacy=False).returncode, 0)
+        original_stats = stats_path.read_bytes()
+        original_benchmark = benchmark.read_bytes()
+        batches = [json.loads(line) for line in original_stats.splitlines()]
+        for index in range(len(batches)):
+            for change in ("drop", "duplicate", "shift", "bad_cpu", "bad_ram"):
+                with self.subTest(index=index, change=change):
+                    batch = copy.deepcopy(batches)
+                    if change == "drop":
+                        batch.pop(index)
+                    elif change == "duplicate":
+                        batch.append(batch[index])
+                    elif change == "shift":
+                        batch[index]["observed_utc"] = START
+                    elif change == "bad_cpu":
+                        batch[index]["CPUPerc"] = "NaN%"
+                    else:
+                        batch[index]["MemUsage"] = "1MiB / -1B"
+                    write_rows(stats_path, batch)
+                    damaged = copy.deepcopy(metadata)
+                    damaged["attestation"]["inputs_sha256"][stats_path.name] = hashlib.sha256(
+                        stats_path.read_bytes()
+                    ).hexdigest()
+                    path.write_text(json.dumps(damaged))
+                    with self.assertRaises(ValueError):
+                        summarize_run(run)
+        stats_path.write_bytes(original_stats)
+        for key in ("trial", "concurrency", "req_s", "elapsed_s", "median_ms", "p95_ms"):
+            for bad in (True, None, -1, "1"):
+                with self.subTest(key=key, bad=bad):
+                    records = [json.loads(line) for line in original_benchmark.splitlines()]
+                    records[1][key] = bad
+                    write_rows(benchmark, records)
+                    damaged = copy.deepcopy(metadata)
+                    damaged["attestation"]["inputs_sha256"][benchmark.name] = hashlib.sha256(
+                        benchmark.read_bytes()
+                    ).hexdigest()
+                    path.write_text(json.dumps(damaged))
+                    with self.assertRaises(ValueError):
+                        summarize_run(run)
+        benchmark.write_bytes(original_benchmark)
+        path.write_text(json.dumps(metadata))
         original_open = Path.open
         different_view = benchmark.read_text().replace('"ms": [7]', '"ms": [700]')
 

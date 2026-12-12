@@ -38,6 +38,7 @@ def collect_stats(
     output: Path,
 ) -> None:
     command = ["docker", "stats", "--no-stream", "--format", "{{json .}}", *containers]
+    batches = 0
     with (
         (output / "docker-stats.jsonl").open("x", encoding="utf-8") as stdout,
         (output / "docker-stats.stderr.txt").open("xb") as stderr,
@@ -69,12 +70,13 @@ def collect_stats(
                     row.update(run_id=run_id, observed_utc=sampled)
                     stdout.write(json.dumps(row) + "\n")
                 stdout.flush()
+                batches += 1
                 done.wait(interval)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             stderr.write(f"{type(error).__name__}: {error}\n".encode())
             result.append(1)
             return
-    result.append(0)
+    result.extend((0, batches))
 
 
 def validate_test_model(config: dict, project_name: str) -> None:
@@ -527,6 +529,9 @@ def prove_probe(
         "started_at": state["StartedAt"],
         "finished_at": state["FinishedAt"],
         "exit_code": state["ExitCode"],
+        "resource_limits": {
+            field: host[field] for field in ("Memory", "NanoCpus", "CpuQuota", "CpuPeriod")
+        },
         "configuration_sha256": configuration_sha256([config, host, item["Mounts"]]),
         **lifecycle,
     }
@@ -595,6 +600,7 @@ def run(args: argparse.Namespace) -> int:
                     "ws_probe.py",
                     "summarize_benchmark.py",
                     "probe_identity.py",
+                    "evidence_contract.py",
                 )
             },
         )
@@ -723,6 +729,8 @@ def run(args: argparse.Namespace) -> int:
             )
         ):
             raise ValueError("Source, Compose or probe files changed during the benchmark")
+        metadata["batch_count"] = result[1] if len(result) == 2 else 0
+        metadata["schema_version"] = 2
         metadata["attestation"] = {
             "run_id": run_id,
             "source_revision": revision,
@@ -736,6 +744,9 @@ def run(args: argparse.Namespace) -> int:
         }
         config["container_image_ids"]["benchmark"] = probe_evidence["image_id"]
         metadata["checkout_revision_matches_image_labels"] = True
+        metadata["receipt_sha256"] = configuration_sha256(
+            {k: v for k, v in metadata.items() if k != "status"}
+        )
         (output / "metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
         summary = summarize_run(output, publishing=True)
         (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")

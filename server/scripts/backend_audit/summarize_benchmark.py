@@ -9,10 +9,18 @@ import json
 import re
 from collections import defaultdict
 from datetime import datetime
-from decimal import Decimal
 from math import ceil, isfinite
 from pathlib import Path
 from statistics import median
+
+from evidence_contract import (
+    byte_count,
+    limits_match,
+    require,
+    timestamp,
+    validate_batches,
+    validate_stages,
+)
 
 METRICS = {
     "http_ms": "Client latency around the full HTTP request",
@@ -27,20 +35,11 @@ METRICS = {
 }
 
 
-MEMORY_UNITS = {
-    f"{prefix}B": 1024**index for index, prefix in enumerate(("", "Ki", "Mi", "Gi", "Ti", "Pi"))
-}
-MEMORY_UNITS.update(
-    {f"{prefix}B": 1000**index for index, prefix in enumerate(("k", "M", "G", "T", "P"), 1)}
-)
-
-
 def used_memory_bytes(usage: str) -> int:
     used, separator, _ = usage.partition("/")
-    match = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*([A-Za-z]+)\s*", used)
-    if not separator or match is None or match[2] not in MEMORY_UNITS:
-        raise ValueError(f"Invalid Docker MemUsage: {usage!r}")
-    return int(Decimal(match[1]) * MEMORY_UNITS[match[2]])
+    if not separator:
+        raise ValueError("Invalid Docker MemUsage")
+    return int(byte_count(used))
 
 
 def unique_fields(pairs: list) -> dict:
@@ -60,13 +59,6 @@ def parse_jsonl(contents: bytes) -> list[dict]:
 
 def read_jsonl(path: Path) -> list[dict]:
     return parse_jsonl(path.read_bytes())
-
-
-def timestamp(value: str) -> datetime:
-    parsed = datetime.fromisoformat(value)
-    if parsed.utcoffset() is None:
-        raise ValueError(f"Timestamp has no timezone: {value!r}")
-    return parsed
 
 
 def latency_summary(values: list[float]) -> dict[str, int | float]:
@@ -179,11 +171,6 @@ def summarize_records(
     }
 
 
-def require(condition: object, field: str) -> None:
-    if not condition:
-        raise ValueError(f"Invalid or missing benchmark evidence: {field}")
-
-
 def digest(value: str) -> bool:
     return bool(re.fullmatch(r"[a-f0-9]{64}", value))
 
@@ -198,8 +185,11 @@ def validate_lifecycle(
     """The live runner and offline reader must agree on every event in the execution window."""
     anchors: dict[str, list[int]] = {"start": [], "die": [], "connect": [], "disconnect": []}
     require(isinstance(events, list), "events")
+    previous = 0
     for event in events:
         instant, kind, action, actor, value = event
+        require(instant >= previous, "ordered lifecycle")
+        previous = instant
         require(type(instant) is int and instant > 0 and digest(actor), "event identity")
         if kind == "network":
             require(
@@ -324,6 +314,7 @@ def verify_configuration(meta: dict, proof: dict) -> list[str]:
     live = config["live_resource_limits"]
     require(set(live) == set(fixture), "live limits")
     declared = config["declared_image_ids"]
+    require(isinstance(declared, dict) and isinstance(live, dict), "image and resource maps")
     services = {"postgres-test", "redis-test", "minio-test", "livekit-test", "api-test"}
     require(set(declared) == services | {"backend-test"}, "image services")
     names = config["configured_images"]
@@ -357,7 +348,12 @@ def verify_configuration(meta: dict, proof: dict) -> list[str]:
         elif revisions[identifier] is not None:
             require(nonempty(revisions[identifier]), "dependency revision")
         if limits[service] is not None:
-            require(isinstance(limits[service], dict) and limits[service], "service resources")
+            require(
+                isinstance(limits[service], dict)
+                and limits[service]
+                and set(limits[service]) <= {"limits", "reservations"},
+                "service resources",
+            )
             for resource in limits[service].values():
                 require(isinstance(resource, dict) and resource, "resource definition")
                 for value in resource.values():
@@ -399,11 +395,7 @@ def verify_configuration(meta: dict, proof: dict) -> list[str]:
             if service == "api-test":
                 addresses.append(address)
         images[name] = item["image_id"]
-        require(
-            set(live[name]) == {"Memory", "NanoCpus", "CpuQuota", "CpuPeriod"}
-            and all(type(v) is int and v >= 0 for v in live[name].values()),
-            "live resources",
-        )
+        limits_match(limits[service], live[name])
     require(
         set(found) == services and all(found.count(k) == 1 for k in services - {"api-test"}),
         "fixture cardinality",
@@ -423,6 +415,7 @@ def verify_configuration(meta: dict, proof: dict) -> list[str]:
     for mount in mounts:
         require(
             nonempty(mount["source"])
+            and (mount["target"] != "/contracts" or mount["read_only"] is True)
             and mount["target"] in {"/contracts", "/artifacts"}
             and type(mount["read_only"]) is bool,
             "mount definition",
@@ -433,6 +426,7 @@ def verify_configuration(meta: dict, proof: dict) -> list[str]:
 def verify_attestation(
     contents: dict[str, bytes], metadata: dict, benchmark: list[dict], stats: list[dict]
 ) -> None:
+    require("error" not in metadata, "failed receipt")
     if metadata.get("attestation_required") is not True:
         raise ValueError("This benchmark run has no verified container attestation")
     proof = metadata["attestation"]
@@ -458,6 +452,33 @@ def verify_attestation(
         "image check and cleanup",
     )
     hashes = metadata["probe_sha256"]
+    extended = "evidence_contract.py" in hashes
+    if extended:
+        require(
+            type(metadata["schema_version"]) is int and metadata["schema_version"] == 2,
+            "schema version",
+        )
+        sealed = {k: v for k, v in metadata.items() if k not in {"status", "receipt_sha256"}}
+        payload = json.dumps(
+            sealed, sort_keys=True, separators=(",", ":"), allow_nan=False
+        ).encode()
+        require(hashlib.sha256(payload).hexdigest() == metadata["receipt_sha256"], "receipt digest")
+        limits_match(
+            metadata["configuration"]["declared_resource_limits"]["backend-test"],
+            probe["resource_limits"],
+        )
+        require(
+            metadata["batch_count"] == len({row["observed_utc"] for row in stats})
+            and type(metadata["batch_count"]) is int,
+            "batch count",
+        )
+    else:
+        require(
+            not {"schema_version", "receipt_sha256", "batch_count"}.intersection(metadata)
+            and "resource_limits" not in probe,
+            "mixed receipt versions",
+        )
+
     require(
         set(hashes)
         == {
@@ -466,6 +487,7 @@ def verify_attestation(
             "ws_probe.py",
             "summarize_benchmark.py",
             "probe_identity.py",
+            *({"evidence_contract.py"} if extended else set()),
         }
         and all(map(digest, hashes.values())),
         "probe fingerprints",
@@ -515,66 +537,13 @@ def verify_attestation(
         benchmark[0]["api_target"] == {"host": "api-test", "addresses": addresses},
         "API destination",
     )
-    params = metadata["parameters"]
-    fixture = benchmark[0]
-    require(fixture["repeats"] == params["repeats"], "trial count")
-    if metadata["kind"] == "rest":
-        require(
-            fixture["seeded_rows"] == params["seed_rows"]
-            and fixture["requests"] == params["operations"]
-            and fixture["concurrency"] == [1, 8],
-            "REST fixture",
-        )
-        rows = [row for row in benchmark if row["kind"] == "http"]
-        require(
-            len(rows) == 4 * params["repeats"]
-            and all(len(row["ms"]) == params["operations"] for row in rows),
-            "REST observations",
-        )
-        require(
-            len({(row["method"], row["concurrency"], row["trial"]) for row in rows}) == len(rows)
-            and all(
-                row["method"] in {"GET", "POST"}
-                and row["concurrency"] in (1, 8)
-                and 1 <= row["trial"] <= params["repeats"]
-                for row in rows
-            ),
-            "REST stages",
-        )
-    else:
-        require(
-            fixture["writes_per_trial"] == params["operations"]
-            and fixture["subscribers"] == params["subscribers"],
-            "WS fixture",
-        )
-        rows = [row for row in benchmark if row["kind"] == "ws_live"]
-        require(
-            len(rows) == params["repeats"]
-            and all(len(row["ms"]) == params["operations"] * params["subscribers"] for row in rows),
-            "WS observations",
-        )
-    for row in rows:
-        require(
-            type(row["trial"]) is int
-            and isinstance(row["ms"], list)
-            and all(
-                type(value) in (float, int) and isfinite(value) and value >= 0
-                for value in row["ms"]
-            ),
-            "latency samples",
-        )
-    if metadata["kind"] == "ws":
-        require(
-            {row["trial"] for row in rows} == set(range(1, params["repeats"] + 1))
-            and all(row["subscribers"] == params["subscribers"] for row in rows),
-            "WS trials",
-        )
-    observed = set()
-    for row in stats:
-        item = proof["fixture"]["/" + row["Name"]]
-        require(row["Container"] == item["id"] and row["ID"] == item["id"][:12], "sample container")
-        observed.add(item["id"])
-    require(len(observed) == len(proof["fixture"]), "missing fixture samples")
+    first, last = timestamp(benchmark[0]["utc"]), timestamp(benchmark[-1]["utc"])
+    require(
+        start <= int(first.timestamp() * 1e9) + 1000 and end >= int(last.timestamp() * 1e9) - 1000,
+        "event measurement window",
+    )
+    validate_stages(metadata["kind"], metadata["parameters"], benchmark)
+    validate_batches(metadata["configuration"], stats, first, last)
 
 
 def summarize_run(run_dir: Path, *, publishing: bool = False, legacy: bool = False) -> dict:
@@ -582,10 +551,10 @@ def summarize_run(run_dir: Path, *, publishing: bool = False, legacy: bool = Fal
         (run_dir / "metadata.json").read_text(encoding="utf-8"), object_pairs_hook=unique_fields
     )
     require(isinstance(metadata, dict), "metadata")
-    if not legacy and not publishing and metadata.get("status") != "PASS":
+    if not legacy and metadata.get("status") != ("FAILED" if publishing else "PASS"):
         raise ValueError("This benchmark run has no verified container attestation or PASS")
     for source in ("benchmark", "docker_stats"):
-        code = metadata[f"{source}_exit_code"]
+        code = metadata.get(f"{source}_exit_code")
         if type(code) is not int or code != 0:
             raise ValueError(f"{source} exited with status {code}")
     contents = {

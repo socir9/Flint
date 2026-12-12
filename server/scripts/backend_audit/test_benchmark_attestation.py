@@ -151,7 +151,13 @@ class BenchmarkAttestationTests(unittest.TestCase):
                     "RW": False,
                 }
             ],
-            "HostConfig": {"NetworkMode": "audit_test"},
+            "HostConfig": {
+                "NetworkMode": "audit_test",
+                "Memory": 0,
+                "NanoCpus": 0,
+                "CpuQuota": 0,
+                "CpuPeriod": 0,
+            },
         }
         if fault == "probe-extra-hosts":
             inspect["HostConfig"]["ExtraHosts"] = ["api-test:172.30.0.99"]
