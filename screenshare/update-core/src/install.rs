@@ -544,13 +544,19 @@ fn marker_header(dir: &Dir) -> Result<InstallMarker> {
     Ok(marker)
 }
 fn marker(dir: &Dir) -> Result<InstallMarker> {
+    Ok(checked_snapshot(dir)?.0)
+}
+
+// Keep the exact inventory that passed marker validation. A second walk
+// here could otherwise journal a different tree. Handoff still checks afresh.
+fn checked_snapshot(dir: &Dir) -> Result<(InstallMarker, Inventory)> {
     let marker = marker_header(dir)?;
-    let actual = snapshot(dir)?;
+    let inventory = snapshot(dir)?;
     let expected = Inventory {
         files: marker.files.clone(),
         bytes: 0,
     };
-    let mut actual = content(&actual);
+    let mut actual = content(&inventory);
     actual.remove(MARKER);
     if actual != content(&expected)
         || expected.files.iter().any(|entry| entry.path == MARKER)
@@ -561,7 +567,7 @@ fn marker(dir: &Dir) -> Result<InstallMarker> {
             "Installation has changed or contains unowned files",
         ));
     }
-    Ok(marker)
+    Ok((marker, inventory))
 }
 /// Used by controlled package builders/tests; installed clients only read markers.
 pub fn write_marker(path: &Path, version: semver::Version) -> Result<()> {
@@ -922,7 +928,7 @@ impl PortableTransaction {
         }
         let release = manifest::verify(staged.release.envelope(), trust, chrono::Utc::now())?;
         let install_dir = fs::open_root(install, false)?;
-        let previous_marker = marker(&install_dir)?;
+        let (previous_marker, previous) = checked_snapshot(&install_dir)?;
         if manifest::availability(&previous_marker.version, &release)
             != manifest::Availability::Available
         {
@@ -931,7 +937,6 @@ impl PortableTransaction {
                 "Installation is not eligible for this update",
             ));
         }
-        let previous = snapshot(&install_dir)?;
         drop(install_dir);
         let parent_path = install
             .parent()
@@ -1064,10 +1069,9 @@ impl PortableTransaction {
     }
     pub fn stage_recovery_helper(&self) -> Result<PathBuf> {
         let installed = self.parent.open_dir_nofollow(&self.journal.install_name)?;
-        let current = marker(&installed)?;
-        if !matches(&installed, &self.journal.previous)?
-            && !matches(&installed, &self.new_inventory)?
-        {
+        let (current, actual) = checked_snapshot(&installed)?;
+        let files = content(&actual);
+        if files != content(&self.journal.previous) && files != content(&self.new_inventory) {
             return Err(Error::new(
                 "recovery",
                 "Unrecognized installed contents; all trees preserved",

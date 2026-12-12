@@ -352,8 +352,10 @@ pub fn setup_with_activity_guard(
         }
     };
     let mut runtime = setup_with_checker_and_activity_guard(app, checker, activity);
+    // Give the first window time to paint. Verification runs off the UI thread.
+    let first_check = Duration::from_secs(if cfg!(windows) { 2 } else { 25 });
     for (mode, delay) in [
-        (slint::TimerMode::SingleShot, Duration::from_secs(25)),
+        (slint::TimerMode::SingleShot, first_check),
         (slint::TimerMode::Repeated, Duration::from_secs(6 * 60 * 60)),
     ] {
         let timer = slint::Timer::default();
