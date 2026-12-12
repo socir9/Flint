@@ -501,6 +501,16 @@ pub fn recover_before_startup(args: &[String]) -> Result<bool, String> {
         if !install.join("native-install.json").is_file() {
             return Ok(false);
         }
+        // Use the helper's exact journal discovery before starting any process.
+        // On interruption the signed helper rechecks under its own lock.
+        if let Some(trust) = orbitchat_update_core::config::embedded().map_err(|e| e.to_string())? {
+            let pending = orbitchat_update_core::install::PortableTransaction::interrupted_for_install(
+                install, &trust,
+            ).map_err(|e| e.to_string())?;
+            if pending.is_none() {
+                return Ok(false);
+            }
+        }
         let checker = NativeChecker::new()?;
         let mut command = checker.command("handoff-recovery-windows", true)?;
         command
