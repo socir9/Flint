@@ -230,7 +230,11 @@ class MeasurementToolTests(unittest.TestCase):
                     "trial": 1,
                     "method": method,
                     "concurrency": concurrency,
-                    "elapsed_s": 1,
+                    "elapsed_s": 0.01,
+                    "req_s": 100,
+                    "pg_activity": [
+                        {"connections": 1, "active": 1, "idle_in_transaction": 0, "lock_waiters": 0}
+                    ],
                     "counts": {"200" if method == "GET" else "201": 1},
                     "median_ms": 7,
                     "p95_ms": 7,
@@ -265,6 +269,8 @@ class MeasurementToolTests(unittest.TestCase):
                         "plan": {"Execution Time": 0.1, "Plan": {"Shared Hit Blocks": 1}},
                     }
                 )
+        for i, stage in enumerate(stages):
+            stage["utc"] = f"2026-12-11T18:17:02.{i * 20:03d}+00:00"
         write_rows(benchmark, [rows[0], *stages, rows[-1]])
         path = run / "metadata.json"
         metadata = json.loads(path.read_text(encoding="utf-8"))
@@ -296,8 +302,10 @@ class MeasurementToolTests(unittest.TestCase):
         start = 1797013020500000000
         end = start + 3000000000
         events = [
+            [start - 2, "container", "create", "b" * 64, None],
             [start - 1, "network", "connect", network["id"], "b" * 64],
             [start, "container", "start", "b" * 64, None],
+            [end - 1, "network", "disconnect", network["id"], "b" * 64],
             [end, "container", "die", "b" * 64, "0"],
         ]
         parameters = {
@@ -356,7 +364,7 @@ class MeasurementToolTests(unittest.TestCase):
             git_status=[],
             git_tracked_diff_sha256=hashlib.sha256(b"").hexdigest(),
             probe_sha256={
-                name: "a" * 64
+                name: hashlib.sha256(name.encode()).hexdigest()
                 for name in (
                     "run_benchmark.py",
                     "benchmark.py",
@@ -391,7 +399,10 @@ class MeasurementToolTests(unittest.TestCase):
                     "environment_sha256": "e" * 64,
                     "entrypoint": None,
                     "working_dir": "/app",
-                    "mounts": [],
+                    "mounts": [
+                        {"source": "/work/contracts", "target": "/contracts", "read_only": True},
+                        {"source": "/work/artifacts", "target": "/artifacts", "read_only": False},
+                    ],
                 },
             },
             attestation={
@@ -419,6 +430,16 @@ class MeasurementToolTests(unittest.TestCase):
                 },
             },
         )
+        from summarize_benchmark import summarize_records
+
+        expected = summarize_records(
+            run_id,
+            [rows[0], *stages, rows[-1]],
+            [json.loads(line) for line in stats_path.read_bytes().splitlines()],
+            metadata,
+        )
+        expected["attestation"] = "verified"
+        (run / "summary.json").write_text(json.dumps(expected))
         for field in (
             "git_status",
             "probe_sha256",
@@ -448,6 +469,7 @@ class MeasurementToolTests(unittest.TestCase):
             ("attestation.probe.events", [[]]),
             ("attestation.probe.id", "x" * 64),
             ("parameters.operations", 2),
+            ("configuration.probe_service.mounts", []),
             (
                 "configuration.declared_resource_limits.api-test",
                 {"limits": {"memory": "1073741824"}},

@@ -42,6 +42,10 @@ def used_memory_bytes(usage: str) -> int:
     return int(byte_count(used))
 
 
+def reject_constant(token: str) -> None:
+    raise ValueError(f"Invalid JSON number: {token}")
+
+
 def unique_fields(pairs: list) -> dict:
     result = dict(pairs)
     if len(result) != len(pairs):
@@ -51,7 +55,7 @@ def unique_fields(pairs: list) -> dict:
 
 def parse_jsonl(contents: bytes) -> list[dict]:
     return [
-        json.loads(line, object_pairs_hook=unique_fields)
+        json.loads(line, object_pairs_hook=unique_fields, parse_constant=reject_constant)
         for line in contents.decode("utf-8-sig").splitlines()
         if line.strip()
     ]
@@ -172,7 +176,7 @@ def summarize_records(
 
 
 def digest(value: str) -> bool:
-    return bool(re.fullmatch(r"[a-f0-9]{64}", value))
+    return bool(re.fullmatch(r"[a-f0-9]{64}", value)) and value != "0" * 64
 
 
 def nonempty(value: object) -> bool:
@@ -183,47 +187,26 @@ def validate_lifecycle(
     events: list, probe_id: str, network_id: str, finished: datetime
 ) -> tuple[int, int]:
     """The live runner and offline reader must agree on every event in the execution window."""
-    anchors: dict[str, list[int]] = {"start": [], "die": [], "connect": [], "disconnect": []}
-    require(isinstance(events, list), "events")
+    expected = [
+        ("container", "create", probe_id, None),
+        ("network", "connect", network_id, probe_id),
+        ("container", "start", probe_id, None),
+        ("network", "disconnect", network_id, probe_id),
+        ("container", "die", probe_id, "0"),
+    ]
+    require(isinstance(events, list) and len(events) == len(expected), "lifecycle anchors")
     previous = 0
-    for event in events:
-        instant, kind, action, actor, value = event
-        require(instant >= previous, "ordered lifecycle")
-        previous = instant
-        require(type(instant) is int and instant > 0 and digest(actor), "event identity")
-        if kind == "network":
-            require(
-                actor == network_id and action in {"connect", "disconnect"} and digest(value),
-                "network event",
-            )
-            if value == probe_id:
-                anchors[action].append(instant)
-        else:
-            require(kind == "container" and nonempty(action), "container event")
-            if actor == probe_id and action in {"start", "die"}:
-                require(value == ("0" if action == "die" else None), "probe exit event")
-                anchors[action].append(instant)
-    require(all(len(anchors[k]) == 1 for k in ("connect", "start", "die")), "lifecycle anchors")
-    start, end = anchors["start"][0], anchors["die"][0]
-    require(anchors["connect"][0] < start < end, "event order")
-    require(len(anchors["disconnect"]) <= 1, "network replacement")
-    for disconnected in anchors["disconnect"]:
+    for event, signature in zip(events, expected, strict=True):
         require(
-            disconnected > start and disconnected >= int(finished.timestamp() * 1e9),
-            "premature disconnect",
+            isinstance(event, (list, tuple)) and tuple(event[1:]) == signature,
+            "unexpected lifecycle event",
         )
-    for instant, kind, action, actor, value in events:
-        if start <= instant <= end:
-            if kind == "container":
-                require(actor == probe_id and action in {"start", "die"}, "runtime change")
-            else:
-                # The endpoint can disappear after process exit but before Docker emits die.
-                require(
-                    value == probe_id
-                    and action == "disconnect"
-                    and instant >= int(finished.timestamp() * 1e9),
-                    "network change",
-                )
+        instant = event[0]
+        require(type(instant) is int and instant > previous, "ordered lifecycle")
+        previous = instant
+    start, disconnected, end = (event[0] for event in events[2:])
+    finish_ns = int(finished.timestamp() * 1e9)
+    require(finish_ns <= disconnected and end <= finish_ns + 1_000_000_000, "Docker exit window")
     return start, end
 
 
@@ -323,6 +306,8 @@ def verify_configuration(meta: dict, proof: dict) -> list[str]:
     revisions = config["image_revisions_by_id"]
     repositories = config["image_repo_digests_by_id"]
     require(set(revisions) == set(repositories) == set(declared.values()), "image inventory")
+    require(set(names) <= set(declared) | {"migrate-test", "minio-init-test"}, "unknown service")
+    assigned = {}
     for service, identifier in declared.items():
         require(identifier.startswith("sha256:") and digest(identifier[7:]), "image ID")
         refs = repositories[identifier]
@@ -336,6 +321,11 @@ def verify_configuration(meta: dict, proof: dict) -> list[str]:
         if name is None:
             name = f"{meta['project']}-{service}"
         require(nonempty(name), "configured image")
+        for reference in (name, *refs):
+            require(
+                assigned.setdefault(reference, identifier) == identifier,
+                "conflicting image references",
+            )
         repository = name.split("@")[0]
         if ":" in repository.split("/")[-1]:
             repository = repository.rsplit(":", 1)[0]
@@ -382,7 +372,7 @@ def verify_configuration(meta: dict, proof: dict) -> list[str]:
             "fixture image/config",
         )
         require(type(item["restart_count"]) is int and item["restart_count"] >= 0, "restart count")
-        require(timestamp(item["started_at"]) <= timestamp(probe["started_at"]), "fixture startup")
+        require(timestamp(item["started_at"]) <= timestamp(meta["started_utc"]), "fixture startup")
         require(isinstance(item["addresses"], list) and item["addresses"], "fixture addresses")
         for address in item["addresses"]:
             require(
@@ -410,12 +400,15 @@ def verify_configuration(meta: dict, proof: dict) -> list[str]:
     )
     mounts = model["mounts"]
     require(
-        isinstance(mounts, list) and len({m["target"] for m in mounts}) == len(mounts), "mounts"
+        isinstance(mounts, list)
+        and len(mounts) == 2
+        and {m["target"] for m in mounts} == {"/contracts", "/artifacts"},
+        "mounts",
     )
     for mount in mounts:
         require(
             nonempty(mount["source"])
-            and (mount["target"] != "/contracts" or mount["read_only"] is True)
+            and mount["read_only"] is (mount["target"] == "/contracts")
             and mount["target"] in {"/contracts", "/artifacts"}
             and type(mount["read_only"]) is bool,
             "mount definition",
@@ -438,6 +431,7 @@ def verify_attestation(
     revision = metadata["git_sha"]
     require(
         re.fullmatch("(?:[a-f0-9]{40}|[a-f0-9]{64})", revision)
+        and revision != "0" * len(revision)
         and revision == proof["source_revision"],
         "source revision",
     )
@@ -467,11 +461,6 @@ def verify_attestation(
             metadata["configuration"]["declared_resource_limits"]["backend-test"],
             probe["resource_limits"],
         )
-        require(
-            metadata["batch_count"] == len({row["observed_utc"] for row in stats})
-            and type(metadata["batch_count"]) is int,
-            "batch count",
-        )
     else:
         require(
             not {"schema_version", "receipt_sha256", "batch_count"}.intersection(metadata)
@@ -489,7 +478,8 @@ def verify_attestation(
             "probe_identity.py",
             *({"evidence_contract.py"} if extended else set()),
         }
-        and all(map(digest, hashes.values())),
+        and all(map(digest, hashes.values()))
+        and len(set(hashes.values())) == len(hashes),
         "probe fingerprints",
     )
     require(metadata["metrics"] == METRICS, "metric definitions")
@@ -515,6 +505,8 @@ def verify_attestation(
     )
     require(
         int(timestamp(probe["started_at"]).timestamp() * 1e9) - 1000 <= start
+        and probe["events"][0][0]
+        >= int(timestamp(probe["started_at"]).timestamp() * 1e9) - 1_000_000_000
         and start <= int(finished.timestamp() * 1e9) + 1000
         and int(finished.timestamp() * 1e9) - 1000 <= end,
         "Docker lifecycle timestamps",
@@ -543,12 +535,25 @@ def verify_attestation(
         "event measurement window",
     )
     validate_stages(metadata["kind"], metadata["parameters"], benchmark)
-    validate_batches(metadata["configuration"], stats, first, last)
+    batches = validate_batches(
+        metadata["configuration"],
+        stats,
+        first,
+        last,
+        metadata["parameters"]["stats_interval_seconds"],
+    )
+    if extended:
+        require(
+            type(metadata["batch_count"]) is int and metadata["batch_count"] == batches,
+            "batch count",
+        )
 
 
-def summarize_run(run_dir: Path, *, publishing: bool = False, legacy: bool = False) -> dict:
+def _summarize_run(run_dir: Path, *, publishing: bool = False, legacy: bool = False) -> dict:
     metadata = json.loads(
-        (run_dir / "metadata.json").read_text(encoding="utf-8"), object_pairs_hook=unique_fields
+        (run_dir / "metadata.json").read_text(encoding="utf-8"),
+        object_pairs_hook=unique_fields,
+        parse_constant=reject_constant,
     )
     require(isinstance(metadata, dict), "metadata")
     if not legacy and metadata.get("status") != ("FAILED" if publishing else "PASS"):
@@ -574,7 +579,34 @@ def summarize_run(run_dir: Path, *, publishing: bool = False, legacy: bool = Fal
         metadata,
     )
     summary["attestation"] = "legacy-unverified" if legacy else "verified"
+    if not legacy and not publishing:
+        # The first archive format did not record the collector's batch count.
+        # Compare only after independently deriving every reported value from raw data.
+        archived = json.loads(
+            (run_dir / "summary.json").read_bytes(),
+            object_pairs_hook=unique_fields,
+            parse_constant=reject_constant,
+        )
+        require(
+            json.dumps(archived, sort_keys=True, allow_nan=False)
+            == json.dumps(summary, sort_keys=True, allow_nan=False),
+            "archived summary",
+        )
     return summary
+
+
+def summarize_run(run_dir: Path, *, publishing: bool = False, legacy: bool = False) -> dict:
+    try:
+        return _summarize_run(run_dir, publishing=publishing, legacy=legacy)
+    except (
+        KeyError,
+        TypeError,
+        IndexError,
+        AttributeError,
+        OverflowError,
+        FileNotFoundError,
+    ) as error:
+        raise ValueError(f"Malformed or incomplete benchmark evidence: {error}") from error
 
 
 def main() -> None:

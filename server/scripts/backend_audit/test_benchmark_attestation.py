@@ -83,10 +83,29 @@ class BenchmarkAttestationTests(unittest.TestCase):
                 "Actor": {"ID": PROBE_ID, "Attributes": {"exitCode": "0"}},
             },
         ]
+        events.insert(
+            0,
+            {
+                "Type": "container",
+                "Action": "create",
+                "timeNano": 1797026340900000000,
+                "Actor": {"ID": PROBE_ID, "Attributes": {}},
+            },
+        )
+        events.insert(
+            -1,
+            {
+                "Type": "network",
+                "Action": "disconnect",
+                "timeNano": 1797026343100000000,
+                "Actor": {"ID": NETWORK, "Attributes": {"container": PROBE_ID}},
+            },
+        )
+        events[-1]["timeNano"] += 1000000
         if fault == "missing-events":
-            events.pop(1)
+            events.pop(2)
         if fault == "missing-attachment":
-            events.pop(0)
+            events.pop(1)
         if fault == "api-restarted":
             events.insert(
                 1,
