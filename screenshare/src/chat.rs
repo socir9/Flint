@@ -1592,6 +1592,10 @@ impl ChatController {
             .rev()
             .find(|m| m.outgoing)
             .map(|m| m.id);
+        let last_read_outgoing = visible_messages.iter().rev().find(|m| {
+            m.outgoing && (self.backend.message_read(&self.active, m.id)
+                || self.read_messages.contains(&(self.active.clone(), m.id)))
+        }).map(|m| m.id);
         let mut group_start: Option<Message> = None;
         let mut previous_day = None;
         let today = chrono::Local::now().date_naive();
@@ -1646,18 +1650,13 @@ impl ChatController {
                     #[cfg(not(target_os = "android"))]
                     reply_key: reply_key.into(),
                     reply_label: reply_label.into(),
-                    receipt: if latest_outgoing == Some(m.id) {
-                        if self.backend.message_read(&self.active, m.id)
-                            || self.read_messages.contains(&(self.active.clone(), m.id))
-                        {
-                            "Read"
-                        } else {
-                            "Sent"
-                        }
+                    receipt: if last_read_outgoing == Some(m.id) {
+                        "Read"
+                    } else if latest_outgoing == Some(m.id) {
+                        "Sent"
                     } else {
                         ""
-                    }
-                    .into(),
+                    }.into(),
                     extra_attachments: stable_rows_tracking(
                         &old.map(|row| row.extra_attachments.clone()).unwrap_or_default(),
                         self.backend

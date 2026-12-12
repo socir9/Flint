@@ -39,6 +39,7 @@ class FlintActivity : ComponentActivity() {
         shareTicket = savedInstanceState?.getString("shareCall")?.let { it to savedInstanceState.getLong("shareGeneration") }
         window.decorView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateDrawerRegion() }
         setContent { FlintApp(model, ::setDrawerEdge) }
+        if (savedInstanceState == null) openMessageNotification(intent)
         startTestTone(intent)
     }
 
@@ -46,7 +47,12 @@ class FlintActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         model.answerFromNotification()
+        openMessageNotification(intent)
         startTestTone(intent)
+    }
+
+    private fun openMessageNotification(intent: Intent?) {
+        intent?.getStringExtra(MessageNotifier.CONVERSATION)?.let(model::openNotificationConversation)
     }
 
     private var tone: android.media.AudioTrack? = null

@@ -53,7 +53,7 @@ internal data class FlintState(
     val page: Page = Page.Home, val notice: String = "", val online: Boolean = false,
     val conversations: List<Conversation> = emptyList(), val active: Conversation? = null,
     val messages: List<ChatMessage> = emptyList(), val older: String = "", val loadingHistory: Boolean = false,
-    val historyError: Boolean = false,
+    val historyError: Boolean = false, val peerRead: MessagePosition? = null,
     val draft: Draft = Draft(), val sending: Set<String> = emptySet(), val importing: Set<String> = emptySet(),
     val search: List<SearchHit> = emptyList(), val searchTarget: String = "",
     val searchCursor: String = "", val searching: Boolean = false, val findingPeople: Boolean = false,
@@ -89,6 +89,10 @@ internal class FlintModel private constructor(
     val rememberedIdentifier: String get() = prefs.getString("loginIdentifier", "").orEmpty()
     val rememberSession: Boolean get() = prefs.getBoolean("rememberSession", true)
     private val incomingNotifier = IncomingCallNotifier(application)
+    private val messageNotifier = MessageNotifier(application)
+    private val readPositions = object : LruCache<String, MessagePosition>(128) {}
+    private val recentAlerts = object : LruCache<String, Unit>(256) {}
+    private var notificationConversation: String? = null
     private var notifiedIncoming = ""
     private val attachmentRevision = MutableStateFlow(0L)
     val attachmentChanges = attachmentRevision.asStateFlow()
@@ -241,17 +245,23 @@ internal class FlintModel private constructor(
                         }
                         if (foreground && batch.any { it.type.startsWith("friend.") || it.type == "connected" })
                             refreshFriends(report = false)
-                        val ids = batch.mapNotNullTo(linkedSetOf()) { it.messageId.takeIf(String::isNotEmpty) }
-                        val deleted = batch.filter { it.type == "message.deleted" }
+                        val updates = batch.filter { it.type != "read_state.updated" }
+                        updates.forEach(::notifyNewMessage)
+                        for (event in batch) {
+                            if (event.type == "read_state.updated") updatePeerRead(event)
+                        }
+                        if (updates.isEmpty()) return@collect
+                        val ids = updates.mapNotNullTo(linkedSetOf()) { it.messageId.takeIf(String::isNotEmpty) }
+                        val deleted = updates.filter { it.type == "message.deleted" }
                             .mapNotNullTo(hashSetOf()) { it.messageId.takeIf(String::isNotEmpty) }
                         if (deleted.isNotEmpty()) forgetDeletedMessages(deleted)
-                        val alteredAttachments = batch.filter { it.type == "message.updated" || it.type == "message.deleted" }
+                        val alteredAttachments = updates.filter { it.type == "message.updated" || it.type == "message.deleted" }
                             .mapNotNullTo(hashSetOf()) { it.messageId.takeIf(String::isNotEmpty) }
                         invalidateAttachmentCache(alteredAttachments)
-                        val resync = batch.any { it.type == "resync" }
-                        if (foreground || resync || batch.any { it.type.startsWith("call.") || it.type == "connected" }) {
+                        val resync = updates.any { it.type == "resync" }
+                        if (foreground || resync || updates.any { it.type.startsWith("call.") || it.type == "connected" }) {
                             synchronize(
-                                full = batch.any { !it.type.startsWith("message.") && !it.type.startsWith("reaction.") },
+                                full = updates.any { !it.type.startsWith("message.") && !it.type.startsWith("reaction.") },
                                 recoverHistory = resync, changedIds = ids
                             )
                         }
@@ -263,6 +273,51 @@ internal class FlintModel private constructor(
                 retry = (retry * 2).coerceAtMost(30_000L)
             }
         }
+    }
+
+    private fun notifyNewMessage(event: RealtimeEvent) {
+        if (event.type != "message.created") return
+        val user = current.user ?: return
+        val openConversation = current.active?.id.takeIf { foreground && current.page == Page.Chats }
+        if (!event.shouldNotify(user.id, openConversation, java.time.Instant.now())) return
+        if (recentAlerts.get(event.messageId) != null) return
+        recentAlerts.put(event.messageId, Unit)
+        val sender = current.conversations.firstOrNull {
+            it.id == event.conversationId && it.person.id == event.actorId
+        }?.person?.name
+        messageNotifier.show(event.conversationId, sender)
+    }
+
+    private suspend fun updatePeerRead(event: RealtimeEvent) {
+        val id = event.conversationId
+        val peer = current.conversations.firstOrNull { it.id == id }?.person
+            ?: current.active?.takeIf { it.id == id }?.person ?: return
+        if (event.actorId != peer.id || event.messageId.isEmpty()) return
+        val started = epoch
+        val marker = current.messages.firstOrNull { current.active?.id == id && it.id == event.messageId }
+            ?.position() ?: try {
+            val row = api.call("GET", "messages/${event.messageId}")
+            if (row.string("direct_conversation_id") != id) return
+            ChatMessage.from(row).position()
+        } catch (_: IOException) { return }
+        if (marker == null || epoch != started || readPositions.get(id)?.let { it >= marker } == true) return
+        readPositions.put(id, marker)
+        if (current.active?.id == id) current = current.copy(peerRead = marker)
+    }
+
+    fun openNotificationConversation(id: String) {
+        if (id.isEmpty()) return
+        notificationConversation = id
+        openQueuedConversation()
+    }
+
+    private fun openQueuedConversation() {
+        val id = notificationConversation ?: return
+        val conversation = current.conversations.firstOrNull { it.id == id } ?: return
+        notificationConversation = null
+        messageNotifier.cancel(id)
+        select(conversation)
+        page(Page.Chats)
     }
 
     private fun invalidateAttachmentCache(ids: Set<String>? = null) {
@@ -320,6 +375,7 @@ internal class FlintModel private constructor(
                 val conversations = api.conversations(user)
                 if (epoch != started) return
                 current = current.copy(conversations = conversations)
+                openQueuedConversation()
                 if (current.page == Page.Chats && current.active == null) conversations.firstOrNull()?.let(::select)
             }
             val invitations = try { api.callList() } catch (failure: HttpFailure) {
@@ -356,8 +412,8 @@ internal class FlintModel private constructor(
         val merged = mergeLatestPage(current.messages, latest.messages, latest.cursor, current.older)
         if (merged.messages !== current.messages || merged.older != current.older) {
             current = current.copy(messages = merged.messages, older = merged.older)
-            if (current.page == Page.Chats) markRead(active, merged.messages)
         }
+        markRead(active, merged.messages)
         if (needed.isEmpty() || epoch != started || conversationRevision != selected) return
         val updates = readCurrentHistory(active) { isCurrent ->
             recoverLoadedMessages(active, needed, latest.cursor, recoverHistory, isCurrent)
@@ -431,7 +487,12 @@ internal class FlintModel private constructor(
         invalidateAttachmentCache()
         current.media?.file?.let(::releaseViewerFile)
         uploaded.clear()
-        current = current.copy(user = null, busy = true, active = null, call = null, incoming = null, online = false,
+        readPositions.evictAll()
+        recentAlerts.evictAll()
+        notificationConversation = null
+        messageNotifier.clear()
+        lastRead = null
+        current = current.copy(peerRead = null, user = null, busy = true, active = null, call = null, incoming = null, online = false,
             conversations = emptyList(), messages = emptyList(), media = null, friends = emptyList(),
             search = emptyList(), contacts = emptyList(), requests = emptyList(), draft = Draft(), page = Page.Home, notice = "",
             searchCursor = "", searching = false, findingPeople = false, pendingFriends = emptySet(), addingFriends = emptySet(),
@@ -448,7 +509,11 @@ internal class FlintModel private constructor(
         cancelSearch()
         current = current.copy(page = page, notice = "", search = emptyList(), searchCursor = "",
             searching = false, findingPeople = false, friends = emptyList())
-        if (page == Page.Chats && current.active == null) current.conversations.firstOrNull()?.let(::select)
+        if (page == Page.Chats) {
+            val active = current.active
+            if (active == null) current.conversations.firstOrNull()?.let(::select)
+            else action(report = false) { markRead(active, current.messages) }
+        }
     }
     fun clearNotice() { current = current.copy(notice = "") }
 
@@ -457,7 +522,7 @@ internal class FlintModel private constructor(
         ++conversationRevision
         history?.cancel()
         current = current.copy(active = conversation, messages = emptyList(), older = "", loadingHistory = true,
-            historyError = false, draft = drafts[conversation.id] ?: Draft(), search = emptyList(), searchTarget = "")
+            historyError = false, peerRead = readPositions.get(conversation.id), draft = drafts[conversation.id] ?: Draft(), search = emptyList(), searchTarget = "")
         loadHistory(conversation, ++historyRevision)
     }
 
@@ -488,11 +553,14 @@ internal class FlintModel private constructor(
     }
 
     private suspend fun markRead(conversation: Conversation, messages: List<ChatMessage>) {
+        if (!foreground || current.page != Page.Chats || current.active?.id != conversation.id) return
         val id = messages.lastOrNull()?.id ?: return
+        messageNotifier.cancel(conversation.id)
         if (lastRead == id) return
+        val started = epoch
         api.call("PUT", "direct-conversations/${conversation.id}/read-state",
             JSONObject().put("last_read_message_id", id))
-        lastRead = id
+        if (epoch == started && current.active?.id == conversation.id) lastRead = id
     }
 
     fun older() {

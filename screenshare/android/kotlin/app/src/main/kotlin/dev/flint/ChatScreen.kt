@@ -85,7 +85,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun Avatar(person: Person, size: Int = 33) {
+internal fun Avatar(person: Person, size: Int = 33, showPresence: Boolean = true) {
     val model = LocalFlintModel.current
     val pixels = with(LocalDensity.current) { size.dp.roundToPx() }
     val image by produceState<Bitmap?>(null, person.avatar, pixels) {
@@ -105,9 +105,9 @@ internal fun Avatar(person: Person, size: Int = 33) {
             if (photo != null) Image(photo.asImageBitmap(), null, Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop, filterQuality = FilterQuality.High)
             else Text(person.name.take(1).uppercase(), color = MaterialTheme.colorScheme.onSecondaryContainer,
-                fontWeight = FontWeight.SemiBold)
+                fontWeight = FontWeight.SemiBold, fontSize = (size * 0.45f).sp)
         }
-        if (person.presence.isNotEmpty())
+        if (showPresence && person.presence.isNotEmpty())
             Box(Modifier.align(Alignment.BottomEnd).size(10.dp).background(dot, CircleShape)
                 .border(1.dp, MaterialTheme.colorScheme.background, CircleShape)
                 .semantics { contentDescription = person.presence.replaceFirstChar { it.uppercase() } })
@@ -183,6 +183,9 @@ private fun ConversationView(state: FlintState, model: FlintModel, palette: Chat
     }
     val reversed = remember(state.messages) { state.messages.asReversed() }
     val mostRecent = reversed.firstOrNull()
+    val receipts = remember(reversed, state.user?.id, state.peerRead) {
+        receiptMarkers(reversed, state.user?.id, state.peerRead)
+    }
     val showLatest by remember {
         derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 64 }
     }
@@ -228,6 +231,7 @@ private fun ConversationView(state: FlintState, model: FlintModel, palette: Chat
                     groupedBelow = sameMessageGroup(message, reversed.getOrNull(index - 1)),
                     selected = state.draft.quote?.id == message.id, highlighted = highlight?.id == message.id,
                     bubbleWidth, palette, model, audio, viewerId = state.user?.id, original = original,
+                    receipt = receipts[message.id], peer = state.active?.person,
                     clearHighlight = { if (highlight?.id == message.id) highlight = null })
             }
             if (state.older.isNotBlank()) item(key = "older") {
@@ -263,7 +267,7 @@ private fun MessageRow(
     message: ChatMessage, mine: Boolean,
     groupedAbove: Boolean, groupedBelow: Boolean, selected: Boolean, highlighted: Boolean,
     bubbleWidth: Dp, palette: ChatPalette, model: FlintModel, audio: ChatAudioPlayer, viewerId: String?, original: ChatMessage?,
-    clearHighlight: () -> Unit
+    receipt: MessageReceipt?, peer: Person?, clearHighlight: () -> Unit
 ) {
     val accent = MaterialTheme.colorScheme.primary
     if (message.deleted) {
@@ -279,6 +283,9 @@ private fun MessageRow(
         return
     }
     val end = mine
+    val largeEmoji = remember(message.body, message.attachments.isEmpty()) {
+        message.attachments.isEmpty() && isEmojiOnly(message.body)
+    }
     var options by remember { mutableStateOf(false) }
     var choosingReaction by remember { mutableStateOf(false) }
     var drag by remember { mutableFloatStateOf(0f) }
@@ -350,7 +357,8 @@ private fun MessageRow(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                         verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(message.body,
-                            fontSize = 17.sp, lineHeight = 22.sp, letterSpacing = 0.sp, color = palette.foreground)
+                            fontSize = if (largeEmoji) 36.sp else 17.sp, lineHeight = if (largeEmoji) 42.sp else 22.sp,
+                            letterSpacing = 0.sp, color = palette.foreground)
                         Text(if (message.edited) "edited  $time" else time, Modifier.align(Alignment.Bottom),
                             color = palette.muted, fontSize = 12.sp, lineHeight = 15.sp, letterSpacing = 0.sp)
                     }
@@ -368,6 +376,25 @@ private fun MessageRow(
                 Spacer(Modifier.height(2.dp))
                 MessageReactionChips(message.reactions, viewerId, end, palette,
                     onReact = { model.react(message, it) }, onChooseReaction = chooseReaction)
+            }
+            if (receipt != null) {
+                val status = when (receipt) {
+                    MessageReceipt.Read -> "Read by ${peer?.name.orEmpty()}"
+                    MessageReceipt.Delivered -> "Message delivered"
+                    MessageReceipt.Sent -> "Message sent"
+                }
+                Box(Modifier.padding(top = 5.dp, end = 5.dp).size(16.dp)
+                    .semantics { contentDescription = status }, contentAlignment = Alignment.Center) {
+                    if (receipt == MessageReceipt.Read && peer != null) {
+                        Avatar(peer, size = 16, showPresence = false)
+                    } else {
+                        Box(Modifier.fillMaxSize().border(1.5.dp, palette.muted, CircleShape),
+                            contentAlignment = Alignment.Center) {
+                            if (receipt != MessageReceipt.Sent)
+                                FlintIcon(R.drawable.flint_check, modifier = Modifier.size(11.dp), tint = palette.muted)
+                        }
+                    }
+                }
             }
             MessageActionMenu(
                 expanded = options, choosingReaction = choosingReaction, dismiss = { options = false },

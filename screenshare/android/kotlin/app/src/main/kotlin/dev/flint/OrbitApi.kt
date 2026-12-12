@@ -455,17 +455,7 @@ internal class OrbitApi(
                     android.util.Log.d("FlintEvents", "realtime type=$type sequence=${event.optLong("sequence")}")
                 }
                 if (type == "connection.heartbeat") webSocket.send(JSONObject().put("op", "heartbeat").toString())
-                val messageId = event.optJSONObject("data")?.let { data ->
-                    data.string("message_id").ifBlank { data.optJSONObject("message")?.string("id").orEmpty() }
-                }.orEmpty()
-                val update = when {
-                    type == "connection.ready" -> RealtimeEvent("connected")
-                    type == "connection.resync_required" -> RealtimeEvent("resync")
-                    type.startsWith("message.") || type.startsWith("reaction.") || type.startsWith("call.") ||
-                        type.startsWith("conversation.") || type.startsWith("friend.") || type == "user.profile_updated" ->
-                        RealtimeEvent(type, messageId)
-                    else -> null
-                }
+                val update = RealtimeEvent.from(event)
                 // Fence in-flight REST reads before this event can queue behind a
                 // history refresh or be acknowledged to the server.
                 when (type) {
@@ -517,4 +507,35 @@ internal fun InputStream.copyHashed(output: java.io.OutputStream, digest: Messag
 }
 
 /** A realtime event type plus the message it refers to, when the payload carries it. */
-internal data class RealtimeEvent(val type: String, val messageId: String = "")
+internal data class RealtimeEvent(
+    val type: String,
+    val messageId: String = "",
+    val conversationId: String = "",
+    val actorId: String = "",
+    val occurredAt: String = ""
+) {
+    companion object {
+        fun from(event: JSONObject): RealtimeEvent? {
+            val type = event.string("type")
+            val data = event.optJSONObject("data") ?: JSONObject()
+            if (type == "connection.ready") return RealtimeEvent("connected")
+            if (type == "connection.resync_required") return RealtimeEvent("resync")
+            if (type == "read_state.updated") return RealtimeEvent(
+                type, data.string("last_read_message_id"),
+                data.string("scope").takeIf { it.startsWith("d:") }?.removePrefix("d:").orEmpty(),
+                data.string("user_id")
+            )
+            if (type == "message.created") {
+                val message = data.optJSONObject("message") ?: JSONObject()
+                return RealtimeEvent(type, data.string("message_id").ifBlank { message.string("id") },
+                    message.string("direct_conversation_id"), message.string("author_id"), event.string("occurred_at"))
+            }
+            if (type.startsWith("message.") || type.startsWith("reaction.") || type.startsWith("call.") ||
+                type.startsWith("conversation.") || type.startsWith("friend.") || type == "user.profile_updated") {
+                val id = data.string("message_id").ifBlank { data.optJSONObject("message")?.string("id").orEmpty() }
+                return RealtimeEvent(type, id)
+            }
+            return null
+        }
+    }
+}

@@ -172,6 +172,8 @@ export component MessageRow inherits Rectangle {
     clip: true;
     in property <ChatMessage> message;
     in property <image> avatar;
+    in property <image> receipt-avatar;
+    in property <string> peer-name;
     in property <bool> avatar-has-picture: true;
     in property <string> avatar-initial;
     in property <string> self-name;
@@ -231,6 +233,7 @@ export component MessageRow inherits Rectangle {
     private property <bool> compact-grouped: root.message.grouped;
     private property <bool> visual-media: root.message.attachment-kind == "image" || root.message.attachment-kind == "video";
     private property <bool> file-only: root.message.attachment-kind == "file" && root.message.body == "" && root.message.extra-attachments.length == 0;
+    private property <length> emoji-time-space: root.message.emoji-only ? emoji-time.preferred-width + 8px : 0px;
     private property <bool> audio-only: root.message.attachment-kind == "audio" && root.message.body == "" && root.message.extra-attachments.length == 0;
     private property <bool> attachment-hovered: false;
     private property <bool> row-active: row-hover.has-hover || body.has-focus || root.attachment-hovered || row-menu.hovered || row-menu.focused || options.is-open;
@@ -245,7 +248,7 @@ export component MessageRow inherits Rectangle {
         x: root.align-right ? parent.width - self.width - (root.plain-message ? 94px : 110px) : 70px; y: 0px;
         width: min(208px, parent.width - 116px); height: 24px; spacing: 10px; alignment: root.align-right ? end : start;
         Text { min-width: 0px; overflow: elide; text: root.message.outgoing ? root.self-name : root.message.author; color: Theme.text; font-size: 14px; font-weight: 600; vertical-alignment: center; }
-        Text { horizontal-stretch: 0; text: root.message.time; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
+        Text { visible: !root.message.emoji-only; horizontal-stretch: 0; text: root.message.time; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
     }
     row-menu := IconButton {
         x: parent.width - 34px; y: root.compact-grouped ? bubble.y + 2px : 0px; width: 28px; height: 24px;
@@ -264,16 +267,33 @@ export component MessageRow inherits Rectangle {
         Rectangle { x: 0px; y: 0px; width: 3px; height: parent.height; background: Theme.accent; }
         Text { x: 10px; width: parent.width - 18px; height: parent.height; text: root.message.reply-label; color: Theme.muted; font-size: 12px; overflow: elide; vertical-alignment: center; }
     }
-    if root.message.receipt != "": MotionText {
-        x: bubble.x; y: bubble.y + bubble.height + 3px; width: bubble.width; height: 15px; text: root.message.receipt;
-        color: root.message.receipt == "Read" ? Theme.accent : Theme.muted; animate color { duration: 110ms; } font-size: 10px; horizontal-alignment: root.align-right ? right : left;
+    if root.message.receipt != "": Rectangle {
+        x: root.align-right ? bubble.x + bubble.width - self.width : bubble.x;
+        y: bubble.y + bubble.height + 3px; width: 15px; height: 15px;
+        border-radius: self.width / 2;
+        border-width: root.message.receipt == "Read" && root.receipt-avatar.width > 0 ? 0px : 1.5px;
+        border-color: Theme.muted;
+        clip: true;
+        accessible-role: image;
+        accessible-label: root.message.receipt == "Read" ? "Read by " + root.peer-name
+            : root.message.receipt == "Delivered" ? "Message delivered" : "Message sent";
+        Image {
+            visible: root.message.receipt == "Read" && root.receipt-avatar.width > 0;
+            width: parent.width; height: parent.height;
+            source: root.receipt-avatar; image-fit: cover; image-rendering: smooth;
+        }
+        Image {
+            visible: root.message.receipt == "Delivered" || (root.message.receipt == "Read" && root.receipt-avatar.width == 0);
+            x: 2px; y: 2px; width: 11px; height: 11px;
+            source: @image-url("icons/check.svg"); colorize: Theme.muted;
+        }
     }
     bubble := Rectangle {
         x: root.align-right ? parent.width - self.width - 94px : 70px; y: (root.compact-grouped ? 0px : 26px) + (root.message.reply-label != "" ? 34px : 0px);
-        width: min(parent.width - 104px, max(root.message.attachment-kind == "image" ? root.picture-width + 12px : root.audio-only ? 252px : root.message.attachment != "" ? 300px : root.message.emoji-only ? 0px : 110px, max(measure.preferred-width, root.message.emoji-images.length > 0 ? root.message.emoji-images.length * 40px - 8px : 0px) + 32px));
+        width: min(parent.width - 104px, max(root.message.attachment-kind == "image" ? root.picture-width + 12px : root.audio-only ? 252px : root.message.attachment != "" ? 300px : root.message.emoji-only ? 0px : 110px, max(measure.preferred-width, root.message.emoji-images.length > 0 ? root.message.emoji-images.length * 40px - 8px : 0px) + 32px + root.emoji-time-space));
         height: (root.file-only || root.audio-only ? 12px : max(root.plain-message ? 24px : 44px, body.height + (root.plain-message ? 4px : 26px))) + attachment-list.preferred-height + (root.message.edited ? 16px : 0px);
-        background: root.file-only || root.message.emoji-only || CustomTheme.borderless-messages ? transparent : root.message.outgoing ? Theme.accent.with-alpha(0.38) : Theme.surface;
-        border-radius: 12px; border-width: root.file-only || root.visual-media || root.message.emoji-only || CustomTheme.borderless-messages ? 0px : 1px;
+        background: root.file-only || CustomTheme.borderless-messages ? transparent : root.message.outgoing ? Theme.accent.with-alpha(0.38) : Theme.surface;
+        border-radius: 12px; border-width: root.file-only || root.visual-media || CustomTheme.borderless-messages ? 0px : 1px;
         border-color: root.message.outgoing ? Theme.accent.with-alpha(0.65) : Theme.line;
         TouchArea {
             pointer-event(event) => {
@@ -289,7 +309,7 @@ export component MessageRow inherits Rectangle {
                 if event.button == PointerEventButton.right && event.kind == PointerEventKind.down { options.show(); }
             }
             body := TextInput {
-                x: 0px; y: 0px; width: bubble.width - (root.plain-message ? 0px : 32px); height: root.message.body == "" ? 0px : max(self.preferred-height + 4px, root.message.emoji-images.length > 0 ? ceil(root.message.emoji-images.length / max(1, floor(self.width / 40px))) * 40px : 0px);
+                x: 0px; y: 0px; width: max(1px, bubble.width - (root.plain-message ? 0px : 32px) - root.emoji-time-space); height: root.message.body == "" ? 0px : max(self.preferred-height + 4px, root.message.emoji-images.length > 0 ? ceil(root.message.emoji-images.length / max(1, floor(self.width / 40px))) * 40px : 0px);
                 text: root.message.body; read-only: true; single-line: false; color: root.message.emoji-only && root.message.emoji-images.length > 0 ? transparent : Theme.text; font-size: root.message.emoji-only ? 32px : 16px; font-weight: 400; wrap: word-wrap; font-family: root.message.emoji-only ? (EmojiPicker.image-rendering ? "Flint Text Emoji" : "Flint Chat Emoji") : "Flint UI";
                 selection-background-color: Theme.accent; selection-foreground-color: Theme.on-accent;
                 cursor-position-changed(_) => {
@@ -321,6 +341,13 @@ export component MessageRow inherits Rectangle {
                 y: floor(index / max(1, floor(parent.width / 40px))) * 40px;
                 width: 40px; height: 40px; entry: item; glyph-size: 32px;
             }
+        }
+        emoji-time := Text {
+            visible: root.message.emoji-only;
+            width: self.preferred-width; height: 15px;
+            x: parent.width - (root.plain-message ? 0px : 12px) - self.width;
+            y: text-pointer.y + text-pointer.height - self.height;
+            text: root.message.time; color: Theme.muted; font-size: 12px;
         }
         attachment-list := VerticalLayout {
             x: 6px; y: root.file-only || root.audio-only ? 6px : text-pointer.y + body.height + 8px; width: parent.width - 12px; spacing: 6px;
@@ -738,7 +765,8 @@ export component ChatPanel inherits MotionEntrance {
                     react(id, emoji) => { if root.can-act-on-message(id) { root.react(id, emoji); } }
                     choose-reaction(id) => { if root.can-act-on-message(id) { root.reaction-id = id; root.emoji-open = false; } }
                     jump-reply(key) => { if root.can-act-on-message(message.id) { root.jump-to(root.active-id, key); } }
-                    message: message; avatar: message.outgoing ? root.self-avatar : root.active-avatar; self-name: root.self-name; avatar-initial: root.self-initial;
+                    message: message; avatar: message.outgoing ? root.self-avatar : root.active-avatar;
+                    receipt-avatar: root.active-avatar; peer-name: root.active-name; self-name: root.self-name; avatar-initial: root.self-initial;
                     viewport-bottom-y: history.absolute-position.y + history.height - parent.absolute-position.y;
                     reply(id) => { if root.can-act-on-message(id) { root.reply-message(id); composer.focus(); } }
                     edit(id) => { if root.can-act-on-message(id) { root.edit-message(id); composer.focus(); } }

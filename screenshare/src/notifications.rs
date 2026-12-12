@@ -13,16 +13,17 @@ const NOTIFICATION_GAIN: f32 = 0.45;
 /// Keep audio decoding and playback off the UI thread. The bounded queue and
 /// drain coalesce message bursts rather than stacking sounds over one another.
 pub fn setup(app: &crate::AppWindow, preferences: settings::Preferences) {
-    let (calls, incoming) = mpsc::sync_channel::<String>(8);
+    let (system, notifications) = mpsc::sync_channel::<(&str, String, u32)>(8);
     std::thread::spawn(move || {
-        while let Ok(caller) = incoming.recv() {
-            if let Err(error) = show_incoming(&caller) {
-                eprintln!("Incoming call notification unavailable: {error}");
+        while let Ok((title, body, expires)) = notifications.recv() {
+            if let Err(error) = show_system_notification(title, &body, expires) {
+                eprintln!("Flint system notification unavailable: {error}");
             }
         }
     });
+    let incoming = system.clone();
     setup_incoming(app, move |caller| {
-        let _ = calls.try_send(caller);
+        let _ = incoming.try_send(("Incoming call", format!("{caller} is calling"), 90));
     });
     let (sender, receiver) = mpsc::sync_channel::<(Option<PathBuf>, f32)>(1);
     std::thread::spawn(move || {
@@ -39,6 +40,7 @@ pub fn setup(app: &crate::AppWindow, preferences: settings::Preferences) {
     });
     let weak = app.as_weak();
     app.on_chat_notification(move || {
+        let _ = system.try_send(("New message", "You have a new Flint message.".into(), 10));
         if let Some(app) = weak.upgrade() {
             let volume = app.get_app_volume().clamp(0.0, 100.0) * NOTIFICATION_GAIN;
             if volume > 0.0 {
@@ -61,7 +63,7 @@ pub(crate) fn setup_incoming(app: &crate::AppWindow, dispatch: impl Fn(String) +
     });
 }
 
-fn show_incoming(caller: &str) -> std::io::Result<()> {
+fn show_system_notification(title: &str, body: &str, expires: u32) -> std::io::Result<()> {
     #[cfg(windows)]
     let mut command = {
         let mut command = crate::process::command("powershell");
@@ -74,28 +76,31 @@ New-ItemProperty -Path $key -Name DisplayName -Value 'Flint' -PropertyType Strin
 [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime] | Out-Null
 [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType=WindowsRuntime] | Out-Null
 $xml=New-Object Windows.Data.Xml.Dom.XmlDocument
-$xml.LoadXml('<toast><visual><binding template="ToastGeneric"><text>Incoming call</text><text/></binding></visual><audio silent="true"/></toast>')
-$xml.GetElementsByTagName('text').Item(1).InnerText=$env:FLINT_INCOMING_CALLER
+$xml.LoadXml('<toast><visual><binding template="ToastGeneric"><text/><text/></binding></visual><audio silent="true"/></toast>')
+$xml.GetElementsByTagName('text').Item(0).InnerText=$env:FLINT_NOTIFICATION_TITLE
+$xml.GetElementsByTagName('text').Item(1).InnerText=$env:FLINT_NOTIFICATION_BODY
 $toast=[Windows.UI.Notifications.ToastNotification]::new($xml)
-$toast.ExpirationTime=[DateTimeOffset]::Now.AddSeconds(90)
+$toast.ExpirationTime=[DateTimeOffset]::Now.AddSeconds([int]$env:FLINT_NOTIFICATION_EXPIRES)
 [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Flint').Show($toast)
 "#]);
-        command.env("FLINT_INCOMING_CALLER", format!("{caller} is calling"));
+        command.env("FLINT_NOTIFICATION_TITLE", title)
+            .env("FLINT_NOTIFICATION_BODY", body)
+            .env("FLINT_NOTIFICATION_EXPIRES", expires.to_string());
         command
     };
     #[cfg(not(windows))]
     let mut command = {
         let mut command = crate::process::command("notify-send");
-        let caller = caller
+        let body = body
             .replace('&', "&amp;")
             .replace('<', "&lt;")
             .replace('>', "&gt;");
         command.args([
             "--app-name=Flint",
-            "--expire-time=90000",
+            &format!("--expire-time={}", expires * 1000),
             "--",
-            "Incoming call",
-            &format!("{caller} is calling"),
+            title,
+            &body,
         ]);
         command
     };
