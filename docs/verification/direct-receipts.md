@@ -15,6 +15,8 @@ Oba klienty wysyłają potwierdzenia w tle i łączą oczekujące pozycje w obr�
 
 Po zmianie wersji oba systemy nie trafiły w cache. [Windows](https://github.com/socir9/OrbitChat/actions/runs/48979091073/job/150647335633) kompilował 509 pakietów przez 20 min 28 s. [Linux](https://github.com/socir9/OrbitChat/actions/runs/48981779481/job/150656095344) po testach zgłosił 39 MB wolnego miejsca i błąd zapisu cache. PR korzysta z klucza zapasowego dla danego systemu i toolchainu. Tylko push na integration zapisuje cache po odjęciu produktów czterech lokalnych pakietów. Porównanie YAML przed i po potwierdziło niezmienione komendy testowe obu systemów. Nowszy przebieg tego samego PR zastępuje starszy.
 
+[Próba odtworzenia pełnego cache na Ubuntu](https://github.com/socir9/OrbitChat/actions/runs/48985493862/job/150667921587) zakończyła się błędem braku miejsca. Linux akceptuje teraz wyłącznie nowy format po usunięciu produktów projektu, bez rozpakowanych źródeł rejestru. W razie braku rezerwy miejsca pomija zapis. Sprawdzono składnię Bash i zgodność kroków testowych z pierwotnym workflow.
+
 ## Test Evidence
 
 ```json
