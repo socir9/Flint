@@ -18,8 +18,9 @@ Alembic commits schema changes per revision. If a downgrade stops at the zero-by
 attachment constraint, inspect the current revision and recover with `alembic upgrade head`.
 Keep the API and multipart workers stopped during the downgrade. Revision 0019 refuses
 to roll back while any multipart completion still needs reconciliation. If it refuses,
-stay on 0019 and resume reconciliation with the matching API and worker. A missing object
-at a single HEAD request does not settle a completion that was already sent to storage.
+use the [multipart forward recovery procedure](multipart-recovery.md) to restore service
+on 0019 with the matching API and worker. Repeated negative HEAD responses cannot
+prove that an earlier completion has settled. The guard can remain active indefinitely.
 
 `compose.integration.yaml` is only a local host-to-container test override. It changes the CORS
 origin and network reachability for the headless production-renderer test and must not be used as
