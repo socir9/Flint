@@ -362,8 +362,8 @@ impl Hub {
             .lock()
             .unwrap()
             .entry(scope)
-            .and_modify(|old| *old = (*old).max(target.created_at))
-            .or_insert(target.created_at);
+            .and_modify(|old| *old = (*old).max((target.created_at, target.id)))
+            .or_insert((target.created_at, target.id));
         let own = self.current_user().map(|u| u.id);
         let identities = self.identities.lock().unwrap();
         let remote = self.remote_messages.lock().unwrap();
@@ -372,7 +372,7 @@ impl Hub {
             .filter(|m| {
                 m.direct_conversation_id == Some(scope)
                     && m.author_id == own
-                    && m.created_at <= target.created_at
+                    && (m.created_at, m.id) <= (target.created_at, target.id)
             })
             .filter_map(|m| identities.by_server.get(&m.id).copied())
             .collect();

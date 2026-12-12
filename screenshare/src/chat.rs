@@ -252,6 +252,7 @@ mod message_group_tests {
 /// Events accepted from a future network worker. The UI thread applies them.
 #[derive(Clone, Debug)]
 pub enum ChatEvent {
+    DeliveryChanged,
     TypingChanged {
         contact_id: String,
         typing: bool,
@@ -434,6 +435,9 @@ pub trait ChatBackend {
     #[cfg(not(target_os = "android"))]
     fn reply_key(&self, conversation: &str, id: i32) -> Option<String> {
         self.reply_to(conversation, id).and_then(|reply| self.message_key(conversation, reply))
+    }
+    fn message_delivered(&self, _conversation: &str, _id: i32) -> bool {
+        false
     }
     fn message_read(&self, _conversation: &str, _id: i32) -> bool {
         false
@@ -859,7 +863,7 @@ impl ChatBackend for DemoBackend {
 
     fn apply_event(&mut self, event: ChatEvent) -> Result<(), String> {
         match event {
-            ChatEvent::TypingChanged { .. } | ChatEvent::MessagesRead { .. } => {}
+            ChatEvent::DeliveryChanged | ChatEvent::TypingChanged { .. } | ChatEvent::MessagesRead { .. } => {}
             ChatEvent::ProfileImageShared(_)
             | ChatEvent::FriendRequests(_)
             | ChatEvent::OwnProfileImages { .. }
@@ -1653,7 +1657,7 @@ impl ChatController {
                     receipt: if last_read_outgoing == Some(m.id) {
                         "Read"
                     } else if latest_outgoing == Some(m.id) {
-                        "Sent"
+                        if self.backend.message_delivered(&self.active, m.id) { "Delivered" } else { "Sent" }
                     } else {
                         ""
                     }.into(),

@@ -8139,6 +8139,203 @@ paths:
                   code: request_too_large
                   message: Request body is too large
                   request_id: 019f5b20-0000-7000-8000-000000000001
+  /direct-conversations/{conversation_id}/delivery:
+    put:
+      summary: Deliver Direct
+      operationId: directDelivery
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: conversation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Conversation Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryAck'
+            example:
+              message_id: 019f5b20-0000-7000-8000-000000000001
+      responses:
+        '204':
+          description: Successful Response
+        '400':
+          description: Invalid pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: invalid_request
+                  message: Invalid pagination cursor
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Message authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Message authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Message or target not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Message or target not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Idempotency or message-state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Idempotency or message-state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /direct-conversations/{conversation_id}/receipts:
+    get:
+      summary: Direct Receipts
+      operationId: directReceipts
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: conversation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Conversation Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipts'
+              example:
+                user_id: 019f5b20-0000-7000-8000-000000000001
+                delivered:
+                  message_id: 019f5b20-0000-7000-8000-000000000001
+                  created_at: '2026-07-13T10:00:00Z'
+                read:
+                  message_id: 019f5b20-0000-7000-8000-000000000001
+                  created_at: '2026-07-13T10:00:00Z'
+        '400':
+          description: Invalid pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: invalid_request
+                  message: Invalid pagination cursor
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Message authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Message authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Message or target not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Message or target not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Idempotency or message-state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Idempotency or message-state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
   /uploads/prepare:
     post:
       tags:
@@ -10598,6 +10795,16 @@ components:
       required:
       - status
       title: ComponentHealth
+    DeliveryAck:
+      properties:
+        message_id:
+          type: string
+          format: uuid
+          title: Message Id
+      type: object
+      required:
+      - message_id
+      title: DeliveryAck
     DirectCallCommand:
       properties:
         call_id:
@@ -11913,6 +12120,21 @@ components:
       - mode
       - etag
       title: PlaybackMetadataResponse
+    Position:
+      properties:
+        message_id:
+          type: string
+          format: uuid
+          title: Message Id
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - message_id
+      - created_at
+      title: Position
     PresencePreference:
       type: string
       enum:
@@ -12103,6 +12325,26 @@ components:
       required:
       - last_read_message_id
       title: ReadStateUpdate
+    Receipts:
+      properties:
+        user_id:
+          type: string
+          format: uuid
+          title: User Id
+        delivered:
+          anyOf:
+          - $ref: '#/components/schemas/Position'
+          - type: 'null'
+        read:
+          anyOf:
+          - $ref: '#/components/schemas/Position'
+          - type: 'null'
+      type: object
+      required:
+      - user_id
+      - delivered
+      - read
+      title: Receipts
     RegisterRequest:
       properties:
         username:

@@ -13,7 +13,8 @@ internal fun ChatMessage.position(): MessagePosition? =
 internal enum class MessageReceipt { Sent, Delivered, Read }
 
 internal fun receiptMarkers(
-    newestFirst: List<ChatMessage>, userId: String?, peerRead: MessagePosition?
+    newestFirst: List<ChatMessage>, userId: String?, peerRead: MessagePosition?,
+    delivered: MessagePosition? = null
 ): Map<String, MessageReceipt> {
     if (userId == null) return emptyMap()
     val latest = newestFirst.firstOrNull { it.author == userId && !it.deleted } ?: return emptyMap()
@@ -23,7 +24,10 @@ internal fun receiptMarkers(
         }
     }
     return buildMap {
-        if (latest.id != lastRead?.id) put(latest.id, MessageReceipt.Sent)
+        if (latest.id != lastRead?.id) {
+            val received = delivered != null && latest.position()?.let { it <= delivered } == true
+            put(latest.id, if (received) MessageReceipt.Delivered else MessageReceipt.Sent)
+        }
         lastRead?.let { put(it.id, MessageReceipt.Read) }
     }
 }

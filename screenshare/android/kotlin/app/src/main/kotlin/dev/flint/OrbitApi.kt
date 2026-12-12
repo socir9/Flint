@@ -520,6 +520,10 @@ internal data class RealtimeEvent(
             val data = event.optJSONObject("data") ?: JSONObject()
             if (type == "connection.ready") return RealtimeEvent("connected")
             if (type == "connection.resync_required") return RealtimeEvent("resync")
+            if (type == "conversation.updated" && data.has("last_delivered_message_id")) return RealtimeEvent(
+                "delivery.updated", data.string("last_delivered_message_id"),
+                data.string("conversation_id"), data.string("user_id")
+            )
             if (type == "read_state.updated") return RealtimeEvent(
                 type, data.string("last_read_message_id"),
                 data.string("scope").takeIf { it.startsWith("d:") }?.removePrefix("d:").orEmpty(),

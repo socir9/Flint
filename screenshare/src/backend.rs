@@ -290,7 +290,8 @@ pub struct Hub {
     allowed_call: Mutex<Option<Uuid>>,
     revisions: Mutex<MessageRevisions>,
     remote_messages: Mutex<HashMap<Uuid, models::Message>>,
-    peer_read: Mutex<HashMap<Uuid, chrono::DateTime<chrono::Utc>>>,
+    peer_read: Mutex<HashMap<Uuid, (chrono::DateTime<chrono::Utc>, Uuid)>>,
+    delivered: Mutex<HashMap<Uuid, (chrono::DateTime<chrono::Utc>, Uuid)>>,
     downloads: Mutex<HashMap<Uuid, CancellationToken>>,
     playback: Mutex<Option<(Uuid, Uuid, screenshare::network::api::RamPlayback)>>,
     history: Mutex<HashMap<Uuid, HistoryCursor>>,
@@ -370,6 +371,7 @@ impl Hub {
             allowed_call: Mutex::new(None),
             revisions: Mutex::new(MessageRevisions::default()),
             remote_messages: Mutex::new(HashMap::new()),
+            delivered: Mutex::new(HashMap::new()),
             peer_read: Mutex::new(HashMap::new()),
             downloads: Mutex::new(HashMap::new()),
             playback: Mutex::new(None),
@@ -1033,6 +1035,7 @@ impl Hub {
         *self.revisions.lock().unwrap() = MessageRevisions::default();
         self.remote_messages.lock().unwrap().clear();
         self.peer_read.lock().unwrap().clear();
+        self.delivered.lock().unwrap().clear();
         self.history.lock().unwrap().clear();
         *self.allowed_call.lock().unwrap() = None;
         *self.call.lock().unwrap() = None;
@@ -1199,6 +1202,7 @@ impl Hub {
                     },
                 );
             }
+            let mut received = None;
             for message in history.items.into_iter().rev() {
                 if message.is_deleted || message.deleted_at.is_some() {
                     // Canonical tombstones must also suppress old creation
@@ -1219,7 +1223,19 @@ impl Hub {
                     self.upsert_message(epoch, message.clone())?;
                 }
                 messages.push(self.message(epoch, message.clone())?);
+                if message.author_id == Some(peer.id) && message.direct_conversation_id == Some(conversation.id) {
+                    received = Some(message.id);
+                }
                 history_remote.push(message);
+            }
+            if let Some(id) = received {
+                self.acknowledge_dm(epoch, conversation.id, id).await;
+            }
+            if let Ok(data) = api.get::<Value>(&format!("direct-conversations/{}/receipts", conversation.id)).await {
+                if data["user_id"] == peer.id.to_string() {
+                    self.advance_marker(epoch, conversation.id, &data["delivered"], "message_id", false);
+                    self.advance_marker(epoch, conversation.id, &data["read"], "message_id", true);
+                }
             }
             let ticket = self
                 .reconciliation
@@ -1502,6 +1518,24 @@ impl Hub {
         }
         Ok(())
     }
+    async fn acknowledge_dm(&self, epoch: u64, scope: Uuid, id: Uuid) {
+        // A subsequent snapshot retries the newest incoming watermark.
+        let _ = self.api.scoped(epoch).request::<Value>(
+            Method::PUT, &format!("direct-conversations/{scope}/delivery"),
+            Some(json!({"message_id":id})), None,
+        ).await;
+    }
+
+    fn advance_marker(&self, epoch: u64, scope: Uuid, data: &Value, key: &str, read: bool) {
+        let Ok(id) = serde_json::from_value::<Uuid>(data[key].clone()) else { return };
+        let Ok(time) = serde_json::from_value::<chrono::DateTime<chrono::Utc>>(data["created_at"].clone()) else { return };
+        let Ok(_guard) = self.account_apply(epoch) else { return };
+        let markers = if read { &self.peer_read } else { &self.delivered };
+        markers.lock().unwrap().entry(scope)
+            .and_modify(|old| *old = (*old).max((time, id)))
+            .or_insert((time, id));
+    }
+
     async fn remote_event(
         self: &Arc<Self>,
         epoch: u64,
@@ -1572,7 +1606,11 @@ impl Hub {
                             )?;
                         }
                     }
+                    let id = message.id;
                     self.upsert_message(epoch, message)?;
+                    if let Some(dm) = scope.filter(|_| incoming_new) {
+                        self.acknowledge_dm(epoch, dm, id).await;
+                    }
                 }
             }
             "message.deleted" => {
@@ -1628,6 +1666,17 @@ impl Hub {
                                 typing: envelope.kind == "typing.started",
                             },
                         );
+                    }
+                }
+            }
+            "conversation.updated" if envelope.data.get("last_delivered_message_id").is_some() => {
+                if let (Ok(scope), Ok(user)) = (
+                    serde_json::from_value::<Uuid>(envelope.data["conversation_id"].clone()),
+                    serde_json::from_value::<Uuid>(envelope.data["user_id"].clone()),
+                ) {
+                    if self.peers.lock().unwrap().get(&scope) == Some(&user) {
+                        self.advance_marker(epoch, scope, &envelope.data, "last_delivered_message_id", false);
+                        self.emit(epoch, ChatEvent::DeliveryChanged);
                     }
                 }
             }
@@ -2763,7 +2812,7 @@ impl ChatBackend for ChatAdapter {
     }
     fn apply_event(&mut self, event: ChatEvent) -> Result<(), String> {
         match event {
-            ChatEvent::TypingChanged { .. } | ChatEvent::MessagesRead { .. } => {}
+            ChatEvent::DeliveryChanged | ChatEvent::TypingChanged { .. } | ChatEvent::MessagesRead { .. } => {}
             ChatEvent::ProfileImageShared(_)
             | ChatEvent::FriendRequests(_)
             | ChatEvent::OwnProfileImages { .. }
@@ -3322,6 +3371,24 @@ impl ChatBackend for ChatAdapter {
             .ok_or("Realtime unavailable.")?;
         commands.try_send(json!({"op": if typing {"typing.start"} else {"typing.stop"}, "conversation_id": scope})).map_err(|_| "Typing update queue is busy.".into())
     }
+    fn message_delivered(&self, conversation: &str, id: i32) -> bool {
+        let Ok(scope) = Uuid::parse_str(conversation) else {
+            return false;
+        };
+        let Ok(server) = self.hub.identities.lock().unwrap().server(id, scope) else {
+            return false;
+        };
+        let cutoff = self.hub.delivered.lock().unwrap().get(&scope).copied();
+        let own = self.hub.current_user().map(|u| u.id);
+        self.hub
+            .remote_messages
+            .lock()
+            .unwrap()
+            .get(&server)
+            .is_some_and(|message| {
+                message.author_id == own && cutoff.is_some_and(|time| (message.created_at, message.id) <= time)
+            })
+    }
     fn message_read(&self, conversation: &str, id: i32) -> bool {
         let Ok(scope) = Uuid::parse_str(conversation) else {
             return false;
@@ -3337,7 +3404,7 @@ impl ChatBackend for ChatAdapter {
             .unwrap()
             .get(&server)
             .is_some_and(|message| {
-                message.author_id == own && cutoff.is_some_and(|time| message.created_at <= time)
+                message.author_id == own && cutoff.is_some_and(|time| (message.created_at, message.id) <= time)
             })
     }
     fn reply_to(&self, conversation: &str, id: i32) -> Option<i32> {
@@ -3876,6 +3943,11 @@ mod tests {
             )
             .await
             .unwrap();
+            assert!(!adapter.message_read(&scope.to_string(), ui));
+            hub.remote_event(0, &event("conversation.updated", peer, json!({
+                "conversation_id":scope, "last_delivered_message_id":reply.id, "created_at":reply.created_at
+            }))).await.unwrap();
+            assert!(adapter.message_delivered(&scope.to_string(), ui));
             assert!(!adapter.message_read(&scope.to_string(), ui));
             hub.remote_event(
                 0,

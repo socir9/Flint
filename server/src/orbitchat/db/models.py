@@ -365,6 +365,8 @@ class DirectCall(Base):
 
 
 class DirectConversationParticipant(Base):
+    delivered_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True))
+    delivered_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     __tablename__ = "direct_conversation_participants"
 
     conversation_id: Mapped[UUID] = mapped_column(

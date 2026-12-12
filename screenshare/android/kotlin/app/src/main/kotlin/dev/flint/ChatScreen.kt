@@ -189,8 +189,8 @@ private fun ConversationView(state: FlintState, model: FlintModel, palette: Chat
     }
     val reversed = remember(state.messages) { state.messages.asReversed() }
     val mostRecent = reversed.firstOrNull()
-    val receipts = remember(reversed, state.user?.id, state.peerRead) {
-        receiptMarkers(reversed, state.user?.id, state.peerRead)
+    val receipts = remember(reversed, state.user?.id, state.peerRead, state.delivered) {
+        receiptMarkers(reversed, state.user?.id, state.peerRead, state.delivered)
     }
     val showLatest by remember {
         derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 64 }

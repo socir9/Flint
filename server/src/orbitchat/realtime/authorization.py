@@ -69,7 +69,8 @@ async def event_allowed(session: AsyncSession, user_id: UUID, event: RealtimeEve
         }
         return True
     protected = event.type.startswith(("message.", "reaction.", "typing.", "channel.")) or (
-        event.type in {"read_state.updated", "voice_channel.membership_changed"}
+        (event.type == "conversation.updated" and "last_delivered_message_id" in data)
+        or event.type in {"read_state.updated", "voice_channel.membership_changed"}
     )
     if not protected:
         return True

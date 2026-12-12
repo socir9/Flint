@@ -14,6 +14,9 @@ class ChatReceiptsTest {
         val peer = message("b", "peer", now)
         val newer = message("c", "me", now)
         val rows = listOf(newer, peer, older)
+        assertEquals(MessageReceipt.Delivered, receiptMarkers(rows, "me", null, newer.position())["c"])
+        assertEquals(MessageReceipt.Read, receiptMarkers(rows, "me", newer.position(), newer.position())["c"])
+        assertEquals(MessageReceipt.Sent, receiptMarkers(rows, "me", null, older.position())["c"])
         assertEquals(mapOf("c" to MessageReceipt.Sent), receiptMarkers(rows, "me", null))
         assertEquals(mapOf("a" to MessageReceipt.Read, "c" to MessageReceipt.Sent),
             receiptMarkers(rows, "me", peer.position()))
