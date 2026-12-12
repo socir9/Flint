@@ -512,7 +512,8 @@ internal data class RealtimeEvent(
     val messageId: String = "",
     val conversationId: String = "",
     val actorId: String = "",
-    val occurredAt: String = ""
+    val occurredAt: String = "",
+    val createdAt: String = ""
 ) {
     companion object {
         fun from(event: JSONObject): RealtimeEvent? {
@@ -532,7 +533,7 @@ internal data class RealtimeEvent(
             if (type == "message.created") {
                 val message = data.optJSONObject("message") ?: JSONObject()
                 return RealtimeEvent(type, data.string("message_id").ifBlank { message.string("id") },
-                    message.string("direct_conversation_id"), message.string("author_id"), event.string("occurred_at"))
+                    message.string("direct_conversation_id"), message.string("author_id"), event.string("occurred_at"), message.string("created_at"))
             }
             if (type.startsWith("message.") || type.startsWith("reaction.") || type.startsWith("call.") ||
                 type.startsWith("conversation.") || type.startsWith("friend.") || type == "user.profile_updated") {

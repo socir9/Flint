@@ -7,6 +7,10 @@ Część #252. Android i desktop rozróżniają przyjęcie przez serwer, dostarc
 - Migracja 20261212_0020 dodaje dwie opcjonalne kolumny. Po zapisaniu znaczników downgrade jest blokowany. Zachować schemat i dane, stosować zgodny proces oraz odzyskiwanie w przód. Przed aktywacją funkcji wymagane osobne wdrożenie backendu z migracją.
 - Numer klienta 0.2.33, Android dev.flint 20233. Bez publikacji plików i zmian produkcji.
 
+### Seria zdarzeń WebSocket
+
+Oba klienty wysyłają potwierdzenia w tle i łączą oczekujące pozycje w obrębie sesji i rozmowy. Próba desktopowa blokuje odpowiedź na PUT do czasu przetworzenia 128 wiadomości i zdarzenia połączenia. Wymaga najwyższej pozycji i maksymalnie dwóch żądań. Po pierwszej poprawce lokalny test kontrolowanych opóźnień przekroczył czas oczekiwania. Blokada HTTP dotyczy teraz tylko próby serii, a test opóźnień czeka na zakończenie pracy przed opróżnieniem semafora.
+
 ## Test Evidence
 
 ```json
@@ -37,11 +41,11 @@ Część #252. Android i desktop rozróżniają przyjęcie przez serwer, dostarc
       "platform": "Windows",
       "area": "client",
       "kind": "automated",
-      "command": "cargo test --manifest-path screenshare/Cargo.toml --locked -p screenshare --bin screenshare gui_zip_reply_typing_receipts",
+      "command": "cargo test --manifest-path screenshare/Cargo.toml --locked -p screenshare --bin screenshare",
       "environment": "Windows headless",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "desktop2.log (local, 1 passed)"
+      "artifact": "bin-final.log (local, 124 passed)"
     },
     {
       "platform": "Windows",
@@ -51,7 +55,18 @@ Część #252. Android i desktop rozróżniają przyjęcie przez serwer, dostarc
       "environment": "screenshare/android/kotlin, JDK 17, Gradle 8.11.1",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "android.log and JUnit (local, 39 passed)"
+      "artifact": "android2.log and JUnit (local, 39 passed)"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "environment": "GitHub Actions, ec306582 (superseded)",
+      "command": "cargo +1.98.0 test --workspace --locked --manifest-path screenshare/Cargo.toml --all-targets",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "https://github.com/socir9/OrbitChat/actions/runs/48979091073/job/150647335633",
+      "reason": "Synchroniczne oczekiwanie na PUT spowolniło odbiór zdarzeń. Test odczytał 23 ze 128 wiadomości."
     }
   ],
   "limitations": [

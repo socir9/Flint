@@ -292,6 +292,7 @@ pub struct Hub {
     remote_messages: Mutex<HashMap<Uuid, models::Message>>,
     peer_read: Mutex<HashMap<Uuid, (chrono::DateTime<chrono::Utc>, Uuid)>>,
     delivered: Mutex<HashMap<Uuid, (chrono::DateTime<chrono::Utc>, Uuid)>>,
+    delivery_queue: Arc<Mutex<HashMap<(u64, Uuid), (chrono::DateTime<chrono::Utc>, Uuid)>>>,
     downloads: Mutex<HashMap<Uuid, CancellationToken>>,
     playback: Mutex<Option<(Uuid, Uuid, screenshare::network::api::RamPlayback)>>,
     history: Mutex<HashMap<Uuid, HistoryCursor>>,
@@ -372,6 +373,7 @@ impl Hub {
             revisions: Mutex::new(MessageRevisions::default()),
             remote_messages: Mutex::new(HashMap::new()),
             delivered: Mutex::new(HashMap::new()),
+            delivery_queue: Arc::default(),
             peer_read: Mutex::new(HashMap::new()),
             downloads: Mutex::new(HashMap::new()),
             playback: Mutex::new(None),
@@ -1036,6 +1038,7 @@ impl Hub {
         self.remote_messages.lock().unwrap().clear();
         self.peer_read.lock().unwrap().clear();
         self.delivered.lock().unwrap().clear();
+        self.delivery_queue.lock().unwrap().clear();
         self.history.lock().unwrap().clear();
         *self.allowed_call.lock().unwrap() = None;
         *self.call.lock().unwrap() = None;
@@ -1224,12 +1227,12 @@ impl Hub {
                 }
                 messages.push(self.message(epoch, message.clone())?);
                 if message.author_id == Some(peer.id) && message.direct_conversation_id == Some(conversation.id) {
-                    received = Some(message.id);
+                    received = Some((message.created_at, message.id));
                 }
                 history_remote.push(message);
             }
             if let Some(id) = received {
-                self.acknowledge_dm(epoch, conversation.id, id).await;
+                self.queue_delivery(epoch, conversation.id, id);
             }
             if let Ok(data) = api.get::<Value>(&format!("direct-conversations/{}/receipts", conversation.id)).await {
                 if data["user_id"] == peer.id.to_string() {
@@ -1518,12 +1521,35 @@ impl Hub {
         }
         Ok(())
     }
-    async fn acknowledge_dm(&self, epoch: u64, scope: Uuid, id: Uuid) {
-        // A subsequent snapshot retries the newest incoming watermark.
-        let _ = self.api.scoped(epoch).request::<Value>(
-            Method::PUT, &format!("direct-conversations/{scope}/delivery"),
-            Some(json!({"message_id":id})), None,
-        ).await;
+    // One in-flight PUT per session and chat. Never hold the socket reader
+    // behind HTTP. A later snapshot retries the watermark after transport loss.
+    fn queue_delivery(&self, epoch: u64, scope: Uuid, position: (chrono::DateTime<chrono::Utc>, Uuid)) {
+        let Ok(_guard) = self.account_apply(epoch) else { return };
+        let queue = self.delivery_queue.clone();
+        let key = (epoch, scope);
+        {
+            let mut pending = queue.lock().unwrap();
+            if let Some(latest) = pending.get_mut(&key) {
+                *latest = (*latest).max(position);
+                return;
+            }
+            pending.insert(key, position);
+        }
+        let api = self.api.scoped(epoch);
+        self.runtime.spawn(async move {
+            loop {
+                let Some(sent) = queue.lock().unwrap().get(&key).copied() else { return };
+                let _ = api.request::<Value>(
+                    Method::PUT, &format!("direct-conversations/{scope}/delivery"),
+                    Some(json!({"message_id":sent.1})), None,
+                ).await;
+                let mut pending = queue.lock().unwrap();
+                if pending.get(&key) == Some(&sent) {
+                    pending.remove(&key);
+                    return;
+                }
+            }
+        });
     }
 
     fn advance_marker(&self, epoch: u64, scope: Uuid, data: &Value, key: &str, read: bool) {
@@ -1606,10 +1632,10 @@ impl Hub {
                             )?;
                         }
                     }
-                    let id = message.id;
+                    let position = (message.created_at, message.id);
                     self.upsert_message(epoch, message)?;
                     if let Some(dm) = scope.filter(|_| incoming_new) {
-                        self.acknowledge_dm(epoch, dm, id).await;
+                        self.queue_delivery(epoch, dm, position);
                     }
                 }
             }

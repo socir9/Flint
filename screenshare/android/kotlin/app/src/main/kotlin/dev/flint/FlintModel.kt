@@ -90,6 +90,7 @@ internal class FlintModel private constructor(
     val rememberSession: Boolean get() = prefs.getBoolean("rememberSession", true)
     private val incomingNotifier = IncomingCallNotifier(application)
     private val messageNotifier = MessageNotifier(application)
+    private val pendingDelivery = mutableMapOf<String, MessagePosition>()
     private val deliveries = object : LruCache<String, MessagePosition>(128) {}
     private val readPositions = object : LruCache<String, MessagePosition>(128) {}
     private val recentAlerts = object : LruCache<String, Unit>(256) {}
@@ -252,7 +253,8 @@ internal class FlintModel private constructor(
                             if (event.type == "read_state.updated" || event.type == "delivery.updated") updatePeerRead(event)
                             if (event.type == "message.created" && event.actorId != current.user?.id &&
                                 event.conversationId.isNotBlank() && event.messageId.isNotBlank()) {
-                                acknowledge(event.conversationId, event.messageId)
+                                val time = runCatching { java.time.Instant.parse(event.createdAt) }.getOrNull()
+                                if (time != null) queueDelivery(event.conversationId, MessagePosition(time, event.messageId))
                             }
                         }
                         if (updates.isEmpty()) return@collect
@@ -316,15 +318,31 @@ internal class FlintModel private constructor(
             else current.copy(peerRead = marker)
     }
 
-    private suspend fun acknowledge(id: String, message: String) {
-        try {
-            api.call("PUT", "direct-conversations/$id/delivery", JSONObject().put("message_id", message))
-        } catch (_: IOException) { /* Retry from the next successful history sync. */ }
+    // Confined to the model's main dispatcher. A slow PUT must not stall socket processing.
+    private fun queueDelivery(chat: String, position: MessagePosition) {
+        val pending = pendingDelivery[chat]
+        if (pending != null && pending >= position) return
+        pendingDelivery[chat] = position
+        if (pending != null) return
+        val started = epoch
+        action(report = false) {
+            try {
+                while (started == epoch) {
+                    val sent = pendingDelivery[chat] ?: return@action
+                    try {
+                        api.call("PUT", "direct-conversations/$chat/delivery", JSONObject().put("message_id", sent.id))
+                    } catch (_: IOException) { /* Retry from the next successful history sync. */ }
+                    if (pendingDelivery[chat] == sent) break
+                }
+            } finally {
+                if (started == epoch) pendingDelivery.remove(chat)
+            }
+        }
     }
 
     private suspend fun syncReceipts(chat: Conversation, messages: List<ChatMessage>) {
         val started = epoch
-        messages.lastOrNull { !it.deleted && it.author == chat.person.id }?.let { acknowledge(chat.id, it.id) }
+        messages.lastOrNull { !it.deleted && it.author == chat.person.id }?.position()?.let { queueDelivery(chat.id, it) }
         if (epoch != started) return
         val data = try { api.call("GET", "direct-conversations/${chat.id}/receipts") }
             catch (_: IOException) { return }
@@ -521,6 +539,7 @@ internal class FlintModel private constructor(
         invalidateAttachmentCache()
         current.media?.file?.let(::releaseViewerFile)
         uploaded.clear()
+        pendingDelivery.clear()
         deliveries.evictAll()
         readPositions.evictAll()
         recentAlerts.evictAll()

@@ -33,9 +33,10 @@ class ChatReceiptsTest {
         assertEquals(RealtimeEvent("read_state.updated", "a", "chat", "peer"), read)
         val alert = RealtimeEvent.from(JSONObject("""
             {"type":"message.created","occurred_at":"$now","data":{"message":{
-                "id":"a","direct_conversation_id":"chat","author_id":"peer"
+                "id":"a","direct_conversation_id":"chat","author_id":"peer","created_at":"$now"
             }}}
         """.trimIndent()))!!
+        assertEquals(now.toString(), alert.createdAt)
         assertTrue(alert.shouldNotify("me", null, now))
         assertFalse(alert.shouldNotify("peer", null, now))
         assertFalse(alert.shouldNotify("me", "chat", now))
