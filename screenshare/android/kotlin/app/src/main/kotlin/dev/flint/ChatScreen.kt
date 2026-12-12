@@ -474,6 +474,26 @@ private fun ReplyThumbnail(media: Attachment, model: FlintModel, palette: ChatPa
 }
 
 @Composable
+internal fun ChatVideoPreview(thumbnail: Bitmap?, name: String, maxWidth: Dp, palette: ChatPalette, play: () -> Unit) {
+    // The decoded frame already includes Android's rotation transform.
+    val frame = if (thumbnail != null) {
+        val ratio = thumbnail.width.toFloat() / thumbnail.height
+        Modifier.width(minOf(maxWidth, 384.dp * ratio)).aspectRatio(ratio)
+    } else Modifier.width(maxWidth).height(144.dp)
+    Box(frame.clip(RoundedCornerShape(8.dp)).background(palette.field)
+        .clickable(onClickLabel = "Play video", onClick = play), contentAlignment = Alignment.Center) {
+        if (thumbnail != null) Image(thumbnail.asImageBitmap(), "Preview of $name", Modifier.fillMaxSize(),
+            contentScale = ContentScale.Fit, filterQuality = FilterQuality.High)
+        Box(Modifier.size(42.dp).background(Color.Black.copy(alpha = 0.62f), CircleShape),
+            contentAlignment = Alignment.Center) {
+            FlintIcon(R.drawable.flint_play, "Play $name", Modifier.size(24.dp), Color.White)
+        }
+        if (thumbnail == null) Text(name, Modifier.align(Alignment.BottomStart).padding(10.dp),
+            fontSize = 12.sp, color = palette.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
 private fun InlineChatAttachment(
     file: Attachment, model: FlintModel, audio: ChatAudioPlayer, maxWidth: Dp, palette: ChatPalette,
     onInteract: () -> Unit
@@ -485,23 +505,12 @@ private fun InlineChatAttachment(
         return
     }
     val pixels = with(LocalDensity.current) { maxOf(maxWidth, 280.dp).roundToPx() }
-    val bitmap by produceState<Bitmap?>(null, file, pixels) {
-        value = null
-        value = model.attachmentPreview(file, pixels)
+    val bitmap by key(file, pixels) {
+        produceState<Bitmap?>(null) { value = model.attachmentPreview(file, pixels) }
     }
     val thumbnail = bitmap
     if (file.video) {
-        Box(Modifier.width(maxWidth).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(palette.field)
-            .clickable(onClickLabel = "Play video") { onInteract(); model.open(file) }, contentAlignment = Alignment.Center) {
-            if (thumbnail != null) Image(thumbnail.asImageBitmap(), "Preview of ${file.name}", Modifier.fillMaxSize(),
-                contentScale = ContentScale.Fit, filterQuality = FilterQuality.High)
-            Box(Modifier.size(42.dp).background(Color.Black.copy(alpha = 0.62f), CircleShape),
-                contentAlignment = Alignment.Center) {
-                FlintIcon(R.drawable.flint_play, "Play ${file.name}", Modifier.size(24.dp), Color.White)
-            }
-            if (thumbnail == null) Text(file.name, Modifier.align(Alignment.BottomStart).padding(10.dp),
-                fontSize = 12.sp, color = palette.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+        ChatVideoPreview(thumbnail, file.name, maxWidth, palette) { onInteract(); model.open(file) }
     } else if (thumbnail != null) {
         val ratio = thumbnail.width.toFloat() / thumbnail.height.coerceAtLeast(1)
         val width = minOf(maxWidth, maxOf(112.dp, 280.dp * ratio))
