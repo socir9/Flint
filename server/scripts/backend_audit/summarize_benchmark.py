@@ -217,6 +217,11 @@ def validate_lifecycle(
     start, end = anchors["start"][0], anchors["die"][0]
     require(anchors["connect"][0] < start < end, "event order")
     require(len(anchors["disconnect"]) <= 1, "network replacement")
+    for disconnected in anchors["disconnect"]:
+        require(
+            disconnected > start and disconnected >= int(finished.timestamp() * 1e9),
+            "premature disconnect",
+        )
     for instant, kind, action, actor, value in events:
         if start <= instant <= end:
             if kind == "container":
@@ -311,7 +316,10 @@ def verify_configuration(meta: dict, proof: dict) -> list[str]:
     )
     fixture = proof["fixture"]
     require(
-        fixture == config["fixture_containers"] and isinstance(fixture, dict), "fixture identity"
+        isinstance(fixture, dict)
+        and json.dumps(fixture, sort_keys=True)
+        == json.dumps(config["fixture_containers"], sort_keys=True),
+        "fixture identity",
     )
     live = config["live_resource_limits"]
     require(set(live) == set(fixture), "live limits")
@@ -622,7 +630,15 @@ def main() -> None:
                 read_jsonl(args.historical_stats),
             )
             summary["attestation"] = "legacy-unverified"
-    except (OSError, ValueError, KeyError, TypeError) as error:
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        IndexError,
+        AttributeError,
+        OverflowError,
+    ) as error:
         parser.exit(2, f"{error}\n")
     print(json.dumps(summary, indent=2))
 

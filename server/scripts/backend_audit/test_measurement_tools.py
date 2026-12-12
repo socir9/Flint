@@ -418,12 +418,23 @@ class MeasurementToolTests(unittest.TestCase):
                 path.write_text(json.dumps(damaged))
                 with self.assertRaises(ValueError):
                     summarize_run(run)
-        damaged = copy.deepcopy(metadata)
-        proof = damaged["attestation"]["probe"]
-        proof["events"].insert(2, [start + 1, "container", "pause", "b" * 64, None])
-        proof["events_sha256"] = hashlib.sha256(
-            json.dumps(proof["events"], separators=(",", ":")).encode()
-        ).hexdigest()
+        for event in (
+            [start + 1, "container", "pause", "b" * 64, None],
+            [start - 1, "network", "disconnect", network["id"], "b" * 64],
+        ):
+            with self.subTest(event=event[2]):
+                damaged = copy.deepcopy(metadata)
+                proof = damaged["attestation"]["probe"]
+                proof["events"].append(event)
+                proof["events"].sort(key=lambda row: row[0])
+                proof["events_sha256"] = hashlib.sha256(
+                    json.dumps(proof["events"], separators=(",", ":")).encode()
+                ).hexdigest()
+                path.write_text(json.dumps(damaged))
+                with self.assertRaises(ValueError):
+                    summarize_run(run)
+        damaged = json.loads(json.dumps(metadata))
+        damaged["configuration"]["fixture_containers"]["/demo-api-test-1"]["restart_count"] = False
         path.write_text(json.dumps(damaged))
         with self.assertRaises(ValueError):
             summarize_run(run)
