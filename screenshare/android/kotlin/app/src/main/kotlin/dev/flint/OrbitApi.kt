@@ -122,6 +122,14 @@ internal class OrbitApi(
     private val auth = Mutex()
     private val lastEvent = AtomicLong()
     private val socketEpoch = AtomicLong()
+    private val typingSocket = AtomicReference<Pair<Long, WebSocket>?>()
+
+    fun typing(chat: String, active: Boolean): Boolean {
+        val (generation, socket) = typingSocket.get() ?: return false
+        if (generation != socketEpoch.get()) return false
+        return socket.send(typingCommand(chat, active).toString())
+    }
+
     private val messageEvents = AtomicLong()
     val messageEventRevision get() = messageEvents.get()
     @Volatile private var access: Access? = null
@@ -483,7 +491,10 @@ internal class OrbitApi(
             }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { close() }
         })
+        val binding = connection to socket
+        typingSocket.updateAndGet { if (socketEpoch.get() == connection) binding else it }
         awaitClose {
+            typingSocket.compareAndSet(binding, null)
             socketEpoch.compareAndSet(connection, connection + 1)
             socket.cancel()
         }
@@ -513,7 +524,9 @@ internal data class RealtimeEvent(
     val conversationId: String = "",
     val actorId: String = "",
     val occurredAt: String = "",
-    val createdAt: String = ""
+    val createdAt: String = "",
+    val readAt: String = "",
+    val expiresAt: String = ""
 ) {
     companion object {
         fun from(event: JSONObject): RealtimeEvent? {
@@ -521,14 +534,18 @@ internal data class RealtimeEvent(
             val data = event.optJSONObject("data") ?: JSONObject()
             if (type == "connection.ready") return RealtimeEvent("connected")
             if (type == "connection.resync_required") return RealtimeEvent("resync")
+            if (type == "typing.started" || type == "typing.stopped") return RealtimeEvent(
+                type, conversationId = data.string("conversation_id"), actorId = data.string("user_id"),
+                occurredAt = event.string("occurred_at"), expiresAt = data.string("expires_at")
+            )
             if (type == "conversation.updated" && data.has("last_delivered_message_id")) return RealtimeEvent(
                 "delivery.updated", data.string("last_delivered_message_id"),
-                data.string("conversation_id"), data.string("user_id")
+                data.string("conversation_id"), data.string("user_id"), createdAt = data.string("created_at")
             )
             if (type == "read_state.updated") return RealtimeEvent(
                 type, data.string("last_read_message_id"),
                 data.string("scope").takeIf { it.startsWith("d:") }?.removePrefix("d:").orEmpty(),
-                data.string("user_id")
+                data.string("user_id"), createdAt = data.string("created_at"), readAt = data.string("last_read_at")
             )
             if (type == "message.created") {
                 val message = data.optJSONObject("message") ?: JSONObject()

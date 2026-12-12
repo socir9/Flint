@@ -18,6 +18,7 @@ export struct ChatMessage {
     reply-key: string,
     date-label: string,
     receipt: string,
+    read-label: string,
     // Additional server metadata does not change the reference message layout.
     extra-attachments: [ChatAttachment],
     reactions: [ChatReaction],
@@ -267,8 +268,17 @@ export component MessageRow inherits Rectangle {
         Rectangle { x: 0px; y: 0px; width: 3px; height: parent.height; background: Theme.accent; }
         Text { x: 10px; width: parent.width - 18px; height: parent.height; text: root.message.reply-label; color: Theme.muted; font-size: 12px; overflow: elide; vertical-alignment: center; }
     }
+    private property <length> receipt-x: root.align-right ? bubble.x + bubble.width - 15px : bubble.x;
+    if root.message.read-label != "": Text {
+        x: root.align-right ? 0px : root.receipt-x + 21px;
+        y: bubble.y + bubble.height + 2px;
+        width: max(0px, root.align-right ? root.receipt-x - 6px : parent.width - self.x); height: 16px;
+        horizontal-alignment: root.align-right ? right : left;
+        text: root.message.read-label; color: Theme.muted; font-size: 11px;
+        overflow: elide;
+    }
     if root.message.receipt != "": Rectangle {
-        x: root.align-right ? 0px : parent.width - self.width;
+        x: root.receipt-x;
         y: bubble.y + bubble.height + 3px; width: 15px; height: 15px;
         border-radius: self.width / 2;
         border-width: root.message.receipt == "Read" && root.receipt-avatar.width > 0 ? 0px : 1.5px;

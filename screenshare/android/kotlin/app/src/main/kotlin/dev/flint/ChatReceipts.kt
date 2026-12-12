@@ -1,6 +1,7 @@
 package dev.flint
 
 import java.time.Instant
+import org.json.JSONObject
 
 internal data class MessagePosition(val time: Instant, val id: String) : Comparable<MessagePosition> {
     override fun compareTo(other: MessagePosition) =
@@ -30,4 +31,21 @@ internal fun receiptMarkers(
         }
         lastRead?.let { put(it.id, MessageReceipt.Read) }
     }
+}
+
+internal data class PeerRead(val position: MessagePosition, val at: Instant?)
+
+internal fun RealtimeEvent.position(): MessagePosition? =
+    if (messageId.isBlank()) null else runCatching { MessagePosition(Instant.parse(createdAt), messageId) }.getOrNull()
+
+internal fun typingCommand(chat: String, active: Boolean) = JSONObject()
+    .put("op", if (active) "typing.start" else "typing.stop").put("conversation_id", chat)
+
+internal fun RealtimeEvent.typingMillis(chat: String, peer: String, now: Instant): Long? {
+    if (conversationId != chat || actorId != peer) return null
+    if (type == "typing.stopped" || type == "message.created") return 0
+    if (type != "typing.started") return null
+    return runCatching {
+        java.time.Duration.between(now, Instant.parse(expiresAt)).toMillis().coerceIn(0L, 30_000L)
+    }.getOrNull()
 }

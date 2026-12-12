@@ -345,12 +345,15 @@ impl Hub {
                 }
             }
             Canonical::PeerRead(scope, message) => {
-                self.apply_peer_read(epoch, scope, message);
+                self.apply_peer_read(epoch, scope, message, None);
             }
         }
         Ok(true)
     }
-    pub(super) fn apply_peer_read(&self, epoch: u64, scope: Uuid, target: models::Message) {
+    pub(super) fn apply_peer_read(
+        &self, epoch: u64, scope: Uuid, target: models::Message,
+        at: Option<chrono::DateTime<chrono::Utc>>,
+    ) {
         let _session = self.session_apply.lock().unwrap();
         if target.direct_conversation_id != Some(scope)
             || self.api.epoch() != epoch
@@ -358,12 +361,7 @@ impl Hub {
         {
             return;
         }
-        self.peer_read
-            .lock()
-            .unwrap()
-            .entry(scope)
-            .and_modify(|old| *old = (*old).max((target.created_at, target.id)))
-            .or_insert((target.created_at, target.id));
+        self.record_read(scope, (target.created_at, target.id), at);
         let own = self.current_user().map(|u| u.id);
         let identities = self.identities.lock().unwrap();
         let remote = self.remote_messages.lock().unwrap();

@@ -10,20 +10,38 @@ const SOUND: &[u8] = include_bytes!("../notification-sound.mp3");
 // Keep the user's App volume as the master control, with a gentler notification level.
 const NOTIFICATION_GAIN: f32 = 0.45;
 
-/// Keep audio decoding and playback off the UI thread. The bounded queue and
-/// drain coalesce message bursts rather than stacking sounds over one another.
-pub fn setup(app: &crate::AppWindow, preferences: settings::Preferences) {
-    let (system, notifications) = mpsc::sync_channel::<(&str, String, u32)>(8);
+type Alert = (&'static str, String, u32);
+
+fn notification_lanes(
+    dispatch: impl Fn(Alert) + Clone + Send + 'static,
+) -> (mpsc::SyncSender<Alert>, mpsc::SyncSender<Alert>) {
+    (notification_worker(dispatch.clone()), notification_worker(dispatch))
+}
+
+fn notification_worker(dispatch: impl Fn(Alert) + Send + 'static) -> mpsc::SyncSender<Alert> {
+    let (sender, receiver) = mpsc::sync_channel(8);
     std::thread::spawn(move || {
-        while let Ok((title, body, expires)) = notifications.recv() {
-            if let Err(error) = show_system_notification(title, &body, expires) {
-                eprintln!("Flint system notification unavailable: {error}");
-            }
+        for alert in receiver {
+            dispatch(alert);
         }
     });
-    let incoming = system.clone();
+    sender
+}
+
+fn show_alert((title, body, expires): Alert) {
+    if let Err(error) = show_system_notification(title, &body, expires) {
+        eprintln!("Flint system notification unavailable: {error}");
+    }
+}
+
+pub fn setup(app: &crate::AppWindow, preferences: settings::Preferences) {
+    // OS notification processes may block. A burst of messages must never
+    // consume the capacity or worker used by incoming calls.
+    let (system, incoming) = notification_lanes(show_alert);
     setup_incoming(app, move |caller| {
-        let _ = incoming.try_send(("Incoming call", format!("{caller} is calling"), 90));
+        if incoming.try_send(("Incoming call", format!("{caller} is calling"), 90)).is_err() {
+            eprintln!("Incoming call notification queue unavailable");
+        }
     });
     let (sender, receiver) = mpsc::sync_channel::<(Option<PathBuf>, f32)>(1);
     std::thread::spawn(move || {
@@ -216,4 +234,31 @@ mod issue167_ui_tests {
         assert!(app.get_incoming_call_id().is_empty());
         assert!(!app.get_call_active());
     }
+}
+
+#[test]
+fn notification_lanes_accept_calls_during_a_message_burst() {
+    use std::time::Duration;
+    let (release, blocked) = mpsc::channel::<()>();
+    let blocked = std::sync::Arc::new(std::sync::Mutex::new(blocked));
+    let (done, delivered) = mpsc::channel();
+    let (messages, calls) = notification_lanes(move |alert| {
+        let _ = done.send(alert.0);
+        if alert.0 == "Message" {
+            let _ = blocked.lock().unwrap().recv();
+        }
+    });
+    let next = || delivered.recv_timeout(Duration::from_secs(2)).unwrap();
+    messages.try_send(("Message", String::new(), 10)).unwrap();
+    assert_eq!(next(), "Message");
+    for _ in 0..8 {
+        messages.try_send(("Message", String::new(), 10)).unwrap();
+    }
+    assert!(matches!(
+        messages.try_send(("Message", String::new(), 10)),
+        Err(mpsc::TrySendError::Full(_))
+    ));
+    calls.try_send(("Call", String::new(), 90)).unwrap();
+    assert_eq!(next(), "Call");
+    drop(release);
 }
