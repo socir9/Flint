@@ -11,6 +11,10 @@ Część #252. Android i desktop rozróżniają przyjęcie przez serwer, dostarc
 
 Oba klienty wysyłają potwierdzenia w tle i łączą oczekujące pozycje w obrębie sesji i rozmowy. Próba desktopowa blokuje odpowiedź na PUT do czasu przetworzenia 128 wiadomości i zdarzenia połączenia. Wymaga najwyższej pozycji i maksymalnie dwóch żądań. Po pierwszej poprawce lokalny test kontrolowanych opóźnień przekroczył czas oczekiwania. Blokada HTTP dotyczy teraz tylko próby serii, a test opóźnień czeka na zakończenie pracy przed opróżnieniem semafora.
 
+### ScreenShare CI
+
+Po zmianie wersji oba systemy nie trafiły w cache. [Windows](https://github.com/socir9/OrbitChat/actions/runs/48979091073/job/150647335633) kompilował 509 pakietów przez 20 min 28 s. [Linux](https://github.com/socir9/OrbitChat/actions/runs/48981779481/job/150656095344) po testach zgłosił 39 MB wolnego miejsca i błąd zapisu cache. PR korzysta z klucza zapasowego dla danego systemu i toolchainu. Tylko push na integration zapisuje cache po odjęciu produktów czterech lokalnych pakietów. Porównanie YAML przed i po potwierdziło niezmienione komendy testowe obu systemów. Nowszy przebieg tego samego PR zastępuje starszy.
+
 ## Test Evidence
 
 ```json
@@ -67,6 +71,16 @@ Oba klienty wysyłają potwierdzenia w tle i łączą oczekujące pozycje w obr�
       "source": "self-reported",
       "artifact": "https://github.com/socir9/OrbitChat/actions/runs/48979091073/job/150647335633",
       "reason": "Synchroniczne oczekiwanie na PUT spowolniło odbiór zdarzeń. Test odczytał 23 ze 128 wiadomości."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "environment": "Node.js, local worktree",
+      "command": "node --test .github/scripts/test-evidence.test.mjs .github/scripts/verify-machine-evidence.test.mjs",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "32 passed, local console"
     }
   ],
   "limitations": [
