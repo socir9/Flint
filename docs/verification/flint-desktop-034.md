@@ -23,6 +23,10 @@ Oprogramowanie renderujące Slint pokazało 0 pikseli klatki bez widoku, a po po
 
 Zmiana dotyczy klientów desktopowych. Otwarte uchwyty Windows wykluczają podmianę pakietu podczas weryfikacji. Błąd dowolnego podpisu zatrzymuje operację. Dla wdrożonych klientów powrót wymaga wyższej podpisanej wersji. Updater z 0.2.33 sam pobiera 0.2.34 na dotychczasowych zasadach.
 
+### Kwalifikacja lokalna
+
+GitGuardian przeszedł na df586f8c. GitHub oznaczył kontrolę dowodów, Android, Compose oraz oba zadania ScreenShare jako FAIL przed uruchomieniem z powodu rozliczenia konta. [Przebieg ScreenShare](https://github.com/socir9/OrbitChat/actions/runs/48994167743). Lokalnie przeszły walidacja Compose, parser dowodów, testy pakowania i kontrolera na obu platformach. Podpisane pliki z df586f8c sprawdzono względem dotychczasowego klucza. Ostatnia korekta izoluje test od dekodera i aktualizuje ten raport, bez zmiany kodu wydania.
+
 ## Test Evidence
 
 ```json
@@ -60,21 +64,63 @@ Zmiana dotyczy klientów desktopowych. Otwarte uchwyty Windows wykluczają podmi
       "artifact": "media-green2.log, 7 passed"
     },
     {
-      "platform": "Linux",
+      "platform": "Windows",
+      "environment": "Rust 1.98, synthetic media",
+      "command": "cargo +1.98.0 test --workspace --locked --manifest-path screenshare/Cargo.toml --all-targets --no-fail-fast",
+      "artifact": "workspace-verify.log, 847 passed including repeated examples, 15 ignored",
+      "source": "self-reported",
       "kind": "automated",
       "area": "client",
-      "command": "cargo test --workspace --locked --manifest-path screenshare/Cargo.toml --all-targets",
-      "environment": "Ubuntu GitHub Actions",
-      "result": "NOT RUN",
+      "result": "PASS"
+    },
+    {
+      "platform": "Linux",
+      "environment": "Arch Docker, packaged fonts, no network",
+      "command": "cargo test --offline --workspace --locked --manifest-path screenshare/Cargo.toml --lib --bins",
+      "artifact": "linux-final.log, 265 passed, 8 ignored",
       "source": "self-reported",
-      "artifact": "Pending PR workflow",
-      "reason": "Pre-publication local run on Windows only."
+      "kind": "automated",
+      "area": "client",
+      "result": "PASS"
+    },
+    {
+      "platform": "Linux",
+      "environment": "Arch Docker, Qt offscreen",
+      "command": "cargo test --offline --locked --manifest-path screenshare/Cargo.toml -p screenshare --test native_file_drop -- --ignored",
+      "artifact": "linux-final.log, native file drop passed",
+      "source": "self-reported",
+      "kind": "automated",
+      "area": "client",
+      "result": "PASS"
+    },
+    {
+      "platform": "Linux",
+      "environment": "Arch Docker, Qt offscreen",
+      "command": "cargo run --offline --locked --manifest-path screenshare/Cargo.toml --example updates-preview",
+      "artifact": "linux-final.log",
+      "source": "self-reported",
+      "kind": "automated",
+      "area": "client",
+      "result": "PASS"
+    },
+    {
+      "platform": "Windows",
+      "environment": "headless Slint",
+      "command": "cargo +1.98.0 run --locked --manifest-path screenshare/Cargo.toml --example updates-preview",
+      "artifact": "controller.log",
+      "source": "self-reported",
+      "kind": "automated",
+      "area": "client",
+      "result": "PASS"
     }
   ],
   "limitations": [
     "Headless test uses synthetic frames. No physical GUI, private media or production deployment.",
     "One ignored Windows test requires removing a trusted certificate. It was not run.",
-    "Initial render probe did not compile. After correction it reproduced the missing surface. Final test accounts for viewer entrance opacity."
+    "Initial render probe did not compile. After correction it reproduced the missing surface. Final test accounts for viewer entrance opacity.",
+    "Hosted Actions failed to start due to billing. Local checks do not represent hosted success. Android unchanged and not built locally.",
+    "Initial parallel builds exhausted memory. Retried with fewer jobs. Windows viewport test failed once, then passed isolated and in the full workspace. A synthetic render test stalled in a preview example. Disabled its unused loader before injecting frames.",
+    "Linux all-targets stopped on missing fonts. With bundled fonts the application, libraries, native drop, updater UI and packaging checks passed. Full Linux all-targets not repeated."
   ]
 }
 ```

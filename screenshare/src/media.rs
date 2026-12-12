@@ -1085,7 +1085,7 @@ mod tests {
         app.set_login_visible(false);
         app.set_page(1);
         window.set_size(slint::LogicalSize::new(1200.0, 800.0));
-        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let _entered = runtime.enter();
         let api = screenshare::network::api::ApiClient::new(
             screenshare::network::endpoints::Endpoints::new("http://127.0.0.1:1/api/v1/", true).unwrap(),
@@ -1094,7 +1094,10 @@ mod tests {
         let source = screenshare::network::api::RamPlayback::start(
             api, uuid::Uuid::new_v4(), "movie.mp4",
         ).unwrap();
-        let _media = setup(&app);
+        let media = setup(&app);
+        // This is a render test. Disable the loader before opening the synthetic
+        // source so ffprobe cannot race injected frames or wait on a fake API.
+        media._player.borrow().loader.shutdown();
         app.invoke_chat_open_media(source.url.clone().into());
         assert_eq!(app.get_media_kind(), "video");
         let standalone = app.get_media_standalone();
