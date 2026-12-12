@@ -1,3 +1,5 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 use slint::ComponentHandle;
 use std::{collections::HashMap, path::PathBuf};
 
