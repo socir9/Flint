@@ -57,6 +57,9 @@ internal class MessageNotifier(private val context: Context) {
     }
 
     fun clear() {
+        // The system can outlive our process. Do not clear calls or service notifications.
+        val posted = try { manager.activeNotifications } catch (_: SecurityException) { emptyArray() }
+        posted.mapNotNullTo(active) { messageTag(it.id, it.notification.channelId, it.tag) }
         active.toList().forEach(::cancel)
     }
 
@@ -64,5 +67,8 @@ internal class MessageNotifier(private val context: Context) {
         const val CONVERSATION = "dev.flint.notification.conversation"
         private const val CHANNEL = "flint_messages"
         private const val ID = 1802
+
+        internal fun messageTag(id: Int, channel: String?, tag: String?): String? =
+            tag?.takeIf { id == ID && channel == CHANNEL }
     }
 }

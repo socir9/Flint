@@ -548,3 +548,42 @@ async def test_replay_gap_and_retention_detection(
             assert sequence is not None and sequence.last_sequence == 1
     finally:
         await resources.close()
+
+
+def test_direct_typing_and_receipt_events(realtime_client: TestClient) -> None:
+    from tests.integration.test_media_api import _direct_conversation
+
+    sender, sender_id = _account(realtime_client, "sender")
+    peer, peer_id = _account(realtime_client, "reader")
+    conversation = _direct_conversation(realtime_client, sender, peer)
+    path = f"/api/v1/direct-conversations/{conversation}"
+    left, first, _ = _open_and_replay(realtime_client, sender)
+    right, second, _ = _open_and_replay(realtime_client, peer)
+    try:
+        first.send_json({"op": "typing.start", "conversation_id": conversation})
+        started = _receive_type(second, "typing.started")
+        assert started["data"]["user_id"] == sender_id
+        assert started["data"]["conversation_id"] == conversation
+        assert started["data"]["expires_at"] and started["sequence"] == 0
+        first.send_json({"op": "typing.stop", "conversation_id": conversation})
+        assert _receive_type(second, "typing.stopped")["data"]["user_id"] == sender_id
+        message = realtime_client.post(
+            path + "/messages",
+            headers={**authorization(sender), "Idempotency-Key": "receipt-typing"},
+            json={"content": "Test", "client_nonce": "typing-1"},
+        ).json()
+        received = _receive_type(second, "message.created")
+        assert received["data"]["message"]["id"] == message["id"]
+        result = realtime_client.put(
+            path + "/read-state",
+            headers=authorization(peer),
+            json={"last_read_message_id": message["id"]},
+        )
+        assert result.is_success
+        event = _receive_type(first, "read_state.updated")["data"]
+        assert event["user_id"] == peer_id and event["scope"] == f"d:{conversation}"
+        assert event["last_read_message_id"] == message["id"]
+        assert event["last_read_at"] and event["created_at"]
+    finally:
+        right.__exit__(None, None, None)
+        left.__exit__(None, None, None)

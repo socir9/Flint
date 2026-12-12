@@ -53,7 +53,7 @@ internal data class FlintState(
     val page: Page = Page.Home, val notice: String = "", val online: Boolean = false,
     val conversations: List<Conversation> = emptyList(), val active: Conversation? = null,
     val messages: List<ChatMessage> = emptyList(), val older: String = "", val loadingHistory: Boolean = false,
-    val historyError: Boolean = false, val peerRead: MessagePosition? = null, val delivered: MessagePosition? = null,
+    val historyError: Boolean = false, val peerRead: PeerRead? = null, val peerTyping: Boolean = false, val delivered: MessagePosition? = null,
     val draft: Draft = Draft(), val sending: Set<String> = emptySet(), val importing: Set<String> = emptySet(),
     val search: List<SearchHit> = emptyList(), val searchTarget: String = "",
     val searchCursor: String = "", val searching: Boolean = false, val findingPeople: Boolean = false,
@@ -92,7 +92,10 @@ internal class FlintModel private constructor(
     private val messageNotifier = MessageNotifier(application)
     private val pendingDelivery = mutableMapOf<String, MessagePosition>()
     private val deliveries = object : LruCache<String, MessagePosition>(128) {}
-    private val readPositions = object : LruCache<String, MessagePosition>(128) {}
+    private val readPositions = object : LruCache<String, PeerRead>(128) {}
+    private var typingSent: Long? = null
+    private var stopTypingJob: Job? = null
+    private var peerTypingJob: Job? = null
     private val recentAlerts = object : LruCache<String, Unit>(256) {}
     private var notificationConversation: String? = null
     private var notifiedIncoming = ""
@@ -145,6 +148,7 @@ internal class FlintModel private constructor(
     private val mediaSaves = mutableMapOf<File, Int>()
 
     override fun onCleared() {
+        stopTyping()
         sounds.stop()
         incomingNotifier.cancel()
         current.media?.file?.let(::releaseViewerFile)
@@ -164,7 +168,7 @@ internal class FlintModel private constructor(
     fun restore() = action {
         val user = api.restore()
         current = current.copy(user = user, restoring = false)
-        if (user != null) checkConnection()
+        if (user != null) checkConnection() else messageNotifier.clear()
     }
 
     private fun action(report: Boolean = true, block: suspend () -> Unit): Job = viewModelScope.launch {
@@ -183,6 +187,7 @@ internal class FlintModel private constructor(
         val returning = value && !foreground
         foreground = value
         if (!value) {
+            resetTyping()
             sounds.stop()
             friendRefreshJob?.cancel()
             friendRefreshJob = null
@@ -247,9 +252,12 @@ internal class FlintModel private constructor(
                         }
                         if (foreground && batch.any { it.type.startsWith("friend.") || it.type == "connected" })
                             refreshFriends(report = false)
-                        val updates = batch.filter { it.type != "read_state.updated" && it.type != "delivery.updated" }
+                        val updates = batch.filter {
+                            it.type != "read_state.updated" && it.type != "delivery.updated" && !it.type.startsWith("typing.")
+                        }
                         updates.forEach(::notifyNewMessage)
                         for (event in batch) {
+                            updateTyping(event)
                             if (event.type == "read_state.updated" || event.type == "delivery.updated") updatePeerRead(event)
                             if (event.type == "message.created" && event.actorId != current.user?.id &&
                                 event.conversationId.isNotBlank() && event.messageId.isNotBlank()) {
@@ -275,6 +283,7 @@ internal class FlintModel private constructor(
                     }
                 } catch (failure: CancellationException) { throw failure }
                 catch (_: Exception) { current = current.copy(online = false) }
+                resetTyping()
                 current = current.copy(online = false)
                 delay(retry)
                 retry = (retry * 2).coerceAtMost(30_000L)
@@ -295,27 +304,58 @@ internal class FlintModel private constructor(
         messageNotifier.show(event.conversationId, sender)
     }
 
-    private suspend fun updatePeerRead(event: RealtimeEvent) {
+    private fun updatePeerRead(event: RealtimeEvent) {
         val id = event.conversationId
-        val peer = current.conversations.firstOrNull { it.id == id }?.person
-            ?: current.active?.takeIf { it.id == id }?.person ?: return
+        val peer = current.active?.takeIf { it.id == id }?.person
+            ?: current.conversations.firstOrNull { it.id == id }?.person ?: return
         if (event.actorId != peer.id || event.messageId.isEmpty()) return
-        val started = epoch
-        val marker = current.messages.firstOrNull { current.active?.id == id && it.id == event.messageId }
-            ?.position() ?: try {
-            val row = api.call("GET", "messages/${event.messageId}")
-            if (row.string("direct_conversation_id") != id) return
-            ChatMessage.from(row).position()
-        } catch (_: IOException) { return }
-        if (marker != null && epoch == started) applyMarker(id, marker, event.type == "delivery.updated")
+        // Older servers omit created_at on read events. Only consult loaded
+        // rows here. Opening the conversation also reloads durable markers.
+        val marker = event.position() ?: current.messages.firstOrNull {
+            current.active?.id == id && it.id == event.messageId
+        }?.position() ?: return
+        applyMarker(id, marker, event.type == "delivery.updated", event.readAt)
     }
 
-    private fun applyMarker(id: String, marker: MessagePosition, delivery: Boolean) {
-        val positions = if (delivery) deliveries else readPositions
-        if (positions.get(id)?.let { it >= marker } == true) return
-        positions.put(id, marker)
-        if (current.active?.id == id) current = if (delivery) current.copy(delivered = marker)
-            else current.copy(peerRead = marker)
+    private fun applyMarker(id: String, marker: MessagePosition, delivery: Boolean, readAt: String) {
+        if (delivery) {
+            if (deliveries.get(id)?.let { it >= marker } == true) return
+            deliveries.put(id, marker)
+            if (current.active?.id == id) current = current.copy(delivered = marker)
+        } else {
+            val previous = readPositions.get(id)
+            val at = runCatching { java.time.Instant.parse(readAt) }.getOrNull()
+            if (previous != null && (previous.position > marker ||
+                (previous.position == marker && (previous.at != null || at == null)))) return
+            val read = PeerRead(marker, at)
+            readPositions.put(id, read)
+            if (current.active?.id == id) current = current.copy(peerRead = read)
+        }
+    }
+
+    private fun stopTyping() {
+        stopTypingJob?.cancel()
+        stopTypingJob = null
+        if (typingSent != null) current.active?.let { api.typing(it.id, false) }
+        typingSent = null
+    }
+
+    private fun resetTyping() {
+        stopTyping()
+        peerTypingJob?.cancel()
+        if (current.peerTyping) current = current.copy(peerTyping = false)
+    }
+
+    private fun updateTyping(event: RealtimeEvent) {
+        val chat = current.active ?: return
+        if (!foreground || current.page != Page.Chats) return
+        val remaining = event.typingMillis(chat.id, chat.person.id, java.time.Instant.now()) ?: return
+        peerTypingJob?.cancel()
+        current = current.copy(peerTyping = remaining > 0)
+        if (remaining > 0) peerTypingJob = viewModelScope.launch {
+            delay(remaining)
+            current = current.copy(peerTyping = false)
+        }
     }
 
     // Confined to the model's main dispatcher. A slow PUT must not stall socket processing.
@@ -352,7 +392,7 @@ internal class FlintModel private constructor(
             val time = runCatching { java.time.Instant.parse(position.string("created_at")) }.getOrNull() ?: continue
             val message = position.string("message_id")
             if (message.isBlank()) continue
-            applyMarker(chat.id, MessagePosition(time, message), key == "delivered")
+            applyMarker(chat.id, MessagePosition(time, message), key == "delivered", position.string("read_at"))
         }
     }
 
@@ -518,6 +558,7 @@ internal class FlintModel private constructor(
     }
 
     fun signOut() {
+        resetTyping()
         IncomingCallActions.clearAnswer()
         val oldCall = current.call
         sounds.stop()
@@ -560,6 +601,7 @@ internal class FlintModel private constructor(
 
     fun page(page: Page) {
         if (current.page == page) return
+        resetTyping()
         cancelSearch()
         current = current.copy(page = page, notice = "", search = emptyList(), searchCursor = "",
             searching = false, findingPeople = false, friends = emptyList())
@@ -573,6 +615,7 @@ internal class FlintModel private constructor(
 
     fun select(conversation: Conversation) {
         if (current.active?.id == conversation.id) return
+        resetTyping()
         ++conversationRevision
         history?.cancel()
         current = current.copy(active = conversation, messages = emptyList(), older = "", loadingHistory = true,
@@ -642,13 +685,27 @@ internal class FlintModel private constructor(
         current = current.copy(draft = value)
     }
     fun type(text: String) {
-        if (text.length <= 4000 && text != current.draft.text)
-            draft(current.draft.copy(text = text, nonce = UUID.randomUUID().toString()))
+        val chat = current.active ?: return
+        if (text.length > 4000 || text == current.draft.text) return
+        draft(current.draft.copy(text = text, nonce = UUID.randomUUID().toString()))
+        if (!foreground || current.page != Page.Chats || text.isBlank() || current.draft.editing.isNotEmpty()) {
+            stopTyping()
+            return
+        }
+        val now = android.os.SystemClock.elapsedRealtime()
+        val previous = typingSent
+        if ((previous == null || now - previous >= 3000) && api.typing(chat.id, true)) typingSent = now
+        stopTypingJob?.cancel()
+        stopTypingJob = viewModelScope.launch {
+            delay(4000)
+            stopTyping()
+        }
     }
     fun reply(message: ChatMessage?) {
         if (!current.sendingHere) draft(current.draft.copy(quote = message, editing = "", nonce = UUID.randomUUID().toString()))
     }
     fun edit(message: ChatMessage) {
+        stopTyping()
         if (!current.sendingHere && current.draft.files.isEmpty()) draft(current.draft.copy(text = message.body, quote = null, editing = message.id))
     }
     fun cancelEdit() { if (!current.sendingHere) draft(Draft()) }
@@ -730,6 +787,7 @@ internal class FlintModel private constructor(
     }
 
     fun send() {
+        stopTyping()
         val active = current.active ?: return
         val original = current.draft
         if (current.sendingHere || current.importingHere || original.text.isBlank() && original.files.isEmpty()) return

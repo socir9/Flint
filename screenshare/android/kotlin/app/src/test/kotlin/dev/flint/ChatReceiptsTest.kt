@@ -44,6 +44,37 @@ class ChatReceiptsTest {
         assertFalse(alert.copy(conversationId = "").shouldNotify("me", null, now))
     }
 
+    @Test
+    fun receiptAndTypingEventsKeepTheirOwnTimestampsAndScope() {
+        val delivery = RealtimeEvent.from(JSONObject("""
+            {"type":"conversation.updated","data":{"last_delivered_message_id":"m",
+             "conversation_id":"chat","user_id":"peer","created_at":"$now"}}
+        """))!!
+        assertEquals(MessagePosition(now, "m"), delivery.position())
+        val read = RealtimeEvent.from(JSONObject("""
+            {"type":"read_state.updated","data":{"last_read_message_id":"m","scope":"d:chat",
+            "user_id":"peer","created_at":"$now","last_read_at":"${now.plusSeconds(5)}"}}
+        """))!!
+        assertEquals(delivery.position(), read.position())
+        assertEquals(now.plusSeconds(5).toString(), read.readAt)
+        val typing = RealtimeEvent.from(JSONObject("""
+            {"type":"typing.started","data":{"conversation_id":"chat","user_id":"peer","expires_at":"${now.plusSeconds(8)}"}}
+        """))!!
+        assertEquals(8000L, typing.typingMillis("chat","peer",now))
+        assertEquals(0L, typing.typingMillis("chat","peer",now.plusSeconds(10)))
+        assertNull(typing.typingMillis("other","peer",now))
+        assertNull(typing.typingMillis("chat","other",now))
+        assertEquals(0L, typing.copy(type = "typing.stopped").typingMillis("chat","peer",now))
+    }
+
+    @Test
+    fun onlyMessageNotificationsAreEligibleForCleanup() {
+        assertEquals("dm", MessageNotifier.messageTag(1802, "flint_messages", "dm"))
+        assertNull(MessageNotifier.messageTag(1802, "calls", "dm"))
+        assertNull(MessageNotifier.messageTag(1801, "flint_messages", "dm"))
+        assertNull(MessageNotifier.messageTag(1802, "flint_messages", null))
+    }
+
     private fun message(id: String, author: String, timestamp: Instant) =
         ChatMessage(id, author, "", timestamp.toString(), false, "", "", emptyList(), emptyList(), false)
 }

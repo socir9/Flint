@@ -528,10 +528,14 @@ class Position(DeliveryAck):
     created_at: datetime
 
 
+class ReadPosition(Position):
+    read_at: datetime
+
+
 class Receipts(BaseModel):
     user_id: UUID
     delivered: Position | None
-    read: Position | None
+    read: ReadPosition | None
 
 
 @router.put(
@@ -604,19 +608,23 @@ async def direct_receipts(
     )
     (peer,) = scope.recipients - {uid}
     row = await session.get(DirectConversationParticipant, (conversation_id, peer))
-    read = await session.scalar(
-        select(Message)
-        .join(ReadState, ReadState.last_read_message_id == Message.id)
-        .where(
-            ReadState.user_id == peer,
-            ReadState.scope_key == scope.key,
-            Message.direct_conversation_id == conversation_id,
+    read = (
+        await session.execute(
+            select(Message.id, Message.created_at, ReadState.last_read_at)
+            .join(ReadState, ReadState.last_read_message_id == Message.id)
+            .where(
+                ReadState.user_id == peer,
+                ReadState.scope_key == scope.key,
+                Message.direct_conversation_id == conversation_id,
+            )
         )
-    )
+    ).one_or_none()
     return Receipts(
         user_id=peer,
         delivered=Position(message_id=row.delivered_id, created_at=row.delivered_created_at)
         if row and row.delivered_id and row.delivered_created_at
         else None,
-        read=Position(message_id=read.id, created_at=read.created_at) if read else None,
+        read=ReadPosition(message_id=read.id, created_at=read.created_at, read_at=read.last_read_at)
+        if read
+        else None,
     )

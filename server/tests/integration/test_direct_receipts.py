@@ -1,3 +1,5 @@
+from datetime import datetime
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -77,10 +79,24 @@ async def test_receipt252(api_client: TestClient, integration_settings: Settings
     with TestClient(create_app(integration_settings)) as restarted:
         result = restarted.get(root + "/receipts", headers=alice_headers).json()
     assert result["delivered"]["message_id"] == second and result["read"] is None
-    assert api_client.put(
+    response = api_client.put(
         root + "/read-state", headers=bob_headers, json={"last_read_message_id": data["message_id"]}
-    ).is_success
-    assert (
-        api_client.get(root + "/receipts", headers=alice_headers).json()["read"]["message_id"]
-        == data["message_id"]
     )
+    assert response.is_success
+    with TestClient(create_app(integration_settings)) as restarted:
+        read = restarted.get(root + "/receipts", headers=alice_headers).json()["read"]
+    assert read["message_id"] == data["message_id"]
+    assert read["read_at"] == response.json()["last_read_at"]
+    assert read["created_at"] == first.json()["created_at"]
+    database = Database(integration_settings)
+    try:
+        async with database.sessions() as session:
+            event = await session.scalar(
+                select(OutboxEvent).where(OutboxEvent.event_type == "read_state.updated")
+            )
+            assert event is not None
+            assert datetime.fromisoformat(event.data["created_at"]) == datetime.fromisoformat(
+                first.json()["created_at"]
+            )
+    finally:
+        await database.close()

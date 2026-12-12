@@ -8270,6 +8270,7 @@ paths:
                 read:
                   message_id: 019f5b20-0000-7000-8000-000000000001
                   created_at: '2026-07-13T10:00:00Z'
+                  read_at: '2026-07-13T10:00:00Z'
         '400':
           description: Invalid pagination cursor
           content:
@@ -12273,6 +12274,26 @@ components:
       required:
       - items
       title: ReactionUsersResponse
+    ReadPosition:
+      properties:
+        message_id:
+          type: string
+          format: uuid
+          title: Message Id
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        read_at:
+          type: string
+          format: date-time
+          title: Read At
+      type: object
+      required:
+      - message_id
+      - created_at
+      - read_at
+      title: ReadPosition
     ReadStateResponse:
       properties:
         id:
@@ -12337,7 +12358,7 @@ components:
           - type: 'null'
         read:
           anyOf:
-          - $ref: '#/components/schemas/Position'
+          - $ref: '#/components/schemas/ReadPosition'
           - type: 'null'
       type: object
       required:

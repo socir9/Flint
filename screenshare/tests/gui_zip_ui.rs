@@ -160,6 +160,7 @@ fn sidebar_input_settings_and_message_shapes_use_the_actual_ui() {
                 outgoing: true,
                 body: "Reply".into(),
                 receipt: "Read".into(),
+                read_label: "Read · 12 Dec 20:35".into(),
                 ..Default::default()
             },
         ])));
@@ -182,6 +183,9 @@ fn sidebar_input_settings_and_message_shapes_use_the_actual_ui() {
             app.global::<CustomTheme>().set_message_alignment(alignment);
             app.global::<CustomTheme>()
                 .set_borderless_messages(alignment == 2);
+            slint::platform::update_timers_and_animations();
+            app.set_chat_scroll_revision(100 + alignment);
+            slint::platform::update_timers_and_animations();
             draw(&window, width, height, &format!("chat-{width}-{alignment}"));
         }
         app.set_chat_browse_mode(1);

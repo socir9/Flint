@@ -247,6 +247,14 @@ struct CallState {
     started: Instant,
 }
 
+type MessagePosition = (chrono::DateTime<chrono::Utc>, Uuid);
+
+#[derive(Clone, Copy)]
+struct PeerRead {
+    position: MessagePosition,
+    at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
 pub struct Hub {
     pub api: Arc<ApiClient>,
     control_api: ApiClient,
@@ -290,7 +298,7 @@ pub struct Hub {
     allowed_call: Mutex<Option<Uuid>>,
     revisions: Mutex<MessageRevisions>,
     remote_messages: Mutex<HashMap<Uuid, models::Message>>,
-    peer_read: Mutex<HashMap<Uuid, (chrono::DateTime<chrono::Utc>, Uuid)>>,
+    peer_read: Mutex<HashMap<Uuid, PeerRead>>,
     delivered: Mutex<HashMap<Uuid, (chrono::DateTime<chrono::Utc>, Uuid)>>,
     delivery_queue: Arc<Mutex<HashMap<(u64, Uuid), (chrono::DateTime<chrono::Utc>, Uuid)>>>,
     downloads: Mutex<HashMap<Uuid, CancellationToken>>,
@@ -1158,6 +1166,10 @@ impl Hub {
             peers.insert(conversation.id, peer.id);
             {
                 let _session = self.account_apply(epoch)?;
+                // Bind the authenticated peer before requesting history/receipts.
+                // A concurrent event can then advance the marker even while the
+                // rest of this snapshot is still loading.
+                self.peers.lock().unwrap().insert(conversation.id, peer.id);
                 self.usernames
                     .lock()
                     .unwrap()
@@ -1552,12 +1564,26 @@ impl Hub {
         });
     }
 
+    fn record_read(&self, scope: Uuid, position: MessagePosition, at: Option<chrono::DateTime<chrono::Utc>>) {
+        let marker = PeerRead { position, at };
+        self.peer_read.lock().unwrap().entry(scope).and_modify(|old| {
+            if position > old.position || (position == old.position && old.at.is_none()) {
+                *old = marker;
+            }
+        }).or_insert(marker);
+    }
+
     fn advance_marker(&self, epoch: u64, scope: Uuid, data: &Value, key: &str, read: bool) {
         let Ok(id) = serde_json::from_value::<Uuid>(data[key].clone()) else { return };
         let Ok(time) = serde_json::from_value::<chrono::DateTime<chrono::Utc>>(data["created_at"].clone()) else { return };
         let Ok(_guard) = self.account_apply(epoch) else { return };
-        let markers = if read { &self.peer_read } else { &self.delivered };
-        markers.lock().unwrap().entry(scope)
+        if read {
+            let at = data.get("read_at").or_else(|| data.get("last_read_at"))
+                .and_then(|v| serde_json::from_value(v.clone()).ok());
+            self.record_read(scope, (time, id), at);
+            return;
+        }
+        self.delivered.lock().unwrap().entry(scope)
             .and_modify(|old| *old = (*old).max((time, id)))
             .or_insert((time, id));
     }
@@ -1724,7 +1750,13 @@ impl Hub {
                     if self.peers.lock().unwrap().get(&scope) == Some(&user) {
                         let known = self.remote_messages.lock().unwrap().get(&last).cloned();
                         if let Some(target) = known {
-                            self.apply_peer_read(epoch, scope, target);
+                            let at = serde_json::from_value(envelope.data["last_read_at"].clone()).ok();
+                            self.apply_peer_read(epoch, scope, target, at);
+                        } else if serde_json::from_value::<chrono::DateTime<chrono::Utc>>(
+                            envelope.data["created_at"].clone()
+                        ).is_ok() {
+                            self.advance_marker(epoch, scope, &envelope.data, "last_read_message_id", true);
+                            self.emit(epoch, ChatEvent::DeliveryChanged);
                         } else {
                             self.request_reconciliation(
                                 epoch,
@@ -3415,6 +3447,10 @@ impl ChatBackend for ChatAdapter {
                 message.author_id == own && cutoff.is_some_and(|time| (message.created_at, message.id) <= time)
             })
     }
+    fn peer_read_at(&self, conversation: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+        let scope = Uuid::parse_str(conversation).ok()?;
+        self.hub.peer_read.lock().unwrap().get(&scope)?.at
+    }
     fn message_read(&self, conversation: &str, id: i32) -> bool {
         let Ok(scope) = Uuid::parse_str(conversation) else {
             return false;
@@ -3422,7 +3458,7 @@ impl ChatBackend for ChatAdapter {
         let Ok(server) = self.hub.identities.lock().unwrap().server(id, scope) else {
             return false;
         };
-        let cutoff = self.hub.peer_read.lock().unwrap().get(&scope).copied();
+        let cutoff = self.hub.peer_read.lock().unwrap().get(&scope).map(|p| p.position);
         let own = self.hub.current_user().map(|u| u.id);
         self.hub
             .remote_messages
@@ -3980,13 +4016,22 @@ mod tests {
                 &event(
                     "read_state.updated",
                     peer,
-                    json!({"scope":format!("d:{scope}"),"last_read_message_id":reply.id}),
+                    json!({"scope":format!("d:{scope}"),"last_read_message_id":reply.id,
+                           "last_read_at":"2026-10-14T12:05:00Z"}),
                 ),
             )
             .await
             .unwrap();
         });
         assert!(adapter.message_read(&scope.to_string(), ui));
+        assert_eq!(adapter.peer_read_at(&scope.to_string()).unwrap().to_rfc3339(), "2026-10-14T12:05:00+00:00");
+        assert!(adapter.peer_read_at(&other.to_string()).is_none());
+        // A slower, older REST snapshot must not overwrite the live read time.
+        hub.advance_marker(0, scope, &json!({
+            "message_id": target.id, "created_at": target.created_at,
+            "read_at":"2026-10-14T12:04:00Z"
+        }), "message_id", true);
+        assert_eq!(adapter.peer_read_at(&scope.to_string()).unwrap().to_rfc3339(), "2026-10-14T12:05:00+00:00");
         assert!(!adapter.message_read(&other.to_string(), ui));
         assert!(adapter
             .poll_events()
@@ -4313,6 +4358,11 @@ mod tests {
             let scope = Uuid::new_v4();
             let peer = Uuid::new_v4();
             let deleted_id = Uuid::new_v4();
+            let receipt_id = Uuid::new_v4();
+            let reached = Arc::new(tokio::sync::Notify::new());
+            let resume = Arc::new(tokio::sync::Notify::new());
+            let signal = reached.clone();
+            let gate = resume.clone();
             let old_creation = fixture_message(scope, deleted_id, "historical deleted content");
             let mut tombstone = old_creation.clone();
             tombstone.content = None;
@@ -4330,10 +4380,35 @@ mod tests {
                     let tombstone = tombstone.clone();
                     async move { axum::Json(json!({"items":[tombstone]})) }
                 }))
-                .route("/api/v1/direct-conversations/{id}/read-state", get(|| async { axum::Json(json!({"unread_count":7,"last_read_message_id":null})) }));
+                .route("/api/v1/direct-conversations/{id}/receipts", get(move || async move {
+                    axum::Json(json!({"user_id":peer,"read":null,"delivered":null}))
+                }))
+                .route("/api/v1/direct-conversations/{id}/read-state", get(move || {
+                    let signal = signal.clone();
+                    let gate = gate.clone();
+                    async move {
+                        signal.notify_one();
+                        gate.notified().await;
+                        axum::Json(json!({"unread_count":7,"last_read_message_id":null}))
+                    }
+                }));
             let listener = tokio::net::TcpListener::from_std(listener).unwrap();
             let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap(); });
-            hub.snapshot(0).await.unwrap();
+            let during_snapshot = async {
+                reached.notified().await;
+                let event = realtime::Envelope {
+                    version: 1, event_id: Uuid::new_v4(), kind: "conversation.updated".into(),
+                    sequence: 0, occurred_at: "2026-10-10T12:01:00Z".into(),
+                    data: json!({"user_id":peer,"conversation_id":scope,
+                        "last_delivered_message_id":receipt_id,"created_at":"2026-10-10T12:00:00Z"}),
+                };
+                hub.remote_event(0, &event).await.unwrap();
+                resume.notify_one();
+            };
+            tokio::time::timeout(std::time::Duration::from_secs(8), async {
+                tokio::join!(hub.snapshot(0), during_snapshot).0.unwrap();
+            }).await.unwrap();
+            assert_eq!(hub.delivered.lock().unwrap().get(&scope).map(|p| p.1), Some(receipt_id));
             let mut adapter = ChatAdapter::new(hub.clone());
             for event in adapter.poll_events() { adapter.apply_event(event).unwrap(); }
             assert_eq!(adapter.contacts()[0].unread, 7);

@@ -30,6 +30,11 @@ class MessageNotifierTest {
             assertNotNull(posted.contentIntent)
             notifier.cancel(conversation)
             await { manager.activeNotifications.none { it.tag == conversation } }
+            notifier.show(conversation, "Test sender")
+            await { manager.activeNotifications.any { it.tag == conversation } }
+            // A new instance has no in-memory record of the posted messages.
+            MessageNotifier(context).clear()
+            await { manager.activeNotifications.none { it.tag == conversation } }
         } finally {
             notifier.cancel(conversation)
         }

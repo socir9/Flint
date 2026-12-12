@@ -439,6 +439,9 @@ pub trait ChatBackend {
     fn message_delivered(&self, _conversation: &str, _id: i32) -> bool {
         false
     }
+    fn peer_read_at(&self, _conversation: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+        None
+    }
     fn message_read(&self, _conversation: &str, _id: i32) -> bool {
         false
     }
@@ -1654,6 +1657,12 @@ impl ChatController {
                     #[cfg(not(target_os = "android"))]
                     reply_key: reply_key.into(),
                     reply_label: reply_label.into(),
+                    #[cfg(not(target_os = "android"))]
+                    read_label: if last_read_outgoing == Some(m.id) {
+                        self.backend.peer_read_at(&self.active)
+                            .map(|at| at.with_timezone(&chrono::Local).format("Read · %d %b %H:%M").to_string())
+                            .unwrap_or_else(|| "Read".to_owned()).into()
+                    } else { Default::default() },
                     receipt: if last_read_outgoing == Some(m.id) {
                         "Read"
                     } else if latest_outgoing == Some(m.id) {

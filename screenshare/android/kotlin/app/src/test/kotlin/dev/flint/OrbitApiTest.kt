@@ -243,6 +243,44 @@ class OrbitApiTest {
     }
 
     @Test
+    fun typingUsesOnlyTheConnectedSessionAndNeverSendsTheDraft() = runBlocking {
+        MockWebServer().use { server ->
+            server.json(grant("access"))
+            server.json(user)
+            val client = OrbitApi(MemorySessions(), server.url("/api/v1/"))
+            client.signIn("sam", "sample-password", false, false)
+            assertFalse(client.typing("chat", true))
+            server.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    webSocket.send("""{"type":"connection.ready"}""")
+                }
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    val command = JSONObject(text)
+                    val op = command.getString("op")
+                    if (command.length() == 2 && command.getString("conversation_id") == "chat") {
+                        val type = if (op == "typing.start") "typing.started" else "typing.stopped"
+                        webSocket.send("""{"type":"$type","data":{"conversation_id":"chat","user_id":"peer"}}""")
+                    }
+                }
+            }))
+            var started = false
+            withTimeout(10_000) {
+                client.events().first { event ->
+                    if (event.type == "connected") assertTrue(client.typing("chat", true))
+                    if (event.type == "typing.started") {
+                        started = true
+                        assertTrue(client.typing("chat", false))
+                    }
+                    event.type == "typing.stopped"
+                }
+            }
+            assertTrue(started)
+            assertFalse(client.typing("chat", true))
+        }
+        Unit
+    }
+
+    @Test
     fun realtimeEventsCarryTheMessageIdFromThePayload() = runBlocking {
         MockWebServer().use { server ->
             server.json(grant("access"))

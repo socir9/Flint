@@ -1194,6 +1194,7 @@ class MessageService:
                 "user_id": str(context.user.id),
                 "scope": scope.key,
                 "last_read_message_id": str(target.id),
+                "created_at": target.created_at.isoformat(),
                 "last_read_at": now.isoformat(),
             },
         )
