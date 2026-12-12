@@ -13,19 +13,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
-from summarize_benchmark import summarize_run
-
-METRICS = {
-    "http_ms": "Client latency around the full HTTP request",
-    "ws_ms": (
-        "From POST start to client observation of message.created after HTTP response completion"
-    ),
-    "ws_replay_ms": "From socket connection start through receipt of expected offline messages",
-    "outbox_ms": "occurred_at to published_at for message.created recipients",
-    "percentiles": "p50 median; p95 nearest rank, ceil(0.95 * n)",
-    "docker": "CPU percent and used memory bytes from Docker stats",
-    "docker_sampling": "Completed docker stats query timestamp in host UTC; no concurrent build",
-}
+from summarize_benchmark import METRICS, summarize_run, validate_lifecycle
 
 
 def now() -> str:
@@ -456,37 +444,10 @@ def audit_events(workspace: Path, probe: dict, fixture: dict) -> dict:
         if kind == "network" and actor_id == network_id:
             relevant.append((event["timeNano"], kind, action, actor_id, attrs.get("container")))
 
-    start = [e for e in relevant if e[1:4] == ("container", "start", probe["Id"])]
-    die = [e for e in relevant if e[1:4] == ("container", "die", probe["Id"])]
-    if len(start) != 1 or len(die) != 1 or start[0][0] >= die[0][0]:
-        raise ValueError("Missing or repeated probe start/exit events in Docker history")
-    if str(die[0][4]) != str(state["ExitCode"]):
-        raise ValueError("Probe Docker exit event differs from its inspected exit code")
-    attachments = [e for e in relevant if e[1] == "network" and e[4] == probe["Id"]]
-    connections = [e for e in attachments if e[2] == "connect"]
-    if (
-        len(connections) != 1
-        or connections[0][0] >= start[0][0]
-        or sum(e[2] == "disconnect" for e in attachments) > 1
-    ):
-        raise ValueError("Missing or repeated probe attachment to the verified fixture network")
-    for timestamp, kind, action, actor, value in relevant:
-        if not start[0][0] <= timestamp <= die[0][0]:
-            continue
-        if kind == "container" and action in MUTATING_EVENTS:
-            if actor != probe["Id"]:
-                raise ValueError("Fixture container lifecycle changed during the benchmark")
-            if action not in {"start", "die"}:
-                raise ValueError("Probe runtime changed during the benchmark")
-        # Docker can remove the probe endpoint after FinishedAt but before die.
-        if kind == "network" and (
-            value != probe["Id"]
-            or (action == "disconnect" and timestamp < round(finished.timestamp() * 1_000_000_000))
-        ):
-            raise ValueError("Fixture network changed during the benchmark")
+    start, exit_at = validate_lifecycle(relevant, probe["Id"], network_id, finished)
     return {
-        "start_ns": start[0][0],
-        "exit_ns": die[0][0],
+        "start_ns": start,
+        "exit_ns": exit_at,
         "events": relevant,
         "events_sha256": configuration_sha256(relevant),
     }

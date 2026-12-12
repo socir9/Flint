@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import io
 import json
@@ -206,62 +207,226 @@ class MeasurementToolTests(unittest.TestCase):
         self.assertEqual(demo["latest_stable"], "2.0")
 
     def test_summary_rejects_output_changed_after_attestation(self) -> None:
-        run = self.prepare_run("modern", "rest", ["1MiB"], 7)
+        run_id = "1" * 32
+        run = self.prepare_run(run_id, "rest", ["1MiB"], 7)
         benchmark = run / "benchmark.jsonl"
         rows = [json.loads(row) for row in benchmark.read_text().splitlines()]
-        rows[0]["api_target"] = {"host": "api-test", "addresses": ["172.30.0.10"]}
-        write_rows(benchmark, rows)
+        rows[0].update(
+            api_target={"host": "api-test", "addresses": ["172.30.0.1"]},
+            requests=1,
+            repeats=1,
+            seeded_rows=10,
+            concurrency=[1, 8],
+        )
+        stages = [
+            {**rows[1], "trial": 1, "method": method, "concurrency": c}
+            for method in ("GET", "POST")
+            for c in (1, 8)
+        ]
+        write_rows(benchmark, [rows[0], *stages, rows[-1]])
         path = run / "metadata.json"
         metadata = json.loads(path.read_text(encoding="utf-8"))
-        network = {"id": "d" * 64}
-        image = f"sha256:{'5' * 64}"
-        fixture = {
-            "api": {
-                "id": "c" * 64,
-                "service": "api-test",
-                "image_id": image,
-                "addresses": ["172.30.0.10"],
+        network = {"id": "d" * 64, "name": "demo_test"}
+        fixture = {}
+        declared = {"backend-test": "sha256:" + "9" * 64}
+        for index, service in enumerate(
+            ("api-test", "postgres-test", "redis-test", "livekit-test", "minio-test"), 1
+        ):
+            declared[service] = "sha256:" + str(index) * 64
+            fixture[f"/demo-{service}-1"] = {
+                "id": str(index) * 64,
+                "service": service,
+                "image_id": declared[service],
+                "addresses": [f"172.30.0.{index}"],
                 "configuration_sha256": "e" * 64,
+                "started_at": START,
+                "restart_count": 0,
             }
-        }
+        stats_path = run / "docker-stats.jsonl"
+        sample = json.loads(stats_path.read_text())
+        write_rows(
+            stats_path,
+            [
+                {**sample, "Name": name[1:], "Container": item["id"], "ID": item["id"][:12]}
+                for name, item in fixture.items()
+            ],
+        )
+        start = 1797013020500000000
+        end = start + 3000000000
         events = [
-            [10, "network", "connect", network["id"], "b" * 64],
-            [11, "container", "start", "b" * 64, None],
-            [12, "container", "die", "b" * 64, "0"],
+            [start - 1, "network", "connect", network["id"], "b" * 64],
+            [start, "container", "start", "b" * 64, None],
+            [end, "container", "die", "b" * 64, "0"],
         ]
+        parameters = {
+            "operations": 1,
+            "repeats": 1,
+            "seed_rows": 10,
+            "subscribers": 1,
+            "stats_interval_seconds": 0.5,
+        }
+        command = [
+            "docker",
+            "compose",
+            "-p",
+            "demo",
+            "-f",
+            "/work/compose.yaml",
+            "--profile",
+            "test",
+            "run",
+            "--name",
+            f"orbitchat-audit-{run_id}",
+            "--label",
+            f"io.orbitchat.audit.run={run_id}",
+            "--label",
+            "io.orbitchat.audit.source=" + "a" * 40,
+            "--no-deps",
+            "--pull",
+            "never",
+            "-T",
+            "-v",
+            "/work/tools:/audit:ro",
+            "-e",
+            "DISABLE_TELEMETRY=1",
+            "-e",
+            f"ORBITCHAT_AUDIT_RUN_ID={run_id}",
+        ]
+        for key, value in parameters.items():
+            command.extend(["-e", f"ORBITCHAT_AUDIT_{key.upper()}={value}"])
+        command.extend(
+            [
+                "-e",
+                "ORBITCHAT_AUDIT_EXPECTED_API=172.30.0.1",
+                "backend-test",
+                "python",
+                "/audit/benchmark.py",
+            ]
+        )
+        from run_benchmark import METRICS
+
         metadata.update(
+            project="demo",
+            command=command,
+            parameters=parameters,
+            metrics=METRICS,
             git_sha="a" * 40,
+            git_status=[],
+            git_tracked_diff_sha256=hashlib.sha256(b"").hexdigest(),
+            probe_sha256={
+                name: "a" * 64
+                for name in (
+                    "run_benchmark.py",
+                    "benchmark.py",
+                    "ws_probe.py",
+                    "summarize_benchmark.py",
+                    "probe_identity.py",
+                )
+            },
+            compose_files={"/work/compose.yaml": "f" * 64},
+            probe_cleanup="removed by ID",
+            checkout_revision_matches_image_labels=True,
             status="PASS",
             attestation_required=True,
             configuration={
-                "container_image_ids": {"benchmark": image, "api": image},
-                "image_revisions_by_id": {image: "a" * 40},
+                "container_image_ids": {
+                    "benchmark": declared["backend-test"],
+                    **{n: t["image_id"] for n, t in fixture.items()},
+                },
+                "declared_image_ids": declared,
+                "configured_images": {k: k + ":local" for k in declared},
+                "image_repo_digests_by_id": {v: [k + "@" + v] for k, v in declared.items()},
+                "image_revisions_by_id": {v: "a" * 40 for v in declared.values()},
                 "fixture_containers": fixture,
                 "network_identity": network,
+                "isolated_test_network": True,
+                "declared_resource_limits": dict.fromkeys(declared),
+                "live_resource_limits": {
+                    n: dict.fromkeys(("Memory", "NanoCpus", "CpuQuota", "CpuPeriod"), 0)
+                    for n in fixture
+                },
+                "probe_service": {
+                    "environment_sha256": "e" * 64,
+                    "entrypoint": None,
+                    "working_dir": "/app",
+                    "mounts": [],
+                },
             },
             attestation={
-                "run_id": "modern",
+                "run_id": run_id,
                 "source_revision": "a" * 40,
-                "probe": {
-                    "id": "b" * 64,
-                    "image_id": image,
-                    "exit_code": 0,
-                    "configuration_sha256": "e" * 64,
-                    "start_ns": 11,
-                    "exit_ns": 12,
-                    "events": events,
-                    "events_sha256": hashlib.sha256(
-                        json.dumps(events, sort_keys=True, separators=(",", ":")).encode()
-                    ).hexdigest(),
-                },
                 "fixture": fixture,
                 "network": network,
+                "probe": {
+                    "id": "b" * 64,
+                    "image_id": declared["backend-test"],
+                    "exit_code": 0,
+                    "configuration_sha256": "e" * 64,
+                    "started_at": START,
+                    "finished_at": COMPLETE,
+                    "start_ns": start,
+                    "exit_ns": end,
+                    "events": events,
+                    "events_sha256": hashlib.sha256(
+                        json.dumps(events, separators=(",", ":")).encode()
+                    ).hexdigest(),
+                },
                 "inputs_sha256": {
                     name: hashlib.sha256((run / name).read_bytes()).hexdigest()
                     for name in ("benchmark.jsonl", "docker-stats.jsonl")
                 },
             },
         )
+        for field in (
+            "git_status",
+            "probe_sha256",
+            "compose_files",
+            "command",
+            "parameters",
+            "checkout_revision_matches_image_labels",
+        ):
+            with self.subTest(missing=field):
+                damaged = metadata.copy()
+                del damaged[field]
+                path.write_text(json.dumps(damaged))
+                with self.assertRaises(ValueError):
+                    summarize_run(run)
+        for field, value in [
+            ("git_status", ["dirty"]),
+            ("git_sha", ""),
+            ("benchmark_exit_code", False),
+            ("probe_sha256.benchmark.py", "bad"),
+            ("compose_files", {}),
+            ("project", "other"),
+            ("configuration.declared_image_ids.api-test", "sha256:" + "8" * 64),
+            ("configuration.image_repo_digests_by_id", {}),
+            ("configuration.probe_service.environment_sha256", ""),
+            ("configuration.isolated_test_network", 1),
+            ("attestation.probe.start_ns", True),
+            ("attestation.probe.events", [[]]),
+            ("attestation.probe.id", "x" * 64),
+            ("parameters.operations", 2),
+        ]:
+            with self.subTest(field=field):
+                damaged = copy.deepcopy(metadata)
+                target = damaged
+                key = field
+                while "." in key and key not in target:
+                    parent, key = key.split(".", 1)
+                    target = target[parent]
+                target[key] = value
+                path.write_text(json.dumps(damaged))
+                with self.assertRaises(ValueError):
+                    summarize_run(run)
+        damaged = copy.deepcopy(metadata)
+        proof = damaged["attestation"]["probe"]
+        proof["events"].insert(2, [start + 1, "container", "pause", "b" * 64, None])
+        proof["events_sha256"] = hashlib.sha256(
+            json.dumps(proof["events"], separators=(",", ":")).encode()
+        ).hexdigest()
+        path.write_text(json.dumps(damaged))
+        with self.assertRaises(ValueError):
+            summarize_run(run)
         path.write_text(json.dumps(metadata), encoding="utf-8")
         self.assertEqual(self.summarize(run, legacy=False).returncode, 0)
         original_open = Path.open
