@@ -428,6 +428,29 @@ async fn real_http_download_and_recovery_revalidate_hashes() {
             .len(),
         3
     );
+    #[cfg(windows)]
+    {
+        let pinned = staged.open_verified_package().unwrap();
+        let package = temp
+            .path()
+            .join("updates")
+            .join(staged.id.to_string())
+            .join("package");
+        assert!(
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(&package)
+                .is_err()
+        );
+        assert!(std::fs::rename(&package, package.with_extension("other")).is_err());
+        drop(pinned);
+        assert!(
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(&package)
+                .is_ok()
+        );
+    }
     let id = staged.id;
     drop(staged);
     drop(store);

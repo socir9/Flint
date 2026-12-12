@@ -239,10 +239,14 @@ pub(crate) fn check_hashes(file: &mut std::fs::File, artifact: &Artifact) -> Res
 impl Staged {
     pub fn open_verified_package(&self) -> Result<std::fs::File> {
         fs::check_entry(&self.dir, "package", false)?;
-        let mut file = self
-            .dir
-            .open_with("package", fs::options().read(true))?
-            .into_std();
+        let mut options = fs::options();
+        options.read(true);
+        #[cfg(windows)]
+        {
+            use cap_std::fs::OpenOptionsExt;
+            options.share_mode(windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ);
+        }
+        let mut file = self.dir.open_with("package", &options)?.into_std();
         check_hashes(
             &mut file,
             &self.release.payload().artifacts[&self.distribution],

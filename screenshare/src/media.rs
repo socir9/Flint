@@ -664,10 +664,15 @@ pub fn setup(app: &AppWindow) -> Runtime {
                 .into(),
         );
         app.set_media_kind(kind(&path).into());
+        // A streamed attachment has no filesystem path in the message row.
+        // InlineVideo cannot own its frames, so use the existing viewer.
+        let streamed_video = kind(&path) == "video"
+            && crate::process::is_ram_playback(&path.to_string_lossy());
         app.set_media_standalone(
-            app.get_chat_draft_attachments()
-                .iter()
-                .any(|a| a.path.as_str() == path.to_string_lossy()),
+            streamed_video
+                || app.get_chat_draft_attachments()
+                    .iter()
+                    .any(|a| a.path.as_str() == path.to_string_lossy()),
         );
         app.global::<ChatAudio>()
             .set_path(if kind(&path) == "audio" || kind(&path) == "video" {
@@ -1061,6 +1066,75 @@ mod tests {
         let start = Instant::now();
         loader.shutdown();
         assert!(start.elapsed() < Duration::from_millis(300));
+    }
+    #[test]
+    fn streamed_chat_video_has_a_visible_frame_without_a_downloaded_path() {
+        use slint::platform::{
+            software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
+            Platform, WindowAdapter,
+        };
+        struct Headless(Rc<MinimalSoftwareWindow>);
+        impl Platform for Headless {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+                Ok(self.0.clone())
+            }
+        }
+        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        slint::platform::set_platform(Box::new(Headless(window.clone()))).unwrap();
+        let app = AppWindow::new().unwrap();
+        app.set_login_visible(false);
+        app.set_page(1);
+        window.set_size(slint::LogicalSize::new(1200.0, 800.0));
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let _entered = runtime.enter();
+        let api = screenshare::network::api::ApiClient::new(
+            screenshare::network::endpoints::Endpoints::new("http://127.0.0.1:1/api/v1/", true).unwrap(),
+            Arc::new(screenshare::network::vault::MemoryVault::default()),
+        ).unwrap();
+        let source = screenshare::network::api::RamPlayback::start(
+            api, uuid::Uuid::new_v4(), "movie.mp4",
+        ).unwrap();
+        let media = setup(&app);
+        // This is a render test. Disable the loader before opening the synthetic
+        // source so ffprobe cannot race injected frames or wait on a fake API.
+        media._player.borrow().loader.shutdown();
+        app.invoke_chat_open_media(source.url.clone().into());
+        assert_eq!(app.get_media_kind(), "video");
+        let standalone = app.get_media_standalone();
+        app.set_media_loading(false);
+        app.show().unwrap();
+        let mut pixels = vec![slint::Rgb8Pixel::default(); 1200 * 800];
+        // Render the old hidden state and two successive decoder frames. The
+        // viewer starts at 88% opacity, so compare colour dominance, not 255.
+        for (visible, colour) in [
+            (false, [255, 0, 0, 255]),
+            (standalone, [255, 0, 0, 255]),
+            (standalone, [0, 255, 0, 255]),
+        ] {
+            app.set_media_standalone(visible);
+            app.set_media_frame(StillFrame {
+                width: 320,
+                height: 180,
+                bytes: colour.repeat(320 * 180),
+            }.image());
+            window.request_redraw();
+            window.draw_if_needed(|renderer| {
+                renderer.render(&mut pixels, 1200);
+            });
+            let count = pixels.iter().filter(|p| {
+                if colour[0] == 255 {
+                    p.r > 200 && p.g < 50 && p.b < 50
+                } else {
+                    p.g > 200 && p.r < 50 && p.b < 50
+                }
+            }).count();
+            println!("streamed video: {visible} {colour:?} {count} pixels");
+            assert_eq!(count > 1000, visible);
+        }
+        assert!(standalone);
+        app.invoke_media_dismissed();
+        assert!(!app.get_media_open());
+        assert_eq!(app.get_media_frame().size().width, 0);
     }
     #[test]
     fn repair_photo_zoom_controls_use_original_pixels() {
