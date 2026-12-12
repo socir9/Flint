@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+from math import ceil
 from typing import Any, cast
 
 from redis.asyncio import Redis
@@ -53,10 +54,9 @@ class RedisAdapter:
         async with self.client.pipeline(transaction=True) as pipeline:
             pipeline.incr(key)
             pipeline.expire(key, window_seconds, nx=True)
-            values = await pipeline.execute()
-        count = int(values[0])
-        ttl = int(await self.client.ttl(key))
-        return count <= limit, max(ttl, 0)
+            pipeline.pttl(key)
+            count, _, ttl_ms = await pipeline.execute()
+        return int(count) <= limit, max(ceil(int(ttl_ms) / 1000), 0)
 
     async def set_presence(
         self, session_key: str, payload: str, ttl_seconds: int, *, registry_key: str | None = None

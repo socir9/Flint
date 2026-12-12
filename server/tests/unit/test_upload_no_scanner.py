@@ -9,7 +9,7 @@ from typing import Any, BinaryIO, cast
 import pytest
 from fastapi import Request, Response
 
-from orbitchat.api.health import EXPECTED_MIGRATION_REVISION, ready
+from orbitchat.api.health import EXPECTED_MIGRATION_HEADS, ready
 from orbitchat.auth.service import AuthContext
 from orbitchat.config import Settings
 from orbitchat.core.ids import uuid7
@@ -72,9 +72,9 @@ async def test_disabled_policy_readiness_has_no_scanner_dependency() -> None:
         async def ping(self) -> None:
             return None
 
-        async def migration_revision(self) -> str:
-            assert EXPECTED_MIGRATION_REVISION is not None
-            return EXPECTED_MIGRATION_REVISION
+        async def migration_heads(self) -> frozenset[str]:
+            assert EXPECTED_MIGRATION_HEADS
+            return EXPECTED_MIGRATION_HEADS
 
     resources = SimpleNamespace(
         database=Dependency(),

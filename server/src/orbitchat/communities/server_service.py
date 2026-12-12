@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import literal, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -232,29 +232,47 @@ class ServerService:
         await self.session.delete(server)
         await self.session.commit()
 
-    async def list_members(self, user_id: UUID, server_id: UUID) -> list[ServerMemberResponse]:
+    async def list_members(
+        self,
+        user_id: UUID,
+        server_id: UUID,
+        *,
+        after: tuple[datetime, UUID] | None = None,
+        fetch_limit: int | None = None,
+    ) -> list[ServerMemberResponse]:
         await evaluate_permissions(self.session, server_id=server_id, user_id=user_id)
-        rows = (
-            await self.session.execute(
-                select(ServerMember, User, UserProfile)
-                .join(User, User.id == ServerMember.user_id)
-                .join(UserProfile, UserProfile.user_id == User.id)
-                .where(
-                    ServerMember.server_id == server_id,
-                    ServerMember.state == MembershipState.ACTIVE,
-                )
-                .order_by(ServerMember.joined_at, ServerMember.id)
+        query = (
+            select(ServerMember, User, UserProfile)
+            .join(User, User.id == ServerMember.user_id)
+            .join(UserProfile, UserProfile.user_id == User.id)
+            .where(
+                ServerMember.server_id == server_id,
+                ServerMember.state == MembershipState.ACTIVE,
             )
-        ).all()
+            .order_by(ServerMember.joined_at, ServerMember.id)
+        )
+        if after is not None:
+            query = query.where(
+                tuple_(ServerMember.joined_at, ServerMember.id)
+                > tuple_(literal(after[0]), literal(after[1]))
+            )
+        if fetch_limit is not None:
+            query = query.limit(fetch_limit)
+        rows = (await self.session.execute(query)).all()
         roles: dict[UUID, list[UUID]] = {}
-        for member_id, role_id in await self.session.execute(
+        role_query = (
             select(ServerMemberRole.member_id, ServerMemberRole.role_id)
             .join(ServerMember, ServerMember.id == ServerMemberRole.member_id)
             .where(
                 ServerMember.server_id == server_id, ServerMember.state == MembershipState.ACTIVE
             )
             .order_by(ServerMemberRole.role_id)
-        ):
+        )
+        if fetch_limit is not None:
+            role_query = role_query.where(
+                ServerMemberRole.member_id.in_([membership.id for membership, _, _ in rows])
+            )
+        for member_id, role_id in await self.session.execute(role_query):
             roles.setdefault(member_id, []).append(role_id)
         return [
             member_snapshot(member, user, profile, roles.get(member.id, []))

@@ -49,6 +49,32 @@ def test_source_openapi_is_valid_and_matches_implemented_routes() -> None:
     assert source_operations == implementation_operations
 
 
+def test_playback_range_contract_is_usable_without_out_of_band_headers() -> None:
+    operation = _source_contract()["paths"]["/uploads/{upload_id}/playback/content"]["get"]
+    headers = {
+        parameter["name"].lower(): parameter
+        for parameter in operation["parameters"]
+        if parameter["in"] == "header"
+    }
+    assert headers["range"]["required"] is True
+    assert headers["range"]["schema"]["type"] == "string"
+    assert headers["if-range"].get("required", False) is False
+    assert headers["if-range"]["schema"]["type"] == "string"
+
+    responses = operation["responses"]
+    assert {status for status in responses if status.startswith("2")} == {"206"}
+    assert {"412", "416", "422"} <= responses.keys()
+    response = responses["206"]
+    assert response["content"]["application/octet-stream"]["schema"] == {
+        "type": "string",
+        "format": "binary",
+    }
+    for header in ("Content-Range", "ETag", "X-Block-SHA256"):
+        assert response["headers"][header]["schema"]["type"] == "string"
+        assert response["headers"][header]["required"] is True
+    assert responses["416"]["headers"]["Content-Range"]["required"] is True
+
+
 def test_operation_ids_are_unique_and_secrets_are_not_response_fields() -> None:
     contract = _source_contract()
     operations = [

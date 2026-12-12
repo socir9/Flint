@@ -8,6 +8,7 @@ import wave
 from collections.abc import Callable
 
 import pytest
+from PIL import Image
 
 from orbitchat.config import Settings
 from orbitchat.db.models import UploadPurpose
@@ -142,6 +143,32 @@ def test_filename_claim_and_content_validation() -> None:
     assert (gif.image_width, gif.image_height) == (2, 3)
     jpeg = inspect_upload(_jpeg(), "image/jpeg", UploadPurpose.ATTACHMENT)
     assert (jpeg.image_width, jpeg.image_height) == (2, 1)
+
+
+@pytest.mark.parametrize(("image_format", "mime"), [("PNG", "image/png"), ("JPEG", "image/jpeg")])
+def test_avatar_decoder_accepts_regular_images_and_rejects_truncation(
+    image_format: str, mime: str
+) -> None:
+    with Image.new("RGB", (8, 5), (21, 67, 93)) as image, io.BytesIO() as output:
+        options = {}
+        if image_format == "JPEG":
+            exif = Image.Exif()
+            exif[274] = 1  # Normal orientation.
+            options["exif"] = exif
+        image.save(output, format=image_format, **options)
+        payload = output.getvalue()
+
+    avatar = inspect_upload(payload, mime, UploadPurpose.AVATAR)
+    assert (avatar.image_width, avatar.image_height) == (8, 5)
+    with pytest.raises(UploadValidationError):
+        inspect_upload(payload[: len(payload) // 2], mime, UploadPurpose.AVATAR)
+
+
+def test_avatar_decoder_enforces_dimension_limit() -> None:
+    with Image.new("RGB", (4097, 1)) as image, io.BytesIO() as output:
+        image.save(output, format="PNG")
+        with pytest.raises(UploadValidationError, match="4096 by 4096"):
+            inspect_upload(output.getvalue(), "image/png", UploadPurpose.AVATAR)
 
 
 def test_jpeg_and_audio_parser_reject_malformed_metadata() -> None:

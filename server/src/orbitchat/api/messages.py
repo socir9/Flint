@@ -52,10 +52,25 @@ IdempotencyKey = Annotated[
     ),
 ]
 PageLimit = Annotated[int, Query(ge=1, le=100)]
-CREATE_RESPONSES: dict[int | str, dict[str, Any]] = {
+MUTATION_RESPONSES: dict[int | str, dict[str, Any]] = {
     **ERRORS,
+    429: {
+        "model": ErrorEnvelope,
+        "description": "Account message budget exceeded. Retry-After is in seconds.",
+        "headers": {"Retry-After": {"schema": {"type": "integer", "minimum": 1}}},
+    },
+    503: {"model": ErrorEnvelope, "description": "Account message budget unavailable"},
+}
+CREATE_RESPONSES: dict[int | str, dict[str, Any]] = {
+    **MUTATION_RESPONSES,
     200: {"model": MessageResponse, "description": "Exact idempotent replay"},
-    429: {"model": ErrorEnvelope, "description": "Channel slowmode wait; Retry-After in seconds"},
+}
+CHANNEL_CREATE_RESPONSES: dict[int | str, dict[str, Any]] = {
+    **CREATE_RESPONSES,
+    429: {
+        **MUTATION_RESPONSES[429],
+        "description": "Account message budget or channel slowmode. Retry-After is in seconds.",
+    },
 }
 
 
@@ -131,7 +146,7 @@ async def list_channel_messages(
     response_model=MessageResponse,
     status_code=status.HTTP_201_CREATED,
     tags=["messages"],
-    responses=CREATE_RESPONSES,
+    responses=CHANNEL_CREATE_RESPONSES,
     operation_id="channelMessagesCreate",
 )
 async def create_channel_message(
@@ -301,7 +316,7 @@ async def get_message(
     "/messages/{message_id}",
     response_model=MessageResponse,
     tags=["messages"],
-    responses=ERRORS,
+    responses=MUTATION_RESPONSES,
     operation_id="messagesUpdate",
 )
 async def update_message(
@@ -321,7 +336,7 @@ async def update_message(
     "/messages/{message_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     tags=["messages"],
-    responses=ERRORS,
+    responses=MUTATION_RESPONSES,
     operation_id="messagesDelete",
 )
 async def delete_message(
@@ -365,7 +380,7 @@ async def moderator_delete_message(
     response_model=ReactionResponse,
     status_code=status.HTTP_201_CREATED,
     tags=["reactions"],
-    responses=ERRORS,
+    responses=MUTATION_RESPONSES,
     operation_id="reactionsCreate",
 )
 async def add_reaction(
@@ -406,7 +421,7 @@ async def list_reaction_users(
     "/messages/{message_id}/reactions/{emoji}",
     status_code=status.HTTP_204_NO_CONTENT,
     tags=["reactions"],
-    responses=ERRORS,
+    responses=MUTATION_RESPONSES,
     operation_id="reactionsDelete",
 )
 async def delete_reaction(

@@ -140,8 +140,7 @@ async def multipart_status(
     settings: SettingsDependency,
 ) -> MultipartResponse:
     service = MultipartService(_service(session, storage, scanner, settings))
-    upload, transfer = await service.owned(context, upload_id)
-    return await service.response(upload, transfer)
+    return await service.status(context, upload_id)
 
 
 @router.post(
@@ -361,16 +360,56 @@ async def playback_compatible(
 
 @router.get(
     "/{upload_id}/playback/content",
+    status_code=206,
+    openapi_extra={
+        "parameters": [
+            {
+                "name": "Range",
+                "in": "header",
+                "required": True,
+                "description": "One byte range, at most 1 MiB.",
+                "schema": {"type": "string"},
+            },
+            {
+                "name": "If-Range",
+                "in": "header",
+                "required": False,
+                "description": "Playback ETag from metadata or a previous block.",
+                "schema": {"type": "string"},
+            },
+        ],
+    },
     responses={
         **ERRORS,
         206: {
             "description": "One playback block, at most 1 MiB; X-Block-SHA256 verifies its bytes",
+            "headers": {
+                "Content-Range": {
+                    "required": True,
+                    "description": "Returned byte range and representation size.",
+                    "schema": {"type": "string"},
+                },
+                "ETag": {
+                    "required": True,
+                    "description": "Strong validator for this playback representation.",
+                    "schema": {"type": "string"},
+                },
+                "X-Block-SHA256": {
+                    "required": True,
+                    "description": "Lowercase hexadecimal SHA-256 of the response body.",
+                    "schema": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                },
+            },
             "content": {
                 "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
             },
         },
         412: {"model": ErrorEnvelope, "description": "Playback validator changed"},
-        416: {"model": ErrorEnvelope, "description": "Unsatisfiable byte range"},
+        416: {
+            "model": ErrorEnvelope,
+            "description": "Unsatisfiable byte range",
+            "headers": {"Content-Range": {"schema": {"type": "string"}, "required": True}},
+        },
     },
     operation_id="uploadsPlaybackBlock",
     response_class=Response,

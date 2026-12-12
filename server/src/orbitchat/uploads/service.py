@@ -396,10 +396,10 @@ class UploadService:
     async def delete(self, context: AuthContext, upload_id: UUID, request_id: str) -> None:
         upload = await self._owned_for_update(context.user.id, upload_id)
         transfer = await self.session.get(MultipartTransfer, upload_id)
-        if transfer is not None and transfer.state != "ready":
+        if transfer is not None and transfer.state not in {"ready", "cancelled"}:
+            # Leave cleanup fenced until any S3 completion already in flight can settle.
             transfer.state = "cancelled"
-            transfer.lease_token = None
-            transfer.lease_until = None
+            transfer.retry_at = None
         if upload.state is UploadState.DELETED:
             return
         attached = await self.session.scalar(

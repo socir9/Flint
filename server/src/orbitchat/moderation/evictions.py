@@ -198,11 +198,7 @@ async def media_participant_allowed(
     call = await session.get(DirectCall, room.resource_id)
     if call is None:
         return room.call_id is None  # Existing legacy direct-call protocol.
-    return (
-        call.state == "accepted"
-        and call.expires_at > now
-        and room.call_id == call.call_id
-    )
+    return call.state == "accepted" and call.expires_at > now and room.call_id == call.call_id
 
 
 async def schedule_participant_eviction(

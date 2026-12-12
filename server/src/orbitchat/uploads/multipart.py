@@ -5,7 +5,7 @@ from typing import Literal, cast
 from uuid import UUID
 
 from minio.datatypes import Part
-from minio.error import S3Error
+from minio.error import MinioException
 from sqlalchemy import select, text
 
 from orbitchat.auth.service import AuthContext
@@ -84,7 +84,7 @@ class MultipartService:
                 raise ApiError(409, "multipart_nonce_conflict", "Transfer selection changed")
             await self._authorize(context, upload)
             upload, transfer = await self._ensure_initialized(context, upload, transfer)
-            return await self.response(upload, transfer)
+            return await self._status_response(context, upload, transfer)
         upload = await self.uploads.prepare_record(context, payload, request_id)
         await self.session.flush()
         upload.expires_at = datetime.now(UTC) + timedelta(
@@ -106,7 +106,7 @@ class MultipartService:
         self.session.add(transfer)
         await self.session.commit()
         upload, transfer = await self._ensure_initialized(context, upload, transfer)
-        return await self.response(upload, transfer, parts=[])
+        return self._response(upload, transfer, parts=[])
 
     async def _ensure_initialized(
         self, context: AuthContext, upload: StorageObject, transfer: MultipartTransfer
@@ -125,7 +125,7 @@ class MultipartService:
             transfer.storage_upload_id = storage_id or await self.storage.create_multipart(
                 upload.object_key
             )
-        except (S3Error, OSError, RuntimeError) as exc:
+        except (MinioException, OSError, RuntimeError) as exc:
             raise ApiError(
                 503, "storage_unavailable", "Storage is temporarily unavailable"
             ) from exc
@@ -142,7 +142,7 @@ class MultipartService:
             .with_for_update()
             .execution_options(populate_existing=True)
         )
-        if transfer is None:
+        if transfer is None or transfer.owner_id != context.user.id:
             raise ApiError(404, "multipart_not_found", "Multipart transfer not found")
         await self._authorize(context, upload)
         return upload, transfer
@@ -156,7 +156,7 @@ class MultipartService:
         target = UUID(upload.scope_key[2:])
         if upload.scope_key.startswith("c:"):
             await messages.channel_scope(
-                context.user.id, target, interactive=True, include_recipients=False
+                context.user.id, target, interactive=True, include_recipients=False, fresh=True
             )
         else:
             await messages.direct_scope(context.user.id, target, interactive=True)
@@ -182,16 +182,21 @@ class MultipartService:
             self.settings.upload_url_ttl_seconds,
             max(1, int((upload.expires_at - datetime.now(UTC)).total_seconds())),
         )
+        object_key, storage_id = upload.object_key, transfer.storage_upload_id
+        await self.session.commit()
         result: list[MultipartUrl] = []
         for number in numbers:
-            url = await self.storage.part_url(
-                upload.object_key, transfer.storage_upload_id, number, ttl
-            )
-            result.append(
-                MultipartUrl(
-                    number=number, url=url, expires_at=datetime.now(UTC) + timedelta(seconds=ttl)
-                )
-            )
+            expires_at = datetime.now(UTC) + timedelta(seconds=ttl)
+            url = await self.storage.part_url(object_key, storage_id, number, ttl)
+            result.append(MultipartUrl(number=number, url=url, expires_at=expires_at))
+
+        current_upload, current_transfer = await self.owned(context, upload_id)
+        self.live(current_upload, current_transfer)
+        if (
+            current_upload.object_key != object_key
+            or current_transfer.storage_upload_id != storage_id
+        ):
+            raise ApiError(409, "multipart_changed", "Resume the transfer before requesting parts")
         if self.storage.metrics:
             self.storage.metrics.increment("multipart_part_urls_total", len(result))
         return result
@@ -210,31 +215,65 @@ class MultipartService:
         elif transfer.state not in {"verifying", "ready"}:
             raise ApiError(409, "multipart_not_completable", "Transfer cannot be finalized")
         # No storage I/O on the 202 path; DB is the durable task queue.
-        return await self.response(upload, transfer, parts=[])
+        return self._response(upload, transfer, parts=[])
 
     async def cancel(self, context: AuthContext, upload_id: UUID) -> None:
         upload, transfer = await self.owned(context, upload_id)
         if transfer.state == "ready":
             raise ApiError(409, "upload_in_use", "Ready transfers use the existing delete API")
-        transfer.state = "cancelled"
+        if transfer.state != "cancelled":
+            # Fence publication and let a current completion settle before cleanup.
+            # A request that outlives the lease keeps its reconciliation marker.
+            transfer.state = "cancelled"
+            transfer.retry_at = None
         upload.state = UploadState.DELETED
-        transfer.lease_token = None
-        transfer.lease_until = None
         await self.session.commit()
         # Cleanup worker retries abort/delete after signed URLs have expired.
 
-    async def response(
-        self, upload: StorageObject, transfer: MultipartTransfer, *, parts: list[Part] | None = None
+    async def status(self, context: AuthContext, upload_id: UUID) -> MultipartResponse:
+        upload, transfer = await self.owned(context, upload_id)
+        return await self._status_response(context, upload, transfer)
+
+    async def _status_response(
+        self, context: AuthContext, upload: StorageObject, transfer: MultipartTransfer
     ) -> MultipartResponse:
-        if parts is None and transfer.state == "uploading" and transfer.storage_upload_id:
-            try:
-                parts = await self.storage.multipart_parts(
-                    upload.object_key, transfer.storage_upload_id
-                )
-            except (S3Error, OSError, RuntimeError) as exc:
-                raise ApiError(
-                    503, "storage_unavailable", "Storage is temporarily unavailable"
-                ) from exc
+        if (
+            upload.state is not UploadState.PENDING
+            or transfer.state != "uploading"
+            or not transfer.storage_upload_id
+        ):
+            return self._response(upload, transfer, parts=[])
+
+        upload_id, object_key, storage_id = upload.id, upload.object_key, transfer.storage_upload_id
+        # The read may be slow. Return the connection and release locks acquired by
+        # ownership/scope checks before asking object storage for the part list.
+        await self.session.commit()
+        parts: list[Part] = []
+        storage_error: Exception | None = None
+        try:
+            parts = await self.storage.multipart_parts(object_key, storage_id)
+        except (MinioException, OSError, RuntimeError) as exc:
+            storage_error = exc
+
+        # Authorization and transfer state may have changed while S3 was reading.
+        # Only the still-current upload may use the S3 result (or report its failure).
+        upload, transfer = await self.owned(context, upload_id)
+        if (
+            upload.state is not UploadState.PENDING
+            or transfer.state != "uploading"
+            or upload.object_key != object_key
+            or transfer.storage_upload_id != storage_id
+        ):
+            return self._response(upload, transfer, parts=[])
+        if storage_error is not None:
+            raise ApiError(
+                503, "storage_unavailable", "Storage is temporarily unavailable"
+            ) from storage_error
+        return self._response(upload, transfer, parts=parts)
+
+    def _response(
+        self, upload: StorageObject, transfer: MultipartTransfer, *, parts: list[Part]
+    ) -> MultipartResponse:
         if self.storage.metrics and parts:
             self.storage.metrics.increment("multipart_parts_observed_total", len(parts))
         return MultipartResponse(
@@ -245,8 +284,7 @@ class MultipartService:
             part_size=transfer.part_size,
             part_count=part_count(upload.expected_size, transfer.part_size),
             parts=[
-                MultipartPart(number=p.part_number, size=p.size or 0, etag=p.etag)
-                for p in parts or []
+                MultipartPart(number=p.part_number, size=p.size or 0, etag=p.etag) for p in parts
             ],
             verified_bytes=transfer.verified_bytes,
             error_code=transfer.error_code,

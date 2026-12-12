@@ -3,9 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from math import ceil
+from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import and_, exists, func, or_, select, text
+from sqlalchemy import and_, exists, func, literal, or_, select, text, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,6 +16,7 @@ from orbitchat.communities.common import highest_role_position
 from orbitchat.config import Settings
 from orbitchat.core.errors import ApiError
 from orbitchat.core.ids import uuid7
+from orbitchat.core.metrics import HttpMetrics
 from orbitchat.core.pagination import decode_cursor, encode_cursor
 from orbitchat.db.models import (
     AccountState,
@@ -102,10 +104,84 @@ def member_timed_out(until: datetime) -> ApiError:
     )
 
 
+type BudgetObservation = Literal["counted", "unmetered", "exceeded"]
+
+
 class MessageService:
     def __init__(self, session: AsyncSession, settings: Settings) -> None:
         self.session = session
         self.settings = settings
+
+    async def _account_budget(self, user_id: UUID) -> BudgetObservation | None:
+        mode = self.settings.message_budget_mode
+        if mode == "off":
+            return None
+
+        # The account window participates in the mutation commit. An already-running
+        # mutation of the same account has priority; no request waits on its budget.
+        # Row locks acquired by the caller never span a Redis round trip.
+        limit = self.settings.message_budget_attempts
+        row = (
+            await self.session.execute(
+                text("""
+                    INSERT INTO message_budget_windows AS budget (user_id, reset_at, consumed)
+                    SELECT :user_id, statement_timestamp() + (:seconds * interval '1 second'), 1
+                    WHERE pg_try_advisory_xact_lock(hashtextextended(:lock_key, 0))
+                    ON CONFLICT (user_id) DO UPDATE SET
+                        reset_at = CASE WHEN budget.reset_at <= statement_timestamp()
+                            THEN excluded.reset_at ELSE budget.reset_at END,
+                        consumed = CASE WHEN budget.reset_at <= statement_timestamp()
+                            THEN 1 ELSE LEAST(budget.consumed + 1, :limit + 1) END
+                    RETURNING consumed,
+                        extract(epoch FROM (reset_at - statement_timestamp())) AS retry_after
+                """),
+                {
+                    "user_id": user_id,
+                    "seconds": self.settings.message_budget_window_seconds,
+                    "lock_key": f"message-budget:{user_id}",
+                    "limit": limit,
+                },
+            )
+        ).one_or_none()
+        metrics = self.session.info.get("metrics")
+        if row is None:
+            if isinstance(metrics, HttpMetrics):
+                metrics.increment("message_budget_unavailable_total")
+            if mode == "enforce":
+                raise ApiError(
+                    503,
+                    "message_budget_unavailable",
+                    "Another message mutation is committing",
+                    {"retry_after_seconds": 1},
+                    headers={"Retry-After": "1"},
+                )
+            return "unmetered"
+        consumed, remaining = row
+        if consumed <= limit:
+            return "counted" if mode == "observe" else None
+        if isinstance(metrics, HttpMetrics):
+            metrics.increment("message_budget_exceeded_total")
+        if mode == "enforce":
+            retry_after = max(1, ceil(remaining))
+            raise ApiError(
+                429,
+                "message_budget_exceeded",
+                "Wait before changing messages again",
+                {"retry_after_seconds": retry_after},
+                headers={"Retry-After": str(retry_after)},
+            )
+        return "exceeded"
+
+    async def _commit_observed_mutation(self, observation: BudgetObservation | None) -> None:
+        await self.session.commit()
+        metrics = self.session.info.get("metrics")
+        if observation is None or not isinstance(metrics, HttpMetrics):
+            return
+        metrics.increment("message_budget_observe_committed_total")
+        if observation == "unmetered":
+            metrics.increment("message_budget_observe_unmetered_commits_total")
+        elif observation == "exceeded":
+            metrics.increment("message_budget_observe_exceeded_commits_total")
 
     async def channel_scope(
         self,
@@ -594,6 +670,8 @@ class MessageService:
         if message is None:  # pragma: no cover - returned by insert
             raise RuntimeError("message insert failed")
         await self._attach_uploads(context.user.id, message, scope, payload.attachment_ids)
+        # Replays and rejected attachments return before reserving a slot.
+        observation = await self._account_budget(context.user.id)
         response = await self._response(message)
         await enqueue_events(
             self.session,
@@ -615,7 +693,7 @@ class MessageService:
         )
         if scope.conversation is not None:
             scope.conversation.last_activity_at = now
-        await self.session.commit()
+        await self._commit_observed_mutation(observation)
         return MessageMutationResult(message=response, created=True)
 
     async def get(self, user_id: UUID, message_id: UUID) -> MessageResponse:
@@ -646,10 +724,8 @@ class MessageService:
         statement = select(Message).where(Message.scope_key == scope.key)
         if after_time is not None and after_id is not None:
             statement = statement.where(
-                or_(
-                    Message.created_at < after_time,
-                    and_(Message.created_at == after_time, Message.id < after_id),
-                )
+                tuple_(Message.created_at, Message.id)
+                < tuple_(literal(after_time), literal(after_id))
             )
         messages = list(
             (
@@ -691,6 +767,7 @@ class MessageService:
             raise member_timed_out(scope.timeout_until)
         if message.deleted_at is not None:
             raise ApiError(409, "message_deleted", "Deleted messages cannot be edited")
+        observation = await self._account_budget(context.user.id)
         now = datetime.now(UTC)
         message.content = content
         message.edited_at = now
@@ -711,7 +788,7 @@ class MessageService:
             target_type="message",
             target_id=message.id,
         )
-        await self.session.commit()
+        await self._commit_observed_mutation(observation)
         return await self._response(message)
 
     async def _ensure_author_moderatable(
@@ -774,6 +851,9 @@ class MessageService:
             await self._ensure_author_moderatable(permissions, message.author_id)
         if message.deleted_at is not None:
             return
+        observation = (
+            await self._account_budget(context.user.id) if own and not moderator_request else None
+        )
         now = datetime.now(UTC)
         message.content = None
         message.deleted_at = now
@@ -838,7 +918,7 @@ class MessageService:
                 target_id=message.id,
                 metadata_safe=metadata,
             )
-        await self.session.commit()
+        await self._commit_observed_mutation(observation)
 
     async def add_reaction(
         self,
@@ -869,6 +949,7 @@ class MessageService:
             .returning(MessageReaction.created_at)
         )
         if inserted is not None:
+            observation = await self._account_budget(context.user.id)
             message.reactions_revision += 1
             await self.session.flush()
             snapshot = await self._response(message)
@@ -895,7 +976,7 @@ class MessageService:
                 target_id=message.id,
                 metadata_safe={"emoji": emoji},
             )
-            await self.session.commit()
+            await self._commit_observed_mutation(observation)
         reaction_time = inserted or await self.session.scalar(
             select(MessageReaction.created_at).where(
                 MessageReaction.message_id == message.id,
@@ -931,6 +1012,7 @@ class MessageService:
         )
         if reaction is None:
             raise ApiError(404, "reaction_not_found", "Reaction not found")
+        observation = await self._account_budget(context.user.id)
         await self.session.delete(reaction)
         message.reactions_revision += 1
         await self.session.flush()
@@ -959,7 +1041,7 @@ class MessageService:
             target_id=message.id,
             metadata_safe={"emoji": emoji},
         )
-        await self.session.commit()
+        await self._commit_observed_mutation(observation)
 
     async def reaction_users(
         self, user_id: UUID, message_id: UUID, emoji: str, limit: int, cursor: str | None

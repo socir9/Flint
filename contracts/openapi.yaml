@@ -2763,6 +2763,130 @@ paths:
                   code: validation_failed
                   message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
+  /servers/{server_id}/members/page:
+    get:
+      tags:
+      - server-members
+      summary: Page Server Members
+      operationId: serverMembersPage
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: server_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Server Id
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 1024
+          - type: 'null'
+          title: Cursor
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerMembersPage'
+              example:
+                items:
+                - id: 019f5b20-0000-7000-8000-000000000001
+                  server_id: 019f5b20-0000-7000-8000-000000000001
+                  user:
+                    id: 019f5b20-0000-7000-8000-000000000001
+                    username: ada.lovelace
+                    display_name: Ada Lovelace
+                    avatar_storage_id: 019f5b20-0000-7000-8000-000000000001
+                    created_at: '2026-07-13T10:00:00Z'
+                  nickname: example
+                  joined_at: '2026-07-13T10:00:00Z'
+                  state: active
+                  role_ids:
+                  - 019f5b20-0000-7000-8000-000000000001
+                  timeout_until: '2026-07-13T10:00:00Z'
+                next_cursor: example
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Permission denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Resource not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Resource state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '400':
+          description: Invalid member cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: invalid_request
+                  message: Invalid member cursor
+                  request_id: 019f5b20-0000-7000-8000-000000000001
   /servers/{server_id}/members/{member_id}:
     patch:
       tags:
@@ -5669,6 +5793,33 @@ paths:
                   code: validation_failed
                   message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Account message budget exceeded. Retry-After is in seconds.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: rate_limited
+                  message: Account message budget exceeded. Retry-After is in seconds.
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Account message budget unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Account message budget unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
         '200':
           description: Exact idempotent replay
           content:
@@ -5709,17 +5860,6 @@ paths:
                     codec: opus
                     mime_type: audio/ogg
                     waveform: null
-        '429':
-          description: Channel slowmode wait; Retry-After in seconds
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorEnvelope'
-              example:
-                error:
-                  code: rate_limited
-                  message: Channel slowmode wait; Retry-After in seconds
-                  request_id: 019f5b20-0000-7000-8000-000000000001
         '413':
           description: Request body exceeds the configured global limit
           content:
@@ -6008,6 +6148,33 @@ paths:
                   code: validation_failed
                   message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Account message budget or channel slowmode. Retry-After is in seconds.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: rate_limited
+                  message: Account message budget or channel slowmode. Retry-After is in seconds.
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Account message budget unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Account message budget unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
         '200':
           description: Exact idempotent replay
           content:
@@ -6048,17 +6215,6 @@ paths:
                     codec: opus
                     mime_type: audio/ogg
                     waveform: null
-        '429':
-          description: Channel slowmode wait; Retry-After in seconds
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorEnvelope'
-              example:
-                error:
-                  code: rate_limited
-                  message: Channel slowmode wait; Retry-After in seconds
-                  request_id: 019f5b20-0000-7000-8000-000000000001
         '413':
           description: Request body exceeds the configured global limit
           content:
@@ -6939,6 +7095,33 @@ paths:
                   code: validation_failed
                   message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Account message budget exceeded. Retry-After is in seconds.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: rate_limited
+                  message: Account message budget exceeded. Retry-After is in seconds.
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Account message budget unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Account message budget unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
         '413':
           description: Request body exceeds the configured global limit
           content:
@@ -7033,6 +7216,33 @@ paths:
                 error:
                   code: validation_failed
                   message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Account message budget exceeded. Retry-After is in seconds.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: rate_limited
+                  message: Account message budget exceeded. Retry-After is in seconds.
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Account message budget unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Account message budget unavailable
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /messages/{message_id}/moderator-delete:
     post:
@@ -7239,6 +7449,33 @@ paths:
                 error:
                   code: validation_failed
                   message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Account message budget exceeded. Retry-After is in seconds.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: rate_limited
+                  message: Account message budget exceeded. Retry-After is in seconds.
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Account message budget unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Account message budget unavailable
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '413':
           description: Request body exceeds the configured global limit
@@ -7462,6 +7699,33 @@ paths:
                 error:
                   code: validation_failed
                   message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Account message budget exceeded. Retry-After is in seconds.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: rate_limited
+                  message: Account message budget exceeded. Retry-After is in seconds.
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Account message budget unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Account message budget unavailable
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /channels/{channel_id}/read-state:
     get:
@@ -9342,9 +9606,44 @@ paths:
           type: string
           format: uuid
           title: Upload Id
+      - name: Range
+        in: header
+        required: true
+        description: One byte range, at most 1 MiB.
+        schema:
+          type: string
+      - name: If-Range
+        in: header
+        required: false
+        description: Playback ETag from metadata or a previous block.
+        schema:
+          type: string
       responses:
-        '200':
-          description: Successful Response
+        '206':
+          description: One playback block, at most 1 MiB; X-Block-SHA256 verifies its bytes
+          headers:
+            Content-Range:
+              required: true
+              description: Returned byte range and representation size.
+              schema:
+                type: string
+            ETag:
+              required: true
+              description: Strong validator for this playback representation.
+              schema:
+                type: string
+            X-Block-SHA256:
+              required: true
+              description: Lowercase hexadecimal SHA-256 of the response body.
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{64}$
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+              example: example
         '401':
           description: Authentication required
           content:
@@ -9433,14 +9732,6 @@ paths:
                   code: service_unavailable
                   message: Storage or scanner unavailable
                   request_id: 019f5b20-0000-7000-8000-000000000001
-        '206':
-          description: One playback block, at most 1 MiB; X-Block-SHA256 verifies its bytes
-          content:
-            application/octet-stream:
-              schema:
-                type: string
-                format: binary
-              example: example
         '412':
           description: Playback validator changed
           content:
@@ -9454,6 +9745,11 @@ paths:
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '416':
           description: Unsatisfiable byte range
+          headers:
+            Content-Range:
+              schema:
+                type: string
+              required: true
           content:
             application/json:
               schema:
@@ -12236,6 +12532,23 @@ components:
       additionalProperties: false
       type: object
       title: ServerMemberUpdate
+    ServerMembersPage:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ServerMemberResponse'
+          type: array
+          title: Items
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next Cursor
+      type: object
+      required:
+      - items
+      - next_cursor
+      title: ServerMembersPage
     ServerMembersResponse:
       properties:
         items:

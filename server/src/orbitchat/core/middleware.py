@@ -89,9 +89,11 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
         finally:
             elapsed_seconds = time.perf_counter() - started
             elapsed_ms = round(elapsed_seconds * 1000, 2)
-            self.metrics.request_finished(request.method, status_code, elapsed_seconds)
             route = request.scope.get("route")
             route_path = str(getattr(route, "path", "<unmatched>"))
+            self.metrics.request_finished(
+                request.method, status_code, elapsed_seconds, route=route_path
+            )
             error_code = getattr(request.state, "error_code", "none")
             if not isinstance(error_code, str) or not re.fullmatch(r"[a-z0-9_]{1,80}", error_code):
                 error_code = "unknown"

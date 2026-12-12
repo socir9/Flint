@@ -1,8 +1,19 @@
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+from aiohttp import ClientConnectionError
+from asyncpg import InvalidPasswordError, PostgresSyntaxError
 from fastapi import Response
 from fastapi.testclient import TestClient
+from minio.error import S3Error
+from redis.exceptions import ConnectionError as RedisConnectionError
+from sqlalchemy.exc import OperationalError
 
+from orbitchat.adapters.livekit import LiveKitAdapter
 from orbitchat.api.auth import _clear_refresh_cookie, _set_refresh_cookie
 from orbitchat.api.dependencies import get_redis, get_session
+from orbitchat.api.health import EXPECTED_MIGRATION_HEADS
 from orbitchat.app import create_app
 from orbitchat.config import Settings
 
@@ -171,3 +182,70 @@ def test_development_cors_keeps_the_loopback_origin_only_in_development() -> Non
     assert dev.headers["access-control-allow-origin"] == "http://127.0.0.1:5173"
     assert prod.status_code == 400
     assert "access-control-allow-origin" not in prod.headers
+
+
+@pytest.mark.parametrize(
+    ("target", "failure", "http_status"),
+    [
+        ("redis", RedisConnectionError("private connection detail"), 503),
+        ("database", OperationalError(None, None, OSError("private connection detail")), 503),
+        ("database", InvalidPasswordError("private connection detail"), 503),
+        ("database", PostgresSyntaxError("private connection detail"), 500),
+        (
+            "storage",
+            S3Error("InternalError", "private connection detail", None, None, None, None),
+            503,
+        ),
+        ("storage", TimeoutError("private connection detail"), 503),
+        ("storage", RuntimeError("private connection detail"), 500),
+    ],
+)
+def test_readiness_distinguishes_dependency_failures_from_programming_errors(
+    target: str, failure: Exception, http_status: int
+) -> None:
+    def ping(name: str) -> AsyncMock:
+        return AsyncMock(side_effect=failure if target == name else None)
+
+    app = create_app(Settings(environment="test"))
+    app.state.resources = SimpleNamespace(
+        database=SimpleNamespace(
+            ping=ping("database"),
+            migration_heads=AsyncMock(return_value=EXPECTED_MIGRATION_HEADS),
+        ),
+        redis=SimpleNamespace(ping=ping("redis")),
+        storage=SimpleNamespace(ping=ping("storage")),
+        livekit=SimpleNamespace(ping=ping("livekit")),
+    )
+    response = TestClient(app, raise_server_exceptions=False).get("/api/v1/health/ready")
+    assert response.status_code == http_status
+    assert "private connection detail" not in response.text
+
+    if http_status == 503:
+        body = response.json()
+        assert body["status"] == "degraded"
+        assert set(body["components"]) == {"database", "redis", "storage", "livekit"}
+        assert body["components"][target] == {
+            "status": "unavailable",
+            "detail": type(failure).__name__,
+        }
+        assert all(
+            item["status"] == "ready" for key, item in body["components"].items() if key != target
+        )
+
+
+async def test_livekit_health_propagates_unexpected_adapter_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    list_rooms = AsyncMock(side_effect=RuntimeError("an unexpected invariant failed"))
+    closed = AsyncMock()
+    api = SimpleNamespace(room=SimpleNamespace(list_rooms=list_rooms), aclose=closed)
+    monkeypatch.setattr("orbitchat.adapters.livekit.api.LiveKitAPI", lambda *_: api)
+    adapter = LiveKitAdapter(Settings(environment="test"))
+    with pytest.raises(RuntimeError, match="unexpected invariant"):
+        await adapter.ping()
+    closed.assert_awaited_once()
+
+    list_rooms.side_effect = ClientConnectionError("transport unavailable")
+    with pytest.raises(ConnectionError, match="LiveKit server is unavailable"):
+        await adapter.ping()
+    assert closed.await_count == 2

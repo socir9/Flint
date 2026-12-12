@@ -14,6 +14,14 @@ Invoke-RestMethod http://127.0.0.1:8000/health/ready
 Stop it without deleting data with `docker compose down`. Add `--volumes` only for an explicitly
 disposable test project. Migration jobs run `alembic upgrade head`; rerunning that command is safe.
 
+Alembic commits schema changes per revision. If a downgrade stops at the zero-byte
+attachment constraint, inspect the current revision and recover with `alembic upgrade head`.
+Keep the API and multipart workers stopped during the downgrade. Revision 0019 refuses
+to roll back while any multipart completion still needs reconciliation. If it refuses,
+use the [multipart forward recovery procedure](multipart-recovery.md) to restore service
+on 0019 with the matching API and worker. Repeated negative HEAD responses cannot
+prove that an earlier completion has settled. The guard can remain active indefinitely.
+
 `compose.integration.yaml` is only a local host-to-container test override. It changes the CORS
 origin and network reachability for the headless production-renderer test and must not be used as
 an Internet deployment definition.
@@ -32,7 +40,7 @@ Redis, and ClamAV remain private. API, LiveKit, and MinIO use unique aliases on 
 `orbitchat-proxy`; details are in the [Caddy guide](../infra/caddy/README.md).
 
 Copy `server.env.example` to an ignored production env file and populate secrets using the host
-secret manager. The checked-in `livekit.production.example.yaml` matches the pinned LiveKit 1.13.3
+secret manager. The checked-in `livekit.production.example.yaml` matches the pinned LiveKit 1.14.0
 image: `rtc.tcp_port: 7883`, `rtc.udp_port: 7882`, no UDP range, and `turn.enabled: false`. TURN
 remains `TURN_TLS_BLOCKED`; do not share the existing coturn service. Do not configure 8443, 7881,
 3478, 49160-49259, 50000-50100, or 9445 for OrbitChat.
@@ -105,3 +113,50 @@ change does not attest to any running scanner. See `server/README.md` for the
 large-file policy. The one-shot MinIO initializer provisions a bucket-scoped API
 user; see `infra/minio/README.md`. Review example changes before applying them to
 an existing installation. No running production stack is changed by this work.
+
+## Object storage on a fresh host
+
+The Compose definitions build two local images from `infra/minio/Dockerfile`. The inputs
+are digest-pinned Chainguard MinIO and mc images plus a BusyBox health/bootstrap executable.
+MinIO is still AGPLv3. The distribution change does not add commercial support or attest
+to production's custom builds. See [the licensing architecture](../docs/LICENSING_ARCHITECTURE.md).
+
+Test the exact builds and scoped bucket credentials on a new stack before a deployment.
+New named volumes inherit UID/GID 65532 from the storage image. An existing data volume
+may use a different owner. Take a recoverable, verified backup and test a restored copy
+with the candidate image. Start the new image against the copied volume and validate
+multipart, Range and access policy before scheduling any cutover. Retain the old image
+and unchanged volume as the fallback. The example alone is not a storage migration.
+
+## Message mutation budget
+
+The default is `ORBITCHAT_MESSAGE_BUDGET_MODE=off`. Set `observe` to count operations
+using a PostgreSQL window per account without enforcing the limit. During contention,
+`observe` lets the mutation commit and records the sample as unmetered. Set `enforce` to return
+429 for exceeded budgets or 503 if a concurrent mutation owns the account budget reservation.
+Both errors include `Retry-After` and `error.details.retry_after_seconds`. The fixed
+window begins at the first counted mutation. `ORBITCHAT_MESSAGE_BUDGET_ATTEMPTS` and
+`ORBITCHAT_MESSAGE_BUDGET_WINDOW_SECONDS` both default to 60. These values establish a
+testable starting configuration for observation. Select deployment settings from observed
+traffic. The three `orbitchat_message_budget_observe_*` counters report committed, unmetered
+and known-exceeded operations. Compare the unmetered and committed rates before using
+the observed exceedance to choose a threshold. A high unmetered rate leaves the per-account
+threshold unqualified. Exact idempotent replays, duplicate reactions and moderator deletes do not
+consume slots. A committed mutation and its budget reservation use one transaction across devices and workers.
+
+When metrics are enabled, use `histogram_quantile(0.95, sum by (le, method, route)
+(rate(orbitchat_http_route_duration_seconds_bucket[5m])))` for route percentiles.
+Track `orbitchat_outbox_oldest_pending_seconds` with the pending count and alert
+according to the actual service objective.
+
+### Isolated relay qualification
+
+The embedded LiveKit TURN server rejects private peers by default. For a test network
+with an RFC 1918 SFU address, a fixture can allow its single node IP as a /32 under
+`turn.allow_restricted_peer_cidrs`. Keep that fixture on an internal network with no
+published TURN ports. Do not copy the fixture allowlist into a deployment. The same
+relay-only audio and reconnect checks can use a separate coturn test instance.
+
+The backend test image copies the Node executable from a digest-pinned Node image
+for local Pyright. npm and its package tree are not part of that image. To run Pyright
+outside Docker, install a compatible Node runtime separately.

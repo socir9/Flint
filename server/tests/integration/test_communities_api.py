@@ -1210,3 +1210,35 @@ async def test_join_rolls_back_when_everyone_role_is_missing(
             assert stored_invite is not None and stored_invite.uses == 0
     finally:
         await database.close()
+
+
+def test_member_pages_preserve_legacy_snapshot_and_scope(api_client: TestClient) -> None:
+    owner, _ = _account(api_client, "members.owner")
+    peer, _ = _account(api_client, "members.peer")
+    outsider, _ = _account(api_client, "members.outsider")
+    headers = authorization(owner)
+    server = _server(api_client, owner)["id"]
+    other = _server(api_client, owner, "Other members")["id"]
+    invite = api_client.post(f"/api/v1/servers/{server}/invites", headers=headers, json={})
+    assert invite.status_code == 201
+    joined = api_client.post(
+        f"/api/v1/invites/{invite.json()['code']}/join", headers=authorization(peer)
+    )
+    assert joined.status_code == 200
+    path = f"/api/v1/servers/{server}/members"
+    legacy = api_client.get(path, headers=headers).json()
+    assert set(legacy) == {"items"} and len(legacy["items"]) == 2
+
+    first = api_client.get(path + "/page", headers=headers, params={"limit": 1})
+    assert first.status_code == 200, first.text
+    token = first.json()["next_cursor"]
+    assert token
+    second = api_client.get(path + "/page", headers=headers, params={"limit": 1, "cursor": token})
+    assert second.status_code == 200
+    assert second.json()["next_cursor"] is None
+    assert first.json()["items"] + second.json()["items"] == legacy["items"]
+    assert api_client.get(path + "/page", headers=authorization(outsider)).status_code in {403, 404}
+    foreign = api_client.get(
+        f"/api/v1/servers/{other}/members/page", headers=headers, params={"cursor": token}
+    )
+    assert foreign.status_code == 400

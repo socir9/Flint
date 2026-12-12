@@ -82,6 +82,10 @@ class ServerMembersResponse(BaseModel):
     items: list[ServerMemberResponse]
 
 
+class ServerMembersPage(ServerMembersResponse):
+    next_cursor: str | None
+
+
 class ServerMemberUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

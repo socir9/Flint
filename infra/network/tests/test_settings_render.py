@@ -65,7 +65,7 @@ def test_production_compose_publishes_only_the_selected_static_livekit_ports() -
     assert livekit["volumes"][0]["source"] == "./deploy/livekit.production.example.yaml"
     assert "7880:7880" not in livekit["ports"]
     assert livekit["image"].endswith(
-        "@sha256:483b8b7b5b0654f91f1e8bdc7b46fcd37fd9911612ecf627f97e3185a89825bd"
+        "@sha256:b0d5e14b41154c43a4b0128f58f82be2aa2ed1eaddbc4bb9aec2913b4fc23df2"
     )
     assert services["api"]["environment"]["ORBITCHAT_LIVEKIT_PUBLIC_URL"] == (
         "wss://ghostdrive.zapto.org:9447"
