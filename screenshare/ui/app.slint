@@ -89,11 +89,11 @@ export component AppWindow inherits Window {
     changed chat-messages => { root.chat-history-changed(); }
     changed chat-media-revision => { root.chat-history-changed(); }
     changed chat-content-revision => { root.chat-history-changed(); }
-    changed chat-active-id => { ChatSelection.clear(); root.chat-history-changed(); }
+    changed chat-active-id => { ChatSelection.clear-range(); root.chat-history-changed(); }
     changed chat-scroll-revision => { root.chat-history-changed(); }
     changed chat-jump-revision => { root.chat-history-changed(); }
     changed chat-scroll-position => { root.chat-history-changed(); }
-    changed login-visible => { if root.login-visible { ChatSelection.clear(); } root.chat-history-changed(); }
+    changed login-visible => { if root.login-visible { ChatSelection.clear-range(); } root.chat-history-changed(); }
     in property <bool> chat-has-older;
     callback chat-load-older();
     callback chat-load-latest();
@@ -308,7 +308,7 @@ export component AppWindow inherits Window {
     callback media-seek(float);
     callback media-volume-edited();
     callback media-dismissed();
-    changed page => { ChatSelection.clear(); if root.page == 1 { root.chat-opened(); } root.chat-history-changed(); }
+    changed page => { ChatSelection.clear-range(); if root.page == 1 { root.chat-opened(); } root.chat-history-changed(); }
     callback chat-select-contact(string);
     callback chat-add-contact(string);
     callback chat-add-friend(string, bool);
@@ -498,6 +498,7 @@ export component AppWindow inherits Window {
             ended => { root.call-ended(); }
         }
         if root.page == 1: ChatPanel {
+            cache-rendering-hint: root.media-open && root.media-kind == "image";
             file-drop-region-changed(region) => { root.chat-file-drop-region = region; }
             width: parent.width; height: parent.height;
             contacts: root.chat-contacts; messages: root.chat-messages;

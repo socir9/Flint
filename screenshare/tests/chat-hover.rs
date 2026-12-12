@@ -130,7 +130,6 @@ fn desktop_selection_copies_message_text_in_conversation_order() {
     let expected = format!("{first_suffix}\nSkip this one\n{last_prefix}");
     for (start, end) in [(first_middle, last_middle), (last_middle, first_middle)] {
         drag(start, end);
-        assert_eq!(selection.get_count(), 0, "A text drag never enters message checkbox mode");
         let span = |id| selection.invoke_span(id, selection.get_text_revision());
         assert!(span(1).active && span(2).active && span(3).active);
         assert_eq!((span(2).anchor, span(2).focus), (0, "Skip this one".len() as i32));
@@ -149,18 +148,11 @@ fn desktop_selection_copies_message_text_in_conversation_order() {
 
     click(370.0, 165.0, Left);
     assert!(!selection.invoke_span(2, selection.get_text_revision()).active);
+    // The old checkbox toolbar position must not intercept normal text selection.
     click(970.0, 64.0, Left);
-    click(402.0, 341.0, Left);
-    assert_eq!(selection.get_count(), 1);
-    assert!(selection.invoke_contains(3, 1));
-    click(402.0, 254.0, Left);
-    click(402.0, 254.0, Left);
-    click(402.0, 166.0, Left);
-    assert_eq!(selection.get_count(), 2);
-
+    drag(first_middle, last_middle);
     copy_text();
-    assert_eq!(&*clipboard.borrow(), "First message\nLast message");
-    assert_eq!(selection.get_count(), 0);
+    assert_eq!(&*clipboard.borrow(), &expected);
 
     click(380.0, 690.0, Left);
     let control: slint::SharedString = slint::platform::Key::Control.into();
@@ -171,17 +163,17 @@ fn desktop_selection_copies_message_text_in_conversation_order() {
             WindowEvent::KeyReleased { text }
         });
     }
-    assert_eq!(app.get_chat_draft().as_str(), "First message\nLast message");
+    assert_eq!(app.get_chat_draft().as_str(), expected.as_str());
     let sent = Rc::new(RefCell::new(slint::SharedString::default()));
     let sent_message = sent.clone();
     app.on_chat_send_message(move |message| *sent_message.borrow_mut() = message);
     app.window().dispatch_event(WindowEvent::KeyPressed { text: slint::platform::Key::Return.into() });
-    assert_eq!(sent.borrow().as_str(), "First message\nLast message");
+    assert_eq!(sent.borrow().as_str(), expected.as_str());
 
-    selection.invoke_toggle(1);
+    selection.invoke_range(1, 0, 3, 5);
     app.set_chat_active_id("two".into());
     slint::platform::update_timers_and_animations();
-    assert_eq!(selection.get_count(), 0);
+    assert!(selection.invoke_range_text().is_empty());
 }
 
 #[test]
@@ -285,37 +277,6 @@ fn message_and_file_content_activate_the_whole_row() {
         }
     }
 
-    // The video controls live inside an attachment card in the chat scroll view.
-    // Exercise that actual hit target, not an isolated slider component.
-    app.set_chat_messages(ModelRc::new(VecModel::from(vec![ChatMessage {
-        author: "Peer".into(),
-        attachment: "clip.mp4".into(),
-        attachment_kind: "video".into(),
-        attachment_path: "/tmp/flint-volume-fixture.mp4".into(),
-        ..Default::default()
-    }])));
-    app.set_chat_scroll_position(0.0);
-    let audio = app.global::<ChatAudio>();
-    audio.set_path("/tmp/flint-volume-fixture.mp4".into());
-    audio.set_volume(80.0);
-    let volume_events = Rc::new(Cell::new(0));
-    let count = volume_events.clone();
-    audio.on_volume_edited(move || count.set(count.get() + 1));
-    let start = slint::LogicalPosition::new(520.0, 370.0);
-    let end = slint::LogicalPosition::new(548.0, 370.0);
-    app.window().dispatch_event(WindowEvent::PointerPressed {
-        position: start,
-        button: slint::platform::PointerEventButton::Left,
-    });
-    let pressed_volume = audio.get_volume();
-    app.window().dispatch_event(WindowEvent::PointerMoved { position: end });
-    app.window().dispatch_event(WindowEvent::PointerReleased {
-        position: end,
-        button: slint::platform::PointerEventButton::Left,
-    });
-    assert!(volume_events.get() > 0, "video volume slider must publish edits from the chat card");
-    assert!(audio.get_volume() > pressed_volume, "dragging the video slider right should raise volume: {pressed_volume} -> {}", audio.get_volume());
-
     *copied.borrow_mut() = "ordinary text".into();
     let paste_calls = Rc::new(Cell::new(0));
     let calls = paste_calls.clone();
@@ -406,7 +367,10 @@ fn photo_click_zooms_drag_keeps_zoom_and_backdrop_dismisses() {
     window.set_size(slint::LogicalSize::new(1100.0, 740.0));
     app.set_login_visible(false);
     app.set_media_kind("image".into());
-    app.set_media_frame(slint::Image::from_rgb8(slint::SharedPixelBuffer::new(300, 300)));
+    let green = slint::Rgb8Pixel::new(0, 255, 0);
+    let mut image = slint::SharedPixelBuffer::new(300, 300);
+    image.make_mut_slice().fill(green);
+    app.set_media_frame(slint::Image::from_rgb8(image));
     app.set_media_open(true);
     let closed = Rc::new(Cell::new(false));
     let flag = closed.clone();
@@ -423,6 +387,18 @@ fn photo_click_zooms_drag_keeps_zoom_and_backdrop_dismisses() {
         app.window().dispatch_event(WindowEvent::PointerMoved { position: pos(end) });
         app.window().dispatch_event(WindowEvent::PointerReleased { position: pos(end), button });
     };
+    // A fitted image must move even before zooming. Sample a pixel it vacates.
+    clock.set(1600);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(row_background(&window), green);
+    gesture(550.0, 1050.0);
+    assert_eq!(app.get_media_zoom(), 1.0);
+    let mut pixels = vec![slint::Rgb8Pixel::default(); 1100 * 740];
+    window.request_redraw();
+    window.draw_if_needed(|renderer| { renderer.render(&mut pixels, 1100); });
+    assert_ne!(pixels[370 * 1100 + 550], green);
+    assert_eq!(pixels[370 * 1100 + 1000], green);
+    gesture(1050.0, 550.0);
     gesture(550.0, 550.0);
     assert_eq!(app.get_media_zoom(), 2.0);
     gesture(550.0, 650.0);
@@ -432,4 +408,297 @@ fn photo_click_zooms_drag_keeps_zoom_and_backdrop_dismisses() {
     assert!(!closed.get());
     gesture(45.0, 45.0);
     assert!(closed.get());
+}
+
+#[test]
+fn remote_video_poster_and_frames_use_the_same_inline_card() {
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    let clock = Rc::new(Cell::new(1000));
+    slint::platform::set_platform(Box::new(Headless(
+        window.clone(), Rc::new(RefCell::new(String::new())), clock.clone(),
+    ))).unwrap();
+    let app = AppWindow::new().unwrap();
+    window.set_size(slint::LogicalSize::new(1100.0, 740.0));
+    app.set_login_visible(false);
+    app.set_page(1);
+    app.set_chat_active_id("remote".into());
+    app.set_chat_messages(ModelRc::new(VecModel::from(vec![ChatMessage {
+        id: 21, attachment: "movie.mp4".into(), attachment_kind: "video".into(),
+        ..Default::default()
+    }])));
+    let image = |color| {
+        let mut frame = slint::SharedPixelBuffer::new(160, 90);
+        frame.make_mut_slice().fill(color);
+        slint::Image::from_rgb8(frame)
+    };
+    let audio = app.global::<ChatAudio>();
+    audio.on_poster(move |scope, id, index, _| {
+        assert_eq!(scope, "remote");
+        assert_eq!((id, index), (21, 0));
+        image(slint::Rgb8Pixel::new(0, 255, 0))
+    });
+    let weak = app.as_weak();
+    app.on_chat_preview_attachment_at(move |id, index| {
+        let app = weak.upgrade().unwrap();
+        let audio = app.global::<ChatAudio>();
+        audio.set_stream_conversation(app.get_chat_active_id());
+        audio.set_stream_message(id);
+        audio.set_stream_index(index);
+        audio.set_path("synthetic.mp4".into());
+        audio.set_frame(image(slint::Rgb8Pixel::new(0, 0, 255)));
+        audio.set_playing(true);
+    });
+    app.show().unwrap();
+    let render = || {
+        let mut pixels = vec![slint::Rgb8Pixel::default(); 1100 * 740];
+        for _ in 0..3 {
+            clock.set(clock.get() + 200);
+            slint::platform::update_timers_and_animations();
+            window.request_redraw();
+            window.draw_if_needed(|renderer| { renderer.render(&mut pixels, 1100); });
+        }
+        pixels
+    };
+    let poster = render();
+    let point = poster.iter().position(|p| p.g > 235 && p.r < 20 && p.b < 20).unwrap() + 1100 * 20 + 20;
+    let position = slint::LogicalPosition::new((point % 1100) as f32, (point / 1100) as f32);
+    let button = slint::platform::PointerEventButton::Left;
+    app.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+    app.window().dispatch_event(WindowEvent::PointerReleased { position, button });
+    assert!(audio.get_playing());
+    assert_eq!(render()[point], slint::Rgb8Pixel::new(0, 0, 255));
+    assert!(!app.get_media_fullscreen());
+}
+
+#[test]
+fn chat_media_uses_intrinsic_aspect_in_portrait_landscape_and_square() {
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    let clock = Rc::new(Cell::new(1000));
+    slint::platform::set_platform(Box::new(Headless(
+        window.clone(), Rc::new(RefCell::new(String::new())), clock.clone(),
+    ))).unwrap();
+    let app = AppWindow::new().unwrap();
+    window.set_size(slint::LogicalSize::new(1100.0, 980.0));
+    app.set_login_visible(false);
+    app.set_page(1);
+    app.set_chat_active_id("aspect".into());
+    app.show().unwrap();
+    for (kind, w, h, expected) in [
+        ("video", 90, 160, (216, 384)),
+        ("video", 160, 90, (288, 162)),
+        ("video", 100, 100, (288, 288)),
+        ("image", 90, 160, (180, 320)),
+        ("image", 160, 90, (288, 162)),
+        ("image", 100, 100, (288, 288)),
+    ] {
+        let mut frame = slint::SharedPixelBuffer::new(w, h);
+        frame.make_mut_slice().fill(slint::Rgb8Pixel::new(0, 255, 0));
+        app.set_chat_messages(ModelRc::new(VecModel::from(vec![ChatMessage {
+            id: 21, attachment: "fixture".into(), attachment_kind: kind.into(),
+            attachment_preview: slint::Image::from_rgb8(frame),
+            ..Default::default()
+        }])));
+        let mut pixels = vec![slint::Rgb8Pixel::default(); 1100 * 980];
+        for _ in 0..3 {
+            clock.set(clock.get() + 200);
+            slint::platform::update_timers_and_animations();
+            window.request_redraw();
+            window.draw_if_needed(|renderer| { renderer.render(&mut pixels, 1100); });
+        }
+        let mut bounds = (1100, 980, 0, 0);
+        for (i, pixel) in pixels.iter().enumerate() {
+            if pixel.g > 235 && pixel.r < 20 && pixel.b < 20 {
+                bounds.0 = bounds.0.min(i % 1100);
+                bounds.1 = bounds.1.min(i / 1100);
+                bounds.2 = bounds.2.max(i % 1100);
+                bounds.3 = bounds.3.max(i / 1100);
+            }
+        }
+        assert!(bounds.0 <= bounds.2 && bounds.1 <= bounds.3, "missing {kind} {w}x{h}");
+        let rendered = (bounds.2 + 1 - bounds.0, bounds.3 + 1 - bounds.1);
+        assert!(rendered.0.abs_diff(expected.0) <= 1 && rendered.1.abs_diff(expected.1) <= 1,
+            "{kind} {w}x{h} rendered as {rendered:?}, expected {expected:?}");
+    }
+}
+
+#[test]
+fn inline_video_controls_follow_the_frame_and_handle_pointer_input() {
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    let clock = Rc::new(Cell::new(1000));
+    slint::platform::set_platform(Box::new(Headless(
+        window.clone(),
+        Rc::new(RefCell::new(String::new())),
+        clock.clone(),
+    )))
+    .unwrap();
+    let app = AppWindow::new().unwrap();
+    window.set_size(slint::LogicalSize::new(1100.0, 740.0));
+    app.set_login_visible(false);
+    app.set_page(1);
+    app.set_chat_active_id("controls".into());
+    app.show().unwrap();
+    let audio = app.global::<ChatAudio>();
+    let seek = Rc::new(Cell::new(0.0));
+    let target = seek.clone();
+    audio.on_seek(move |value| target.set(value));
+    let expanded = Rc::new(Cell::new(false));
+    let flag = expanded.clone();
+    audio.on_fullscreen_toggled(move |path| flag.set(path == "clip.mp4"));
+    let edits = Rc::new(Cell::new(0));
+    let count = edits.clone();
+    audio.on_volume_edited(move || count.set(count.get() + 1));
+    let weak = app.as_weak();
+    audio.on_toggle(move || {
+        let app = weak.upgrade().unwrap();
+        let audio = app.global::<ChatAudio>();
+        audio.set_playing(!audio.get_playing());
+    });
+    let render = || {
+        let mut pixels = vec![slint::Rgb8Pixel::default(); 1100 * 740];
+        for _ in 0..3 {
+            clock.set(clock.get() + 200);
+            slint::platform::update_timers_and_animations();
+            window.request_redraw();
+            window.draw_if_needed(|renderer| {
+                renderer.render(&mut pixels, 1100);
+            });
+        }
+        pixels
+    };
+    for (w, h) in [(216usize, 384usize), (288, 162), (288, 288)] {
+        audio.set_path("".into());
+        app.window().dispatch_event(WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(10., 10.),
+        });
+        let mut frame = slint::SharedPixelBuffer::new(w as u32, h as u32);
+        let marker = slint::Rgb8Pixel::new(0, 255, 0);
+        frame.make_mut_slice().fill(marker);
+        let show = |preview| {
+            app.set_chat_messages(ModelRc::new(VecModel::from(vec![ChatMessage {
+                id: 21,
+                author: "Alex".into(),
+                attachment: "clip.mp4".into(),
+                attachment_kind: "video".into(),
+                attachment_path: "clip.mp4".into(),
+                attachment_preview: preview,
+                ..Default::default()
+            }])))
+        };
+        show(slint::Image::from_rgb8(frame.clone()));
+        let pixels = render();
+        let y = pixels.iter().position(|p| *p == marker).unwrap() / 1100;
+        let x = pixels
+            .chunks_exact(1100)
+            .nth(y + 20)
+            .unwrap()
+            .iter()
+            .position(|p| *p == marker)
+            .unwrap();
+        // A contrasting synthetic scene with a bright lower edge to check legibility.
+        for (i, p) in frame.make_mut_slice().iter_mut().enumerate() {
+            let u = (i % w) as f32 / w as f32;
+            let v = (i / w) as f32 / h as f32;
+            let rgb = if v > 0.68 {
+                let t = (v - 0.68) * 340. + 10. * (v * 236. + u * 4.).sin();
+                [110. + t, 150. + t, 167. + t]
+            } else if v > 0.48 + 0.12 * (u * 5.).sin() {
+                [29., 55., 74.]
+            } else if v > 0.37 + 0.18 * (u * 6. + 1.).cos() {
+                [83., 104., 136.]
+            } else if (u - 0.73).hypot((v - 0.27) * h as f32 / w as f32) < 0.085 {
+                [255., 244., 204.]
+            } else {
+                [98. + v * 370., 112. + v * 170., 169. + v * 6.]
+            };
+            *p = slint::Rgb8Pixel::new(rgb[0] as u8, rgb[1] as u8, rgb[2] as u8);
+        }
+        let scene = slint::Image::from_rgb8(frame);
+        show(scene.clone());
+        let capture = |name: &str| {
+            let pixels = render();
+            if let Some(dir) = std::env::var_os("FLINT_CONTROLS_EVIDENCE") {
+                let img = image::RgbImage::from_fn((w + 40) as u32, (h + 80) as u32, |a, b| {
+                    let p = pixels[(y + b as usize - 50) * 1100 + x + a as usize - 20];
+                    image::Rgb([p.r, p.g, p.b])
+                });
+                img.save(std::path::PathBuf::from(dir).join(format!("{w}x{h}-{name}.png")))
+                    .unwrap();
+            }
+            pixels
+        };
+        let pos = |a, b| slint::LogicalPosition::new((x + a) as f32, (y + b) as f32);
+        let drag = |position, end| {
+            let button = slint::platform::PointerEventButton::Left;
+            app.window()
+                .dispatch_event(WindowEvent::PointerMoved { position });
+            app.window()
+                .dispatch_event(WindowEvent::PointerPressed { position, button });
+            app.window()
+                .dispatch_event(WindowEvent::PointerMoved { position: end });
+            app.window().dispatch_event(WindowEvent::PointerReleased {
+                position: end,
+                button,
+            });
+        };
+        let click = |p| drag(p, p);
+        capture("idle");
+        audio.set_path("clip.mp4".into());
+        audio.set_frame(scene);
+        audio.set_duration(14.);
+        audio.set_position(8.);
+        audio.set_time("00:08 / 00:14".into());
+        audio.set_playing(true);
+        audio.set_volume(80.);
+        let center = pos(w / 2, h / 2);
+        app.window()
+            .dispatch_event(WindowEvent::PointerMoved { position: center });
+        let playing = capture("playing");
+        app.window().dispatch_event(WindowEvent::PointerMoved {
+            position: pos(w + 10, h / 2),
+        });
+        let clean = render();
+        let sample = (y + h - 9) * 1100 + x + 12;
+        assert!(
+            playing[sample].r < clean[sample].r / 2,
+            "controls should fade on exit"
+        );
+        click(center);
+        assert!(!audio.get_playing());
+        capture("paused");
+        click(center);
+        assert!(audio.get_playing());
+        edits.set(0);
+        drag(pos(w - 85, h - 19), pos(w - 50, h - 19));
+        assert!(
+            edits.get() >= 2 && audio.get_volume() > 80.,
+            "live volume drag"
+        );
+        let before = audio.get_volume();
+        let speaker = pos(w - 53 - (w * 28 / 100).min(74), h - 19);
+        click(speaker);
+        assert_eq!(audio.get_volume(), 0.);
+        capture("muted");
+        click(speaker);
+        assert_eq!(audio.get_volume(), before);
+        seek.set(0.);
+        drag(pos(20, h - 40), pos(w / 2, h - 40));
+        assert!((seek.get() - 7.).abs() < 0.2);
+        audio.set_position(13.);
+        let after_seek = render();
+        assert!(
+            after_seek[(y + h - 40) * 1100 + x + w * 3 / 4].r > 225,
+            "progress must follow playback after seeking"
+        );
+        app.window().dispatch_event(WindowEvent::PointerMoved {
+            position: pos(w + 10, h / 2),
+        });
+        assert_eq!(
+            render()[sample],
+            clean[sample],
+            "sliders should hide after a drag"
+        );
+        expanded.set(false);
+        click(pos(w - 21, h - 19));
+        assert!(expanded.get() && audio.get_playing());
+    }
 }

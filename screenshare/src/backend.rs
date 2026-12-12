@@ -2781,11 +2781,24 @@ impl ChatBackend for ChatAdapter {
                         message.attachments.into_iter().nth(index)?
                     }
                 };
-                if attachment.size > MAX_PREVIEW_BYTES || cancel.is_cancelled() {
+                if (kind != "video" && attachment.size > MAX_PREVIEW_BYTES) || cancel.is_cancelled() {
                     return None;
                 }
                 let cached_path = hub.files.lock().unwrap().get(&attachment.upload_id)
                     .map(|file| file.path().to_owned());
+                if kind == "video" && !cached_path.as_ref().is_some_and(|path| path.is_file()) {
+                    let stream = screenshare::network::api::RamPlayback::poster(
+                        api, attachment.upload_id, &attachment.filename,
+                    ).ok()?;
+                    let url = stream.url.clone();
+                    let decode = tokio::task::spawn_blocking(move || {
+                        crate::chat::media::browse_thumbnail(std::path::Path::new(&url), "video").ok()
+                    });
+                    return tokio::select! {
+                        _ = cancel.cancelled() => None,
+                        result = decode => result.ok().flatten(),
+                    };
+                }
                 let downloaded = if cached_path.as_ref().is_some_and(|path| path.is_file()) {
                     None
                 } else {

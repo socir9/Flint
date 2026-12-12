@@ -9,8 +9,11 @@ export component ZoomImage inherits Rectangle {
     private property <length> picture-height: source.height * 1px / max(1, pixel-ratio) * fit * zoom;
     private property <length> pan-x;
     private property <length> pan-y;
-    private property <length> picture-x: picture-width <= self.width ? (self.width - picture-width) / 2 : max(self.width - picture-width, min(0px, pan-x));
-    private property <length> picture-y: picture-height <= self.height ? (self.height - picture-height) / 2 : max(self.height - picture-height, min(0px, pan-y));
+    // Pan relative to center, leaving a small edge to grab even after a long drag.
+    private property <length> limit-x: max(0px, (self.width + picture-width) / 2 - min(32px, picture-width / 2));
+    private property <length> limit-y: max(0px, (self.height + picture-height) / 2 - min(32px, picture-height / 2));
+    private property <length> picture-x: (self.width - picture-width) / 2 + max(-limit-x, min(limit-x, pan-x));
+    private property <length> picture-y: (self.height - picture-height) / 2 + max(-limit-y, min(limit-y, pan-y));
     private property <length> press-x;
     private property <length> press-y;
     private property <length> press-pan-x;
@@ -22,9 +25,9 @@ export component ZoomImage inherits Rectangle {
         let bounded = max(min(1, 1 / max(0.001, root.fit)), min(32, next));
         let next-x = anchor-x - (anchor-x - root.picture-x) * bounded / root.zoom;
         let next-y = anchor-y - (anchor-y - root.picture-y) * bounded / root.zoom;
-        root.pan-x = next-x;
-        root.pan-y = next-y;
         root.zoom = bounded;
+        root.pan-x = bounded == 1 ? 0px : next-x - (root.width - root.picture-width) / 2;
+        root.pan-y = bounded == 1 ? 0px : next-y - (root.height - root.picture-height) / 2;
     }
     public function zoom-center(next: float) { root.zoom-at(next, self.width / 2, self.height / 2); }
     public function original() { root.zoom-center(1 / max(0.001, root.fit)); }
@@ -34,11 +37,12 @@ export component ZoomImage inherits Rectangle {
         source: root.source; image-fit: contain; image-rendering: smooth;
     }
     touch := TouchArea {
-        mouse-cursor: root.zoom > 1 ? move : pointer;
+        mouse-cursor: self.pressed || root.zoom > 1 ? move : pointer;
         pointer-event(event) => {
             if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
                 root.press-x = self.mouse-x; root.press-y = self.mouse-y;
-                root.press-pan-x = root.picture-x; root.press-pan-y = root.picture-y;
+                root.press-pan-x = max(-root.limit-x, min(root.limit-x, root.pan-x));
+                root.press-pan-y = max(-root.limit-y, min(root.limit-y, root.pan-y));
                 root.dragged = false;
             }
             EventResult.accept

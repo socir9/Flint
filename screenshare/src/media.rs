@@ -200,6 +200,10 @@ pub(crate) fn browse_thumbnail(
     path: &Path,
     kind: &str,
 ) -> Result<slint::SharedPixelBuffer<slint::Rgba8Pixel>, String> {
+    if kind == "video" {
+        let frame = thumbnail(path, &AtomicBool::new(false))?;
+        return Ok(slint::SharedPixelBuffer::clone_from_slice(&frame.bytes, frame.width, frame.height));
+    }
     let still = (kind == "image")
         .then(|| screenshare::media_types::original_image(path).ok())
         .flatten();
@@ -290,7 +294,7 @@ fn thumbnail(path: &Path, cancel: &AtomicBool) -> Result<screenshare::thumbnail:
             });
         }
     }
-    let mut cmd = crate::process::local_media_command("ffmpeg");
+    let mut cmd = crate::process::playback_command("ffmpeg", path);
     cmd.args([
         "-v",
         "error",
@@ -320,8 +324,9 @@ fn thumbnail(path: &Path, cancel: &AtomicBool) -> Result<screenshare::thumbnail:
         "png",
         "pipe:1",
     ]);
-    let bytes = crate::process::run_preview(
+    let bytes = media_prepare(
         &mut cmd,
+        path,
         Duration::from_secs(8),
         cancel,
         2 * screenshare::thumbnail::FRAME_BYTES,
@@ -364,6 +369,53 @@ struct Player {
     video_drained: Arc<AtomicBool>,
     reader_cancel: Arc<AtomicBool>,
 }
+fn pump_pcm(
+    input: &mut impl Read,
+    sink: &mut impl std::io::Write,
+    gain: &AtomicU32,
+    cancel: &AtomicBool,
+    streamed: bool,
+    position: impl Fn(u64),
+) {
+    let mut buffer = [0u8; 3840];
+    let mut samples=0u64;
+    let mut clock = None;
+    loop {
+        if cancel.load(Ordering::Acquire){break;}
+        let mut filled = 0;
+        while filled < buffer.len() {
+            match input.read(&mut buffer[filled..]) {
+                Ok(0) => break,
+                Ok(n) => filled += n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => return,
+            }
+        }
+        if filled < 4 { break; }
+        let block = &mut buffer[..filled / 4 * 4];
+        let level = gain.load(Ordering::Acquire) as f32 / 100.0;
+        for sample in block.chunks_exact_mut(2) {
+            let value = i16::from_le_bytes([sample[0], sample[1]]);
+            let bytes = ((value as f32 * level).round() as i16).to_le_bytes();
+            sample.copy_from_slice(&bytes);
+        }
+        // Keep a small lead for jitter. Deadlines follow the sample count,
+        // so scheduler delays never accumulate across successive writes.
+        let start = *clock.get_or_insert_with(Instant::now);
+        let queued = samples * 1_000_000 / 48_000;
+        if streamed {
+            let due = start + Duration::from_micros(queued.saturating_sub(180_000));
+            while let Some(delay) = due.checked_duration_since(Instant::now()) {
+                if cancel.load(Ordering::Acquire) { return; }
+                std::thread::sleep(delay.min(Duration::from_millis(10)));
+            }
+        }
+        if sink.write_all(block).is_err() { break; }
+        samples += block.len() as u64 / 4;
+        position((start.elapsed().as_micros() as u64).min(queued));
+    }
+}
+
 impl Player {
     fn position(&self) -> f32 {
         if self.started.is_some() && crate::process::is_ram_playback(&self.path.to_string_lossy()) {
@@ -408,6 +460,10 @@ impl Player {
                     "-loglevel",
                     "error",
                     "-nostats",
+                    "-probesize",
+                    "32",
+                    "-analyzeduration",
+                    "0",
                     "-f",
                     "s16le",
                     "-ar",
@@ -448,36 +504,11 @@ impl Player {
             let streamed=crate::process::is_ram_playback(&self.path.to_string_lossy());
             let cancel=self.reader_cancel.clone();
             std::thread::spawn(move || {
-                use std::io::Write;
-                let mut block = [0u8; 1920];
-                let mut samples=0u64;
-                let mut due=Instant::now();
-                loop {
-                    if cancel.load(Ordering::Acquire){break;}
-                    if input.read_exact(&mut block).is_err() {
-                        break;
-                    }
-                    let level = gain.load(Ordering::Acquire) as f32 / 100.0;
-                    for sample in block.chunks_exact_mut(2) {
-                        let value = i16::from_le_bytes([sample[0], sample[1]]);
-                        let bytes = ((value as f32 * level).round() as i16).to_le_bytes();
-                        sample.copy_from_slice(&bytes);
-                    }
-                    if sink.write_all(&block).is_err() {
-                        break;
-                    }
-                    if streamed {
-                        while let Some(delay)=due.checked_duration_since(Instant::now()) {
-                            if cancel.load(Ordering::Acquire){return;}
-                            std::thread::sleep(delay.min(Duration::from_millis(10)));
-                        }
-                        due=Instant::now()+Duration::from_millis(10);
-                    }
+                pump_pcm(&mut input, &mut sink, &gain, &cancel, streamed, |elapsed| {
                     if audio_only {
-                        samples+=block.len() as u64/4;
-                        played.store((base*1_000_000.0) as u64+samples*1_000_000/48000,Ordering::Release);
+                        played.store((base * 1_000_000.0) as u64 + elapsed, Ordering::Release);
                     }
-                }
+                });
             });
             self.audio = Some(output);
             self.audio_source = Some(source);
@@ -515,7 +546,7 @@ impl Player {
                         std::thread::sleep(delay.min(Duration::from_millis(10)));
                     }
                     played.store(((base+(count+1) as f32/fps)*1_000_000.0) as u64,Ordering::Release);
-                    due=Instant::now()+Duration::from_secs_f64(1.0/fps as f64);
+                    due = (due + Duration::from_secs_f64(1.0 / fps as f64)).max(Instant::now());
                     if matches!(
                         sender.try_send(Event::Frame(generation, frame)),
                         Err(mpsc::TrySendError::Disconnected(_))
@@ -561,6 +592,13 @@ fn exit_fullscreen(app: &AppWindow, previous: &Cell<Option<bool>>) {
     }
     app.set_media_fullscreen(false);
     app.global::<ChatAudio>().set_fullscreen(false);
+}
+
+// Stream URLs never appear in attachment_path, so no inline card owns their frames.
+fn needs_viewer(app: &AppWindow, path: &Path) -> bool {
+    let source = path.to_string_lossy();
+    (kind(path) == "video" && crate::process::is_ram_playback(&source))
+        || app.get_chat_draft_attachments().iter().any(|a| a.path.as_str() == source)
 }
 
 pub fn setup(app: &AppWindow) -> Runtime {
@@ -648,6 +686,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
         if kind(&path) == "file" {
             return;
         }
+        app.global::<ChatAudio>().set_stream_conversation(Default::default());
         exit_fullscreen(&app, &previous);
         let mut player = state.borrow_mut();
         player.stop();
@@ -664,16 +703,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
                 .into(),
         );
         app.set_media_kind(kind(&path).into());
-        // A streamed attachment has no filesystem path in the message row.
-        // InlineVideo cannot own its frames, so use the existing viewer.
-        let streamed_video = kind(&path) == "video"
-            && crate::process::is_ram_playback(&path.to_string_lossy());
-        app.set_media_standalone(
-            streamed_video
-                || app.get_chat_draft_attachments()
-                    .iter()
-                    .any(|a| a.path.as_str() == path.to_string_lossy()),
-        );
+        app.set_media_standalone(needs_viewer(&app, &path));
         app.global::<ChatAudio>()
             .set_path(if kind(&path) == "audio" || kind(&path) == "video" {
                 path.to_string_lossy().into_owned().into()
@@ -924,6 +954,17 @@ pub fn setup(app: &AppWindow) -> Runtime {
 mod tests {
     use super::*;
     #[test]
+    fn streamed_pcm_keeps_tail_and_buffers_ahead_without_per_packet_drift() {
+        let data = vec![37u8; 3840 * 20 + 44];
+        let mut output = Vec::new();
+        let clock = Cell::new(0);
+        pump_pcm(&mut data.as_slice(), &mut output, &AtomicU32::new(100),
+            &AtomicBool::new(false), true, |elapsed| clock.set(elapsed));
+        assert_eq!(output, data);
+        assert!(clock.get() >= 220_000 && clock.get() <= 400_000);
+    }
+
+    #[test]
     fn streaming_clock_does_not_advance_while_waiting_for_decoded_media() {
         let runtime=tokio::runtime::Runtime::new().unwrap();
         let _entered=runtime.enter();
@@ -1136,6 +1177,50 @@ mod tests {
         assert!(!app.get_media_open());
         assert_eq!(app.get_media_frame().size().width, 0);
     }
+    #[test]
+    fn streamed_video_renders_in_viewer_without_a_cached_attachment() {
+        use slint::platform::{
+            software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
+            Platform, WindowAdapter,
+        };
+        struct Headless(Rc<MinimalSoftwareWindow>);
+        impl Platform for Headless {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+                Ok(self.0.clone())
+            }
+        }
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let _entered = runtime.enter();
+        let api = screenshare::network::api::ApiClient::new(
+            screenshare::network::endpoints::Endpoints::new("http://127.0.0.1:1/api/v1/", true).unwrap(),
+            Arc::new(screenshare::network::vault::MemoryVault::default()),
+        ).unwrap();
+        let source = screenshare::network::api::RamPlayback::start(api, uuid::Uuid::new_v4(), "clip.mp4").unwrap();
+        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        slint::platform::set_platform(Box::new(Headless(window.clone()))).unwrap();
+        let app = AppWindow::new().unwrap();
+        window.set_size(slint::LogicalSize::new(1000.0, 740.0));
+        app.set_login_visible(false);
+        app.set_page(1);
+        assert!(!needs_viewer(&app, Path::new("cached.mp4")));
+        let path = Path::new(&source.url);
+        app.set_media_kind(kind(path).into());
+        app.set_media_standalone(needs_viewer(&app, path));
+        app.set_media_open(true);
+        app.show().unwrap();
+        let mut pixels = vec![slint::Rgb8Pixel::default(); 1000 * 740];
+        for color in [slint::Rgb8Pixel::new(255, 0, 0), slint::Rgb8Pixel::new(0, 255, 0)] {
+            let mut frame = slint::SharedPixelBuffer::new(120, 120);
+            frame.make_mut_slice().fill(color);
+            app.set_media_frame(slint::Image::from_rgb8(frame));
+            std::thread::sleep(Duration::from_millis(180));
+            slint::platform::update_timers_and_animations();
+            window.request_redraw();
+            window.draw_if_needed(|renderer| { renderer.render(&mut pixels, 1000); });
+            assert_eq!(pixels[320 * 1000 + 500], color);
+        }
+    }
+
     #[test]
     fn repair_photo_zoom_controls_use_original_pixels() {
         use slint::platform::{

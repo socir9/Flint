@@ -5,65 +5,10 @@ use slint::private_unstable_api::re_exports::{
 use slint::{ComponentHandle, Model, SharedString};
 use std::{
     cell::RefCell,
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     ops::ControlFlow,
     rc::Rc,
 };
-
-pub fn setup(app: &AppWindow) {
-    let ids = Rc::new(RefCell::new(HashSet::new()));
-    let selection = app.global::<ChatSelection>();
-
-    let selected = ids.clone();
-    selection.on_contains(move |id, _count| selected.borrow().contains(&id));
-
-    let selected = ids.clone();
-    let weak = app.as_weak();
-    selection.on_toggle(move |id| {
-        let Some(app) = weak.upgrade() else { return };
-        let count = {
-            let mut selected = selected.borrow_mut();
-            if !selected.remove(&id) {
-                selected.insert(id);
-            }
-            selected.len() as i32
-        };
-        let selection = app.global::<ChatSelection>();
-        selection.set_count(count);
-        selection.set_revision(selection.get_revision().wrapping_add(1));
-    });
-
-    setup_text_range(app);
-
-    let selected = ids.clone();
-    let weak = app.as_weak();
-    selection.on_clear(move || {
-        selected.borrow_mut().clear();
-        if let Some(app) = weak.upgrade() {
-            let selection = app.global::<ChatSelection>();
-            selection.set_count(0);
-            selection.invoke_clear_range();
-        }
-    });
-
-    let weak = app.as_weak();
-    selection.on_text(move || {
-        let Some(app) = weak.upgrade() else {
-            return SharedString::default();
-        };
-        let selected = ids.borrow();
-        let mut text = String::new();
-        for message in app.get_chat_messages().iter() {
-            if selected.contains(&message.id) && !message.body.is_empty() {
-                if !text.is_empty() {
-                    text.push('\n');
-                }
-                text.push_str(&message.body);
-            }
-        }
-        text.into()
-    });
-}
 
 // Use the active Slint renderer's caret hit testing so wrapped lines, shaping,
 // and proportional fonts agree exactly with the selection painted by TextInput.
@@ -107,7 +52,7 @@ fn text_offset(
         .0 as i32
 }
 
-fn setup_text_range(app: &AppWindow) {
+pub fn setup(app: &AppWindow) {
     let selection = app.global::<ChatSelection>();
     let spans = Rc::new(RefCell::new(HashMap::<i32, (i32, i32)>::new()));
 

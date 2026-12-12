@@ -500,7 +500,9 @@ fn last_photo_stays_reachable_after_preview_and_model_refresh() -> Result<(), Bo
     fixture.publish_updates(&[100]);
     fixture.settle();
     let height = fixture.app.get_chat_history_height();
-    assert!(height - before >= 380.0, "portrait height {}", height - before);
+    // Header, 6px padding on each side, portrait, row bottom and list spacing.
+    let expected = 26.0 + 12.0 + 320.0 + 4.0 + 6.0;
+    assert!((height - before - expected).abs() < 1.0, "portrait height {}", height - before);
     let visible_lines = fixture.pixels.chunks(WIDTH).filter(|line| {
         line.iter().any(|pixel| pixel.0 == 0x07e0)
     }).count();

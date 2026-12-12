@@ -2684,6 +2684,14 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
             match streaming {
                 Ok(Some(url)) => {
                     app.invoke_chat_open_media(url.into());
+                    #[cfg(not(target_os = "android"))]
+                    if app.get_media_kind() == "video" {
+                        let inline = app.global::<crate::ChatAudio>();
+                        inline.set_stream_message(id);
+                        inline.set_stream_index(index);
+                        inline.set_stream_conversation(app.get_chat_active_id());
+                        app.set_media_standalone(false);
+                    }
                     return;
                 }
                 Err(error) => { app.set_chat_status(error.into()); return; }

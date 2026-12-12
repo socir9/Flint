@@ -50,6 +50,7 @@ struct Source {
     api: ApiClient,
     id: Uuid,
     metadata: OnceCell<Metadata>,
+    poster: bool,
     blocks: Mutex<VecDeque<(u64, Arc<Vec<u8>>)>>,
     paused: AtomicBool,
     wake: Notify,
@@ -65,6 +66,14 @@ pub struct RamPlayback {
 impl RamPlayback {
     /// Called inside the client's worker runtime; binding never performs network I/O.
     pub fn start(api: ApiClient, id: Uuid, filename: &str) -> Result<Self, String> {
+        Self::open(api, id, filename, false)
+    }
+
+    pub fn poster(api: ApiClient, id: Uuid, filename: &str) -> Result<Self, String> {
+        Self::open(api, id, filename, true)
+    }
+
+    fn open(api: ApiClient, id: Uuid, filename: &str, poster: bool) -> Result<Self, String> {
         let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
             .map_err(|_| "Could not prepare private playback source")?;
         listener
@@ -79,6 +88,7 @@ impl RamPlayback {
             api,
             id,
             metadata: OnceCell::new(),
+            poster,
             blocks: Mutex::new(VecDeque::new()),
             paused: AtomicBool::new(false),
             wake: Notify::new(),
@@ -204,6 +214,11 @@ impl Source {
             let data = found.1.clone();
             blocks.push_back(found);
             return Ok(data);
+        }
+        // A poster can seek to the MP4 index at EOF, but must never read a
+        // whole large movie while the conversation is merely being viewed.
+        if self.poster && blocks.len() >= 4 {
+            return Err(ApiError::local("poster_limit", "Video preview budget reached"));
         }
         let end = (offset + BLOCK).min(info.size) - 1;
         let path = format!("uploads/{}/playback/content", self.id);
@@ -648,6 +663,22 @@ mod tests {
         let url = stream.url.clone();
         drop(stream);
         assert!(!is_ram_playback(&url));
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn poster_bounds_reads_without_interrupting_normal_playback() {
+        let (stream, state, server) = fixture().await;
+        let poster = RamPlayback::poster(stream.source.api.clone(), state.id, "movie.mp4").unwrap();
+        let info = poster.source.metadata().await.unwrap();
+        for index in [0, 31, 1, 2, 0] {
+            poster.source.block(index * BLOCK, info).await.unwrap();
+        }
+        assert!(poster.source.block(3 * BLOCK, info).await.is_err());
+        assert_eq!(state.reads.load(Ordering::Acquire), 4);
+        drop(poster);
+        let info = stream.source.metadata().await.unwrap();
+        assert!(stream.source.block(3 * BLOCK, info).await.is_ok());
         server.abort();
     }
 

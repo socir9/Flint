@@ -152,6 +152,79 @@ struct BrowseState {
     paste: Option<(String, PasteResult)>,
 }
 
+// One cancellable preview at a time, independent of the user's playback stream.
+type Card = (i32, i32);
+#[derive(Default)]
+struct Posters {
+    scope: SharedString,
+    epoch: i32,
+    revision: Option<(i32, i32)>,
+    wanted: Vec<Card>,
+    frames: HashMap<Card, slint::Image>,
+    pending: Option<(Card, ThumbnailJob)>,
+}
+
+impl Posters {
+    fn poll(&mut self, app: &AppWindow, backend: &dyn ChatBackend) -> bool {
+        let scope = app.get_chat_active_id();
+        let epoch = app.get_chat_media_epoch();
+        let mut changed = false;
+        if scope != self.scope || epoch != self.epoch || app.get_login_visible() || app.get_page() != 1 {
+            changed = !self.frames.is_empty();
+            *self = Self { scope, epoch, ..Default::default() };
+        }
+        if app.get_login_visible() || app.get_page() != 1 || self.scope.is_empty() {
+            return changed;
+        }
+        let revision = (app.get_chat_media_revision(), app.get_chat_media_viewport_revision());
+        if self.revision != Some(revision) {
+            self.revision = Some(revision);
+            self.wanted.clear();
+            for row in app.get_chat_history_rows().iter() {
+                let mut add = |index, kind: &str, path: &str| {
+                    if kind == "video" && path.is_empty()
+                        && app.invoke_chat_media_attachment_priority(row.id, index) == 0
+                    {
+                        self.wanted.push((row.id, index));
+                    }
+                };
+                add(0, &row.attachment_kind, &row.attachment_path);
+                for file in row.extra_attachments.iter() {
+                    add(file.index, &file.kind, &file.path);
+                }
+            }
+            self.wanted.truncate(12);
+            let before = self.frames.len();
+            self.frames.retain(|key, _| self.wanted.contains(key));
+            changed |= self.frames.len() != before;
+            if self.pending.as_ref().is_some_and(|(key, _)| !self.wanted.contains(key)) {
+                self.pending = None;
+            }
+        }
+        if let Some((key, job)) = &self.pending {
+            let frame = match job.result.try_recv() {
+                Err(mpsc::TryRecvError::Empty) => return changed,
+                Ok(Some(pixels)) => slint::Image::from_rgba8(pixels),
+                _ => slint::Image::default(),
+            };
+            self.frames.insert(*key, frame);
+            self.pending = None;
+            changed = true;
+        }
+        if app.get_media_loading() || app.get_media_playing() { return changed; }
+        for &(id, index) in &self.wanted {
+            if self.frames.contains_key(&(id, index)) { continue; }
+            let Some(key) = backend.message_key(&self.scope, id) else { continue };
+            let cancel = CancellationToken::new();
+            if let Some(result) = backend.browse_preview(&self.scope, &key, index as usize, "video", cancel.clone()) {
+                self.pending = Some(((id, index), ThumbnailJob { row: 0, cancel, result }));
+                break;
+            }
+        }
+        changed
+    }
+}
+
 struct ThumbnailJob {
     row: usize,
     cancel: CancellationToken,
@@ -379,11 +452,22 @@ pub(super) fn setup(app: &AppWindow, controller: Rc<RefCell<ChatController>>) ->
         defer_path
     });
     let weak = app.as_weak();
+    let posters = Rc::new(RefCell::new(Posters::default()));
+    let images = posters.clone();
+    app.global::<crate::ChatAudio>().on_poster(move |scope, id, index, _| {
+        let posters = images.borrow();
+        if posters.scope != scope { return Default::default(); }
+        posters.frames.get(&(id, index)).cloned().unwrap_or_default()
+    });
     let was_logged_in = Cell::new(!app.get_login_visible());
     let poll = Rc::new(move || {
         let Some(app) = weak.upgrade() else { return };
         let mut state = state.borrow_mut();
         let logged_in = !app.get_login_visible();
+        if posters.borrow_mut().poll(&app, controller.borrow().backend.as_ref()) {
+            let audio = app.global::<crate::ChatAudio>();
+            audio.set_poster_revision(audio.get_poster_revision().wrapping_add(1));
+        }
         if was_logged_in.replace(logged_in) && !logged_in {
             state.clear_items(&app);
             let preview = state.preview.take();

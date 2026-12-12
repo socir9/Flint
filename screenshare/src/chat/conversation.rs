@@ -18,14 +18,10 @@ impl ChatController {
         } else {
             message.body.as_str()
         };
-        format!(
-            "{}: {}",
-            if message.outgoing { "You" } else { &message.author },
-            body.chars()
-                .take(100)
-                .map(|c| if matches!(c, '\n' | '\r') { ' ' } else { c })
-                .collect::<String>()
-        )
+        body.chars()
+            .take(100)
+            .map(|c| if matches!(c, '\n' | '\r') { ' ' } else { c })
+            .collect()
     }
     fn begin_reply(&mut self, id: i32) -> Result<String, String> {
         if self.backend.is_sending(&self.active) {
@@ -107,7 +103,7 @@ mod tests {
     fn reply_draft_is_scoped_survives_edit_and_rejects_deleted_target() {
         let mut state = ChatController::new(Box::new(DemoBackend::new()));
         state.select("alex").unwrap();
-        state.begin_reply(1).unwrap();
+        assert_eq!(state.begin_reply(1).unwrap(), state.backend.messages("alex")[0].body);
         state.draft().text = "answer".into();
         state.select("mika").unwrap();
         assert_eq!(state.draft().reply_to, None);
