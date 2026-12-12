@@ -46,6 +46,8 @@ struct Fixture {
     upload_gate: Arc<Semaphore>,
     verify_gate: Arc<Semaphore>,
     read_gate: Arc<Semaphore>,
+    delivery_gate: Arc<Semaphore>,
+    delivered_ids: Arc<Mutex<Vec<Uuid>>>,
     uploads: Arc<AtomicUsize>,
     verifying: Arc<AtomicUsize>,
     reads: Arc<AtomicUsize>,
@@ -124,12 +126,26 @@ impl Fixture {
         let uc = uploads.clone();
         let vg = verify_gate.clone();
         let vc = verifying.clone();
+        let delivery_gate = Arc::new(Semaphore::new(1));
+        let delivered_ids = Arc::new(Mutex::new(Vec::new()));
+        let gate = delivery_gate.clone();
+        let ids = delivered_ids.clone();
         let rg = read_gate.clone();
         let rc = reads.clone();
         let sent = sends.clone();
         let called = calls.clone();
         let server = hub.runtime.block_on(async {
             let app = Router::new()
+                .route("/api/v1/direct-conversations/{scope}/delivery", axum::routing::put(move |Json(body):Json<Value>| {
+                    let gate = gate.clone();
+                    let ids = ids.clone();
+                    async move {
+                        let id: Uuid = serde_json::from_value(body["message_id"].clone()).unwrap();
+                        ids.lock().unwrap().push(id);
+                        let _permit = gate.acquire().await.unwrap();
+                        axum::http::StatusCode::NO_CONTENT
+                    }
+                }))
                 .route("/api/v1/realtime", get(move |ws:axum::extract::WebSocketUpgrade, axum::extract::Query(query):axum::extract::Query<HashMap<String,String>>| {
                     let incoming=incoming.clone(); let acks=ws_acks.clone(); let connections=ws_connections.clone();
                     let calls=wire_calls.clone(); let messages=wire_messages.clone();let seen=wire_seen.clone();
@@ -256,6 +272,8 @@ impl Fixture {
             upload_gate,
             verify_gate,
             read_gate,
+            delivery_gate,
+            delivered_ids,
             uploads,
             verifying,
             reads,
@@ -389,6 +407,8 @@ fn stage_b_measure_controlled_latency() {
             events.push(start.elapsed().as_micros());
             // Await background work too after Stage B, then drain unused gate permits.
             tokio::time::sleep(Duration::from_millis(110)).await;
+            // Do not drain permits still needed by the previous sample's reconciliation.
+            until(|| !f.hub.pending_work() && f.hub.delivery_queue.lock().unwrap().is_empty()).await;
             while let Ok(permit) = f.read_gate.try_acquire() {
                 permit.forget();
             }
@@ -663,6 +683,7 @@ fn stage_b_websocket_burst_replay_gap_and_ack_wait_for_canonical_state() {
     f.hub.runtime.block_on(async {
         until(||f.connections.load(Ordering::SeqCst)==1 && !f.hub.refresh_pending.load(Ordering::Acquire)).await;
         f.hub.peers.lock().unwrap().insert(scope,peer);
+        f.delivery_gate.try_acquire().unwrap().forget();
         let mut burst=vec![];
         for sequence in 1..=128 {
             let remote=message(scope,Uuid::new_v4(),"burst");f.canonical.lock().unwrap().insert(remote.id,remote.clone());
@@ -673,6 +694,13 @@ fn stage_b_websocket_burst_replay_gap_and_ack_wait_for_canonical_state() {
         f.wire.send(Wire::Event(event)).await.unwrap();
         until(||f.reads.load(Ordering::SeqCst)>=1 && f.hub.call.lock().unwrap().is_some()).await;
         assert_eq!(f.hub.remote_messages.lock().unwrap().len(),128);
+        until(|| !f.delivered_ids.lock().unwrap().is_empty()).await;
+        assert_eq!(f.delivered_ids.lock().unwrap().len(), 1);
+        let latest = *f.canonical.lock().unwrap().keys().max().unwrap();
+        f.delivery_gate.add_permits(1);
+        until(|| f.hub.delivery_queue.lock().unwrap().is_empty()).await;
+        assert_eq!(f.delivered_ids.lock().unwrap().last(), Some(&latest));
+        assert!(f.delivered_ids.lock().unwrap().len() <= 2);
         assert!(f.acks.lock().unwrap().is_empty(),"delivery to a channel is not an application ACK");
         let edited=burst[0].data["id"].as_str().unwrap().parse::<Uuid>().unwrap();
         let deleted=burst[1].data["id"].as_str().unwrap().parse::<Uuid>().unwrap();

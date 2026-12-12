@@ -84,6 +84,10 @@ async def test_forward_recovery_after_interrupted_reconciliation(
         assert await migrate("20261211_0018", "downgrade") == 1
         assert await database.migration_heads() == frozenset({"20261211_0019"})
 
+        # Alembic commits each successful downgrade before the 0019 guard trips.
+        # Restore the schema required by this binary before resuming the service.
+        assert await migrate("head", "upgrade") == 0
+
         # A separate PUT models the visible effect of an earlier remote request.
         with TestClient(create_app(settings)) as recovering:
             storage = recovering.app.state.resources.storage

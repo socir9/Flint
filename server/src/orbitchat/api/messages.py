@@ -5,6 +5,8 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Header, Query, Response, status
+from pydantic import BaseModel
+from sqlalchemy import select
 
 from orbitchat.api.dependencies import (
     AuthDependency,
@@ -13,6 +15,7 @@ from orbitchat.api.dependencies import (
     SettingsDependency,
 )
 from orbitchat.core.errors import ApiError, ErrorEnvelope
+from orbitchat.db.models import DirectConversationParticipant, Message, ReadState
 from orbitchat.messages.pins import MessagePinService
 from orbitchat.messages.schemas import (
     MessageCreate,
@@ -32,6 +35,7 @@ from orbitchat.messages.schemas import (
 from orbitchat.messages.search import MessageSearchService, SearchFilters
 from orbitchat.messages.service import MessageService
 from orbitchat.moderation.schemas import ModeratorMessageDeleteRequest
+from orbitchat.realtime.outbox import enqueue_events
 
 router = APIRouter()
 ERRORS: dict[int | str, dict[str, Any]] = {
@@ -514,3 +518,105 @@ async def update_direct_read_state(
     service = MessageService(session, settings)
     scope = await service.direct_scope(context.user.id, conversation_id, interactive=False)
     return await service.update_read_state(context, scope, payload.last_read_message_id, request_id)
+
+
+class DeliveryAck(BaseModel):
+    message_id: UUID
+
+
+class Position(DeliveryAck):
+    created_at: datetime
+
+
+class Receipts(BaseModel):
+    user_id: UUID
+    delivered: Position | None
+    read: Position | None
+
+
+@router.put(
+    "/direct-conversations/{conversation_id}/delivery",
+    status_code=204,
+    responses=ERRORS,
+    operation_id="directDelivery",
+)
+async def deliver_direct(
+    conversation_id: UUID,
+    payload: DeliveryAck,
+    context: AuthDependency,
+    session: SessionDependency,
+    settings: SettingsDependency,
+) -> None:
+    uid = context.user.id
+    scope = await MessageService(session, settings).direct_scope(
+        uid, conversation_id, interactive=True
+    )
+    target = await session.get(Message, payload.message_id)
+    if (
+        target is None
+        or target.direct_conversation_id != conversation_id
+        or target.author_id not in scope.recipients - {uid}
+        or target.deleted_at is not None
+    ):
+        raise ApiError(422, "invalid_delivery", "Expected an incoming direct message")
+    row = await session.get(
+        DirectConversationParticipant, (conversation_id, uid), with_for_update=True
+    )
+    if row is None:
+        raise ApiError(404, "conversation_not_found", "Conversation not found")
+    if (
+        row.delivered_id
+        and row.delivered_created_at
+        and (row.delivered_created_at, row.delivered_id) >= (target.created_at, target.id)
+    ):
+        return
+    row.delivered_id, row.delivered_created_at = target.id, target.created_at
+    await enqueue_events(
+        session,
+        recipient_user_ids=set(scope.recipients),
+        event_type="conversation.updated",
+        occurred_at=datetime.now(UTC),
+        data={
+            "scope": scope.key,
+            "conversation_id": str(conversation_id),
+            "user_id": str(uid),
+            "last_delivered_message_id": str(target.id),
+            "created_at": target.created_at.isoformat(),
+        },
+    )
+    await session.commit()
+
+
+@router.get(
+    "/direct-conversations/{conversation_id}/receipts",
+    responses=ERRORS,
+    operation_id="directReceipts",
+)
+async def direct_receipts(
+    conversation_id: UUID,
+    context: AuthDependency,
+    session: SessionDependency,
+    settings: SettingsDependency,
+) -> Receipts:
+    uid = context.user.id
+    scope = await MessageService(session, settings).direct_scope(
+        uid, conversation_id, interactive=True
+    )
+    (peer,) = scope.recipients - {uid}
+    row = await session.get(DirectConversationParticipant, (conversation_id, peer))
+    read = await session.scalar(
+        select(Message)
+        .join(ReadState, ReadState.last_read_message_id == Message.id)
+        .where(
+            ReadState.user_id == peer,
+            ReadState.scope_key == scope.key,
+            Message.direct_conversation_id == conversation_id,
+        )
+    )
+    return Receipts(
+        user_id=peer,
+        delivered=Position(message_id=row.delivered_id, created_at=row.delivered_created_at)
+        if row and row.delivered_id and row.delivered_created_at
+        else None,
+        read=Position(message_id=read.id, created_at=read.created_at) if read else None,
+    )

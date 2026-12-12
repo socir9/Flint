@@ -53,7 +53,7 @@ internal data class FlintState(
     val page: Page = Page.Home, val notice: String = "", val online: Boolean = false,
     val conversations: List<Conversation> = emptyList(), val active: Conversation? = null,
     val messages: List<ChatMessage> = emptyList(), val older: String = "", val loadingHistory: Boolean = false,
-    val historyError: Boolean = false, val peerRead: MessagePosition? = null,
+    val historyError: Boolean = false, val peerRead: MessagePosition? = null, val delivered: MessagePosition? = null,
     val draft: Draft = Draft(), val sending: Set<String> = emptySet(), val importing: Set<String> = emptySet(),
     val search: List<SearchHit> = emptyList(), val searchTarget: String = "",
     val searchCursor: String = "", val searching: Boolean = false, val findingPeople: Boolean = false,
@@ -90,6 +90,8 @@ internal class FlintModel private constructor(
     val rememberSession: Boolean get() = prefs.getBoolean("rememberSession", true)
     private val incomingNotifier = IncomingCallNotifier(application)
     private val messageNotifier = MessageNotifier(application)
+    private val pendingDelivery = mutableMapOf<String, MessagePosition>()
+    private val deliveries = object : LruCache<String, MessagePosition>(128) {}
     private val readPositions = object : LruCache<String, MessagePosition>(128) {}
     private val recentAlerts = object : LruCache<String, Unit>(256) {}
     private var notificationConversation: String? = null
@@ -245,10 +247,15 @@ internal class FlintModel private constructor(
                         }
                         if (foreground && batch.any { it.type.startsWith("friend.") || it.type == "connected" })
                             refreshFriends(report = false)
-                        val updates = batch.filter { it.type != "read_state.updated" }
+                        val updates = batch.filter { it.type != "read_state.updated" && it.type != "delivery.updated" }
                         updates.forEach(::notifyNewMessage)
                         for (event in batch) {
-                            if (event.type == "read_state.updated") updatePeerRead(event)
+                            if (event.type == "read_state.updated" || event.type == "delivery.updated") updatePeerRead(event)
+                            if (event.type == "message.created" && event.actorId != current.user?.id &&
+                                event.conversationId.isNotBlank() && event.messageId.isNotBlank()) {
+                                val time = runCatching { java.time.Instant.parse(event.createdAt) }.getOrNull()
+                                if (time != null) queueDelivery(event.conversationId, MessagePosition(time, event.messageId))
+                            }
                         }
                         if (updates.isEmpty()) return@collect
                         val ids = updates.mapNotNullTo(linkedSetOf()) { it.messageId.takeIf(String::isNotEmpty) }
@@ -300,9 +307,53 @@ internal class FlintModel private constructor(
             if (row.string("direct_conversation_id") != id) return
             ChatMessage.from(row).position()
         } catch (_: IOException) { return }
-        if (marker == null || epoch != started || readPositions.get(id)?.let { it >= marker } == true) return
-        readPositions.put(id, marker)
-        if (current.active?.id == id) current = current.copy(peerRead = marker)
+        if (marker != null && epoch == started) applyMarker(id, marker, event.type == "delivery.updated")
+    }
+
+    private fun applyMarker(id: String, marker: MessagePosition, delivery: Boolean) {
+        val positions = if (delivery) deliveries else readPositions
+        if (positions.get(id)?.let { it >= marker } == true) return
+        positions.put(id, marker)
+        if (current.active?.id == id) current = if (delivery) current.copy(delivered = marker)
+            else current.copy(peerRead = marker)
+    }
+
+    // Confined to the model's main dispatcher. A slow PUT must not stall socket processing.
+    private fun queueDelivery(chat: String, position: MessagePosition) {
+        val pending = pendingDelivery[chat]
+        if (pending != null && pending >= position) return
+        pendingDelivery[chat] = position
+        if (pending != null) return
+        val started = epoch
+        action(report = false) {
+            try {
+                while (started == epoch) {
+                    val sent = pendingDelivery[chat] ?: return@action
+                    try {
+                        api.call("PUT", "direct-conversations/$chat/delivery", JSONObject().put("message_id", sent.id))
+                    } catch (_: IOException) { /* Retry from the next successful history sync. */ }
+                    if (pendingDelivery[chat] == sent) break
+                }
+            } finally {
+                if (started == epoch) pendingDelivery.remove(chat)
+            }
+        }
+    }
+
+    private suspend fun syncReceipts(chat: Conversation, messages: List<ChatMessage>) {
+        val started = epoch
+        messages.lastOrNull { !it.deleted && it.author == chat.person.id }?.position()?.let { queueDelivery(chat.id, it) }
+        if (epoch != started) return
+        val data = try { api.call("GET", "direct-conversations/${chat.id}/receipts") }
+            catch (_: IOException) { return }
+        if (started != epoch || data.string("user_id") != chat.person.id) return
+        for (key in listOf("read", "delivered")) {
+            val position = data.optJSONObject(key) ?: continue
+            val time = runCatching { java.time.Instant.parse(position.string("created_at")) }.getOrNull() ?: continue
+            val message = position.string("message_id")
+            if (message.isBlank()) continue
+            applyMarker(chat.id, MessagePosition(time, message), key == "delivered")
+        }
     }
 
     fun openNotificationConversation(id: String) {
@@ -413,7 +464,8 @@ internal class FlintModel private constructor(
         if (merged.messages !== current.messages || merged.older != current.older) {
             current = current.copy(messages = merged.messages, older = merged.older)
         }
-        markRead(active, merged.messages)
+        syncReceipts(active, merged.messages)
+        if (current.active?.id == active.id) markRead(active, merged.messages)
         if (needed.isEmpty() || epoch != started || conversationRevision != selected) return
         val updates = readCurrentHistory(active) { isCurrent ->
             recoverLoadedMessages(active, needed, latest.cursor, recoverHistory, isCurrent)
@@ -487,12 +539,14 @@ internal class FlintModel private constructor(
         invalidateAttachmentCache()
         current.media?.file?.let(::releaseViewerFile)
         uploaded.clear()
+        pendingDelivery.clear()
+        deliveries.evictAll()
         readPositions.evictAll()
         recentAlerts.evictAll()
         notificationConversation = null
         messageNotifier.clear()
         lastRead = null
-        current = current.copy(peerRead = null, user = null, busy = true, active = null, call = null, incoming = null, online = false,
+        current = current.copy(delivered = null, peerRead = null, user = null, busy = true, active = null, call = null, incoming = null, online = false,
             conversations = emptyList(), messages = emptyList(), media = null, friends = emptyList(),
             search = emptyList(), contacts = emptyList(), requests = emptyList(), draft = Draft(), page = Page.Home, notice = "",
             searchCursor = "", searching = false, findingPeople = false, pendingFriends = emptySet(), addingFriends = emptySet(),
@@ -522,7 +576,7 @@ internal class FlintModel private constructor(
         ++conversationRevision
         history?.cancel()
         current = current.copy(active = conversation, messages = emptyList(), older = "", loadingHistory = true,
-            historyError = false, peerRead = readPositions.get(conversation.id), draft = drafts[conversation.id] ?: Draft(), search = emptyList(), searchTarget = "")
+            historyError = false, peerRead = readPositions.get(conversation.id), delivered = deliveries.get(conversation.id), draft = drafts[conversation.id] ?: Draft(), search = emptyList(), searchTarget = "")
         loadHistory(conversation, ++historyRevision)
     }
 
@@ -540,7 +594,8 @@ internal class FlintModel private constructor(
                 if (revision != historyRevision || current.active?.id != conversation.id) return@action
                 val merged = mergeLatestPage(current.messages, result.messages, result.cursor, current.older)
                 current = current.copy(messages = merged.messages, older = merged.older)
-                markRead(conversation, merged.messages)
+                syncReceipts(conversation, merged.messages)
+                if (current.active?.id == conversation.id) markRead(conversation, merged.messages)
             } catch (failure: Exception) {
                 if (revision == historyRevision && current.active?.id == conversation.id)
                     current = current.copy(historyError = true)

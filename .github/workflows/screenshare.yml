@@ -8,7 +8,7 @@ permissions:
   contents: read
 concurrency:
   group: screenshare-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   DISABLE_TELEMETRY: "1"
   CARGO_BUILD_JOBS: "4"
@@ -35,13 +35,20 @@ jobs:
       - name: Windows synthetic media dependency
         if: runner.os == 'Windows'
         run: choco install ffmpeg --version=8.1.0 --yes --no-progress
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+      # A version bump changes Cargo.lock but leaves most dependencies reusable.
+      # GitHub scopes PR restores to accessible refs. Only integration writes.
+      - name: Restore Cargo dependencies
+        id: cargo-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             screenshare/target
-          key: screenshare-${{ runner.os }}-rust198-${{ hashFiles('screenshare/Cargo.lock', '.cargo/config.toml') }}
+          key: screenshare-${{ runner.os }}-rust198-deps-v2-${{ hashFiles('screenshare/Cargo.lock', '.cargo/config.toml') }}
+          restore-keys: |
+            screenshare-${{ runner.os }}-rust198-deps-v2-
+            screenshare-${{ runner.os }}-rust198-
       - name: Workspace tests (synthetic media only)
         env:
           ORBITCHAT_EVIDENCE_SUITE: workspace
@@ -64,6 +71,19 @@ jobs:
           name: machine-evidence-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: screenshare/artifacts/ci/*.json
           if-no-files-found: error
+      # Keep integration-test binaries and application outputs out of the archive.
+      - name: Trim workspace products before caching dependencies
+        if: github.event_name == 'push' && github.ref == 'refs/heads/integration' && steps.cargo-cache.outputs.cache-hit != 'true'
+        run: cargo +1.98.0 clean --locked --offline --manifest-path screenshare/Cargo.toml -p screenshare -p orbitchat-update -p orbitchat-update-core -p orbitchat-release
+      - name: Save reusable dependencies
+        if: github.event_name == 'push' && github.ref == 'refs/heads/integration' && steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            screenshare/target
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
   linux:
     name: Headless ubuntu-24.04
     runs-on: ubuntu-24.04
@@ -104,13 +124,22 @@ jobs:
       - name: Windows synthetic media dependency
         if: runner.os == 'Windows'
         run: choco install ffmpeg --version=8.1.0 --yes --no-progress
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+      # A version bump changes Cargo.lock but leaves most dependencies reusable.
+      # GitHub scopes PR restores to accessible refs. Only integration writes.
+      # Never extract legacy full-target archives on Ubuntu. They include
+      # multi-GB test executables and can exhaust the disk during restore.
+      - name: Restore Cargo dependencies
+        id: cargo-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            screenshare/target
-          key: screenshare-${{ runner.os }}-rust198-clang21-${{ hashFiles('screenshare/Cargo.lock', '.cargo/config.toml') }}
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ~/.cargo/git/db
+            screenshare/target/debug
+          key: screenshare-${{ runner.os }}-rust198-clang21-trimmed-v3-${{ hashFiles('screenshare/Cargo.lock', '.cargo/config.toml') }}
+          restore-keys: |
+            screenshare-${{ runner.os }}-rust198-clang21-trimmed-v3-
       - name: Workspace tests (synthetic media only)
         env:
           ORBITCHAT_EVIDENCE_SUITE: workspace
@@ -137,3 +166,26 @@ jobs:
           name: machine-evidence-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: screenshare/artifacts/ci/*.json
           if-no-files-found: error
+      # Keep integration-test binaries and application outputs out of the archive.
+      - name: Trim workspace products before caching dependencies
+        id: trim
+        if: github.event_name == 'push' && github.ref == 'refs/heads/integration' && steps.cargo-cache.outputs.cache-hit != 'true'
+        run: |
+          cargo +1.98.0 clean --locked --offline --manifest-path screenshare/Cargo.toml -p screenshare -p orbitchat-update -p orbitchat-update-core -p orbitchat-release
+          # Reserve room for a temporary archive and runner diagnostics.
+          free_kib=$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')
+          if (( free_kib > 3 * 1024 * 1024 )); then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Skipping Cargo cache upload due to limited disk space"
+          fi
+      - name: Save reusable dependencies
+        if: steps.trim.outputs.ready == 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ~/.cargo/git/db
+            screenshare/target/debug
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
