@@ -75,6 +75,18 @@ class ChatReceiptsTest {
         assertNull(MessageNotifier.messageTag(1802, "flint_messages", null))
     }
 
+    @Test
+    fun profileRefreshUpdatesSelectedPeerWithoutLosingDraftOrSwitchingChats() {
+        val old = Conversation("room", Person("peer", "sam", "Old", "online", "a"))
+        val other = Conversation("other", old.person.copy(id = "other"))
+        val state = FlintState(active = old, draft = Draft(text = "keep"))
+        val changed = old.copy(person = old.person.copy(name = "New", avatar = "b"))
+        val refreshed = state.withConversations(listOf(other, changed))
+        assertEquals(changed, refreshed.active)
+        assertEquals("keep", refreshed.draft.text)
+        assertEquals(old, state.withConversations(listOf(other)).active)
+    }
+
     private fun message(id: String, author: String, timestamp: Instant) =
         ChatMessage(id, author, "", timestamp.toString(), false, "", "", emptyList(), emptyList(), false)
 }

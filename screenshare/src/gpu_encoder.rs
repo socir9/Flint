@@ -455,15 +455,17 @@ impl Encoder {
                 }
                 let mut packet = Some(first_packet);
                 let mut bitrate = bitrate;
-                let mut encoding_fps = fps;
-                let mut pending_fps = fps;
-                let mut next_raw = Instant::now();
+                let bitrate_ceiling = bitrate;
                 let mut restarted = Instant::now();
                 let mut pending_key = false;
                 let mut pending_rate = bitrate;
                 let mut controls = tokio::time::interval(Duration::from_millis(100));
                 loop {
                     if let Some(bytes) = packet.take() {
+                        let key = is_keyframe(&bytes, codec);
+                        if key {
+                            pending_key = false;
+                        }
                         let frame = EncodedVideoFrame {
                             codec: match codec {
                                 Codec::H264 => EncodedVideoCodec::H264,
@@ -475,7 +477,7 @@ impl Encoder {
                                 .duration_since(std::time::UNIX_EPOCH)
                                 .unwrap_or_default()
                                 .as_micros() as i64,
-                            frame_type: if is_keyframe(&bytes, codec) {
+                            frame_type: if key {
                                 EncodedFrameType::Key
                             } else {
                                 EncodedFrameType::Delta
@@ -487,24 +489,48 @@ impl Encoder {
                     }
                     tokio::select! {
                         biased;_=worker_cancel.cancelled()=>break,
-                        raw=frames.recv()=>match raw{Some(raw)=>{last_frame=raw;if encoding_fps>=fps||Instant::now()>=next_raw{let _=running.raw.try_send(last_frame.clone());next_raw=Instant::now()+Duration::from_secs_f64(1.0/encoding_fps as f64);}},None=>break},
-                        unit=running.units.recv()=>match unit{Some(unit)=>packet=Some(unit),None=>{worker_cancel.cancel();break}},
-                        _=controls.tick()=>{
-                            pending_key|=sender.take_keyframe_request();
-                            if let Some(rate)=sender.take_rate_control_request(){
-                                if rate.target_bitrate_bps>0{pending_rate=rate.target_bitrate_bps.clamp(100_000,40_000_000);}
-                                if rate.framerate_fps.is_finite()&&rate.framerate_fps>0.0{pending_fps=(rate.framerate_fps as u64).clamp(1,fps);}
-                            }
-                            let target=pending_rate;
-                            let changed=target.abs_diff(bitrate)>bitrate/4||pending_fps!=encoding_fps;
-                            if (pending_key&&restarted.elapsed()>Duration::from_millis(300))||(changed&&restarted.elapsed()>Duration::from_secs(2)){
-                                let _=running.child.kill().await;let _=running.child.wait().await;
-                                match launch(&worker_name,codec,width,height,pending_fps,target,&last_frame,&worker_cancel,worker_device.as_deref()).await{
-                                    Some((next,first))=>{running=next;packet=Some(first);bitrate=target;encoding_fps=pending_fps;next_raw=Instant::now();pending_key=false;restarted=Instant::now();},
-                                    None=>{worker_cancel.cancel();break;}
+                        unit = running.units.recv() => match unit {
+                            Some(unit) => packet = Some(unit),
+                            None => { worker_cancel.cancel(); break; }
+                        },
+                        _ = controls.tick() => {
+                            pending_key |= sender.take_keyframe_request();
+                            // WebRTC reports the observed input cadence here. Feeding a
+                            // transient drop back into FFmpeg limits all future samples.
+                            // Capture owns cadence; congestion control owns bitrate.
+                            if let Some(rate) = sender.take_rate_control_request() {
+                                if rate.target_bitrate_bps > 0 {
+                                    pending_rate = rate.target_bitrate_bps.clamp(100_000, 40_000_000)
+                                        .min(bitrate_ceiling);
                                 }
                             }
-                        }
+                            let changed = pending_rate.abs_diff(bitrate) > bitrate / 4;
+                            if (pending_key && restarted.elapsed() > Duration::from_millis(300))
+                                || (changed && restarted.elapsed() > Duration::from_secs(2)) {
+                                let _ = running.child.kill().await;
+                                let _ = running.child.wait().await;
+                                match launch(&worker_name, codec, width, height, fps, pending_rate,
+                                    &last_frame, &worker_cancel, worker_device.as_deref()).await {
+                                    Some((next, first)) => {
+                                        running = next;
+                                        packet = Some(first);
+                                        bitrate = pending_rate;
+                                        pending_key = false;
+                                        restarted = Instant::now();
+                                    }
+                                    None => { worker_cancel.cancel(); break; }
+                                }
+                            }
+                        },
+                        raw = frames.recv() => match raw {
+                            Some(raw) => {
+                                last_frame = raw;
+                                if let Ok(slot) = running.raw.try_reserve() {
+                                    slot.send(last_frame.clone());
+                                }
+                            }
+                            None => break,
+                        },
                     }
                 }
             });
@@ -691,13 +717,20 @@ mod tests {
         .await
         .unwrap();
         let stop = CancellationToken::new();
-        let mut raw = vec![128; 320 * 240 * 3 / 2];
-        for (y, row) in raw[..320 * 240].chunks_mut(320).enumerate() {
+        let sustained = std::env::var("FLINT_OWNED_FPS").as_deref() == Ok("60");
+        let (width, height, fps, bitrate) = if sustained {
+            (1920, 1080, 60, 40_000_000)
+        } else {
+            (320, 240, 30, 2_000_000)
+        };
+        let pixels = (width * height) as usize;
+        let mut raw = vec![128; pixels * 3 / 2];
+        for (y, row) in raw[..pixels].chunks_mut(width as usize).enumerate() {
             for (x, pixel) in row.iter_mut().enumerate() {
                 *pixel = ((x + y) % 180 + 30) as u8;
             }
         }
-        let encoder = Encoder::start(codec, 320, 240, 30, 2_000_000, &raw, &stop)
+        let encoder = Encoder::start(codec, width, height, fps, bitrate, &raw, &stop)
             .await
             .expect("Hardware encoder required");
         let track = LocalVideoTrack::create_video_track(
@@ -706,7 +739,7 @@ mod tests {
         );
         let encoder_name = encoder.name.clone();
         let mut options =
-            crate::video_policy::publish_options(codec, 320, 240, 30, 2_000_000, false);
+            crate::video_policy::publish_options(codec, width, height, fps, bitrate, false);
         options.video_encoder = livekit::options::VideoEncoderBackend::PreEncoded;
         sender
             .local_participant()
@@ -716,12 +749,15 @@ mod tests {
         encoder.activate();
         let input = encoder.input.clone();
         let feed_stop = stop.clone();
+        let drops = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let lost = drops.clone();
         let feed = tokio::spawn(async move {
-            let mut timer = tokio::time::interval(Duration::from_millis(33));
+            let mut timer = tokio::time::interval(Duration::from_secs_f64(1.0 / fps as f64));
             loop {
                 tokio::select! {biased;_=feed_stop.cancelled()=>break,_=timer.tick()=>{}}
-                if input.send(raw.clone()).await.is_err() {
-                    break;
+                raw[..pixels].rotate_left(width as usize * 4);
+                if input.try_send(raw.clone()).is_err() {
+                    lost.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 }
             }
         });
@@ -740,18 +776,51 @@ mod tests {
         .unwrap();
         let mut decoded = NativeVideoStream::new(video.rtc_track());
         let mut frames = 0;
-        tokio::time::timeout(Duration::from_secs(15), async {
-            while frames < 12 {
-                let frame = decoded.next().await.expect("Decoded frame required");
-                let buffer = frame.buffer.to_i420();
-                assert_eq!(buffer.width(), 320);
-                assert_eq!(buffer.height(), 240);
-                assert!(buffer.data().0.iter().any(|v| *v > 40));
-                frames += 1;
-            }
-        })
+        let mut tail_start = None;
+        tokio::time::timeout(
+            Duration::from_secs(if sustained { 40 } else { 15 }),
+            async {
+                let start = Instant::now();
+                let mut last = 0;
+                let mut prev = 0;
+                let mut sampler = crate::media_stats::Sampler::default();
+                while if sustained { last < 30 } else { frames < 12 } {
+                    let frame = decoded.next().await.expect("Decoded frame required");
+                    let buffer = frame.buffer.to_i420();
+                    assert_eq!(buffer.width(), width);
+                    assert_eq!(buffer.height(), height);
+                    assert!(buffer.data().0.iter().any(|v| *v > 40));
+                    frames += 1;
+                    if start.elapsed().as_secs() > last {
+                        last = start.elapsed().as_secs();
+                        let sample = sampler.sample(&track.get_stats().await.unwrap());
+                        println!(
+                            "fps t={last} decoded={} encoded={:?} target={:?} actual={:?} drops={}",
+                            frames - prev,
+                            sample.encoded_fps,
+                            sample.target_bitrate_bps,
+                            sample.bitrate_bps,
+                            drops.load(std::sync::atomic::Ordering::Relaxed)
+                        );
+                        if last >= 20 && tail_start.is_none() {
+                            tail_start = Some((Instant::now(), frames));
+                        }
+                        prev = frames;
+                    }
+                }
+            },
+        )
         .await
         .unwrap();
+        if sustained {
+            let (time, initial) = tail_start.expect("sustained sample");
+            let rate = (frames - initial) as f64 / time.elapsed().as_secs_f64();
+            println!("fps final_window={rate:.1}");
+            assert!(
+                rate >= 40.0,
+                "Sustained frame rate collapsed to {rate:.1} FPS"
+            );
+        }
         let reports = track.get_stats().await.unwrap();
         let stats = crate::media_stats::Sampler::default().sample(&reports);
         assert!(

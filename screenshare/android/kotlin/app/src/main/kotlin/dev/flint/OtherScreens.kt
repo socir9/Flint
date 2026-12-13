@@ -307,8 +307,10 @@ private fun MessageAlerts(model: FlintModel) {
     var background by remember { mutableStateOf(model.backgroundMessages) }
     var allowed by remember { mutableStateOf(manager.areNotificationsEnabled()) }
     var importance by remember { mutableIntStateOf(0) }
+    var serviceChannel by remember { mutableStateOf(false) }
     androidx.lifecycle.compose.LifecycleResumeEffect(context) {
         allowed = manager.areNotificationsEnabled()
+        serviceChannel = manager.getNotificationChannel(MessageConnectionService.CHANNEL) != null
         importance = manager.getNotificationChannel(MessageNotifier.CHANNEL)?.importance ?: 0
         onPauseOrDispose { }
     }
@@ -340,6 +342,18 @@ private fun MessageAlerts(model: FlintModel) {
                 else context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                     android.net.Uri.parse("package:${context.packageName}")))
             }) { Text("Android notification settings") }
+            if (allowed && background && serviceChannel) {
+                Text("To hide the connection notice, turn off only Background messaging. Leave Messages on.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                TextButton(onClick = {
+                    val intent = android.content.Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                        .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, MessageConnectionService.CHANNEL)
+                    if (intent.resolveActivity(context.packageManager) != null) context.startActivity(intent)
+                    else context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.parse("package:${context.packageName}")))
+                }) { Text("Background notice settings") }
+            }
         }
     }
 }

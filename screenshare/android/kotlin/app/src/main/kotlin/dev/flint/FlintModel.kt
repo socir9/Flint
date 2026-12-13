@@ -74,6 +74,11 @@ internal data class FlintState(
     val importingHere get() = active != null && active.id in importing
 }
 
+internal fun FlintState.withConversations(fresh: List<Conversation>): FlintState {
+    val selected = fresh.firstOrNull { it.id == active?.id && it.person.id == active.person.id }
+    return copy(conversations = fresh, active = selected ?: active)
+}
+
 internal class FlintModel private constructor(
     application: Application, initial: FlintState?, restoreSession: Boolean, private val api: OrbitApi
 ) :
@@ -146,6 +151,7 @@ internal class FlintModel private constructor(
     private var mediaJob: Job? = null
     private var shareJob: Job? = null
     private var callPoller: Job? = null
+    private val callMicrophone = CallMicrophone()
     private var callJoining: String? = null
     private var handledInvitation: String? = null
     private var epoch = 0
@@ -277,7 +283,13 @@ internal class FlintModel private constructor(
                             retry = 1000L
                             current = current.copy(online = true)
                         }
-                        if (foreground && batch.any { it.type.startsWith("friend.") || it.type == "connected" })
+                        val profileChanged = batch.any { it.type == "user.profile_updated" }
+                        if (foreground && profileChanged) {
+                            // A pending friends request can still contain the old name or image.
+                            friendRefreshJob?.cancel()
+                            friendRefreshJob = null
+                        }
+                        if (foreground && (profileChanged || batch.any { it.type.startsWith("friend.") || it.type == "connected" }))
                             refreshFriends(report = false)
                         val updates = batch.filter {
                             it.type != "read_state.updated" && it.type != "delivery.updated" && !it.type.startsWith("typing.")
@@ -491,7 +503,7 @@ internal class FlintModel private constructor(
             if (foreground) {
                 val conversations = api.conversations(user)
                 if (epoch != started) return
-                current = current.copy(conversations = conversations)
+                current = current.withConversations(conversations)
                 openQueuedConversation()
                 if (current.page == Page.Chats && current.active == null) conversations.firstOrNull()?.let(::select)
             }
@@ -584,6 +596,7 @@ internal class FlintModel private constructor(
     }
 
     fun signOut() {
+        callMicrophone.clear()
         context.stopService(android.content.Intent(context, MessageConnectionService::class.java))
         resetTyping()
         IncomingCallActions.clearAnswer()
@@ -1354,6 +1367,7 @@ internal class FlintModel private constructor(
         if (current.call != null) return
         val id = UUID.randomUUID().toString()
         val started = epoch
+        callMicrophone.request(id)
         // An outgoing call and a ringing invitation cannot share the screen or the
         // ringtone; hide and decline the invitation before starting.
         val ringing = current.incoming
@@ -1383,6 +1397,7 @@ internal class FlintModel private constructor(
         // One media owner at a time: end the active call before answering another,
         // otherwise its room, microphone and foreground service stay live orphaned.
         previous?.let(::discardCall)
+        if (accept) callMicrophone.request(incoming.id)
         current = current.copy(incoming = null, call = if (accept) incoming else current.call)
         action {
             try {
@@ -1429,8 +1444,11 @@ internal class FlintModel private constructor(
             val serverUrl = grant.getString("server_url")
             if (!isTrustedMediaOrigin(serverUrl, BuildConfig.MEDIA_ORIGIN)) throw IOException("Untrusted media server")
             val origin = Uri.parse(serverUrl)
+            val phoneMic = calls.phoneMicId()
+            val enableMic = callMicrophone.consume(invite.id, phoneMic != null)
             bridge("rtcConnect", JSONObject().put("id", invite.id).put("url", origin.toString())
-                .put("token", grant.getString("participant_token")).put("microphone", false)
+                .put("token", grant.getString("participant_token")).put("microphone", enableMic)
+                .put("device", phoneMic.orEmpty())
                 .put("inputVolume", current.inputVolume))
             callPoller?.cancel()
             callPoller = action {
@@ -1498,6 +1516,7 @@ internal class FlintModel private constructor(
 
     private fun discardCall(invite: CallInvite, tone: CallTone? = null) {
         if (current.call?.id != invite.id) return
+        callMicrophone.clear()
         callPoller?.cancel()
         calls.end(invite.id)
         current = current.copy(call = null, callStatus = "", connected = false, muted = true, camera = false, sharing = false)
