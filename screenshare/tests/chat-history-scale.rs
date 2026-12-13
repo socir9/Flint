@@ -511,7 +511,8 @@ fn last_photo_stays_reachable_after_preview_and_model_refresh() -> Result<(), Bo
     model.set_row_data(100, photo);
     fixture.publish();
     fixture.settle();
-    assert!((fixture.app.get_chat_history_height() - height - 18.0).abs() < 1.0);
+    assert!((fixture.app.get_chat_history_height() - height).abs() < 1.0,
+        "an inline receipt must not change row height");
     assert!((fixture.app.get_chat_scroll_position() + fixture.app.get_chat_scroll_range()).abs() < 2.0);
     Ok(())
 }

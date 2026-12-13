@@ -168,7 +168,7 @@ fn geometry_key(message: &ChatMessage) -> u64 {
         message.emoji_images.row_count(),
         message.date_label.is_empty(),
         message.reply_label.is_empty(),
-        message.receipt.is_empty(),
+        message.outgoing,
         message.reactions.row_count() > 0,
     )
         .hash(&mut key);

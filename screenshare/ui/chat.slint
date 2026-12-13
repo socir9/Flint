@@ -246,16 +246,17 @@ export component MessageRow inherits Rectangle {
     private property <bool> audio-only: root.message.attachment-kind == "audio" && root.message.body == "" && root.message.extra-attachments.length == 0;
     private property <bool> attachment-only: root.file-only || root.audio-only || (root.visual-media && root.message.body == "");
     private property <bool> attachment-hovered: false;
-    private property <bool> row-active: row-hover.has-hover || body.has-focus || root.attachment-hovered || row-menu.hovered || row-menu.focused || options.is-open;
+    private property <bool> row-active: row-hover.has-hover || bubble-hover.has-hover || text-pointer.has-hover
+        || receipt-pointer.has-hover || body.has-focus || root.attachment-hovered || row-menu.hovered || row-menu.focused || options.is-open;
     Rectangle { width: parent.width; height: parent.height; border-radius: 6px; background: root.highlighted ? Theme.selected : root.row-active ? Theme.text.with-alpha(0.065) : transparent; animate background { duration: 95ms; } }
     row-hover := TouchArea { width: parent.width; height: parent.height; pointer-event(event) => { EventResult.reject } }
-    height: max(root.plain-message ? 24px : 44px, bubble.height + bubble.y) + (root.plain-message ? 2px : 4px) + (root.message.receipt != "" ? 18px : 0px) + (root.message.reactions.length > 0 ? 32px : 0px);
+    height: max(root.plain-message ? 24px : 44px, bubble.height + bubble.y) + (root.plain-message ? 2px : 4px) + (root.message.reactions.length > 0 ? 32px : 0px);
     measure := Text { color: Theme.text; visible: false; text: root.message.body; font-size: root.message.emoji-only ? 32px : 16px; font-weight: 400; font-family: root.message.emoji-only ? "Flint Text Emoji" : "Flint UI"; }
     if !root.compact-grouped: Avatar { x: root.align-right ? parent.width - 78px : 6px; y: 0px; image: root.avatar; initial: root.avatar-initial; }
 
     message-header := HorizontalLayout {
         visible: !root.compact-grouped;
-        x: root.align-right ? parent.width - self.width - (root.plain-message ? 94px : 110px) : 70px; y: 0px;
+        x: root.align-right ? parent.width - self.width - (root.plain-message ? 104px : 120px) : 70px; y: 0px;
         width: min(208px, parent.width - 116px); height: 24px; spacing: 10px; alignment: root.align-right ? end : start;
         Text { min-width: 0px; overflow: elide; text: root.message.outgoing ? root.self-name : root.message.author; color: Theme.text; font-size: 14px; font-weight: 600; vertical-alignment: center; }
         Text { visible: !root.message.emoji-only; horizontal-stretch: 0; text: root.message.time; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
@@ -277,24 +278,17 @@ export component MessageRow inherits Rectangle {
         Rectangle { x: 0px; y: 0px; width: 3px; height: parent.height; background: Theme.accent; }
         Text { x: 10px; width: parent.width - 18px; height: parent.height; text: root.message.reply-label; color: Theme.muted; font-size: 12px; overflow: elide; vertical-alignment: center; }
     }
-    private property <length> receipt-x: root.align-right ? bubble.x + bubble.width - 15px : bubble.x;
-    if root.message.read-label != "": Text {
-        x: root.align-right ? 0px : root.receipt-x + 21px;
-        y: bubble.y + bubble.height + 2px;
-        width: max(0px, root.align-right ? root.receipt-x - 6px : parent.width - self.x); height: 16px;
-        horizontal-alignment: root.align-right ? right : left;
-        text: root.message.read-label; color: Theme.muted; font-size: 11px;
-        overflow: elide;
-    }
+    // Keep the side gutter even before a receipt arrives so the text never reflows.
+    private property <length> receipt-x: bubble.x + bubble.width + 5px;
+    private property <length> receipt-y: bubble.y + bubble.height - min(bubble.height / 2, 22px) - 7.5px;
     if root.message.receipt != "": Rectangle {
-        x: root.receipt-x;
-        y: bubble.y + bubble.height + 3px; width: 15px; height: 15px;
+        x: root.receipt-x; y: root.receipt-y; width: 15px; height: 15px;
         border-radius: self.width / 2;
         border-width: root.message.receipt == "Read" && root.receipt-avatar.width > 0 ? 0px : 1.5px;
         border-color: Theme.muted;
         clip: true;
         accessible-role: image;
-        accessible-label: root.message.receipt == "Read" ? "Read by " + root.peer-name
+        accessible-label: root.message.receipt == "Read" ? "Read by " + root.peer-name + " " + root.message.read-label
             : root.message.receipt == "Delivered" ? "Message delivered" : "Message sent";
         Image {
             visible: root.message.receipt == "Read" && root.receipt-avatar.width > 0;
@@ -308,13 +302,13 @@ export component MessageRow inherits Rectangle {
         }
     }
     bubble := Rectangle {
-        x: root.align-right ? parent.width - self.width - 94px : 70px; y: (root.compact-grouped ? 0px : 26px) + (root.message.reply-label != "" ? 34px : 0px);
-        width: min(parent.width - 104px, max(root.visual-media && root.message.extra-attachments.length == 0 ? root.picture-width + 12px : root.audio-only ? 252px : root.message.attachment != "" ? 300px : root.message.emoji-only ? 0px : 110px, max(measure.preferred-width, root.message.emoji-images.length > 0 ? root.message.emoji-images.length * 40px - 8px : 0px) + 32px + root.emoji-time-space));
+        x: root.align-right ? parent.width - self.width - 104px : 70px; y: (root.compact-grouped ? 0px : 26px) + (root.message.reply-label != "" ? 34px : 0px);
+        width: min(parent.width - (root.align-right ? 114px : root.message.outgoing ? 130px : 104px), max(root.visual-media && root.message.extra-attachments.length == 0 ? root.picture-width + 12px : root.audio-only ? 252px : root.message.attachment != "" ? 300px : root.message.emoji-only ? 0px : 110px, max(measure.preferred-width, root.message.emoji-images.length > 0 ? root.message.emoji-images.length * 40px - 8px : 0px) + 32px + root.emoji-time-space));
         height: (root.attachment-only ? 12px : max(root.plain-message ? 24px : 44px, body.height + (root.plain-message ? 4px : 26px))) + attachment-list.preferred-height + (root.message.edited ? 16px : 0px);
         background: root.file-only || CustomTheme.borderless-messages ? transparent : root.message.outgoing ? Theme.accent.with-alpha(0.38) : Theme.surface;
         border-radius: 12px; border-width: root.file-only || root.visual-media || CustomTheme.borderless-messages ? 0px : 1px;
         border-color: root.message.outgoing ? Theme.accent.with-alpha(0.65) : Theme.line;
-        TouchArea {
+        bubble-hover := TouchArea {
             pointer-event(event) => {
                 if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down) { options.show(); }
                 EventResult.reject
@@ -403,8 +397,28 @@ export component MessageRow inherits Rectangle {
         }
         Text { x: 16px; y: parent.height - 19px; opacity: root.message.edited ? 1 : 0; animate opacity { duration: 110ms; } text: root.message.edited ? "edited" : ""; color: Theme.muted; font-size: 10px; }
     }
+    receipt-pointer := TouchArea {
+        visible: root.message.receipt != "";
+        x: root.receipt-x - 3px; y: root.receipt-y - 3px; width: 21px; height: 21px;
+        pointer-event(event) => { EventResult.reject }
+    }
+    if root.message.read-label != "": Rectangle {
+        private property <bool> inline-label: !root.align-right && root.receipt-x + 21px + read-time.preferred-width <= row-menu.x;
+        visible: self.inline-label || receipt-pointer.has-hover;
+        x: self.inline-label ? root.receipt-x + 21px : max(0px, root.receipt-x - self.width - 5px);
+        y: root.receipt-y + (15px - self.height) / 2;
+        width: read-time.preferred-width + (self.inline-label ? 0px : 16px); height: 22px;
+        border-radius: 6px;
+        background: self.inline-label ? transparent : Theme.surface;
+        border-width: self.inline-label ? 0px : 1px; border-color: Theme.line;
+        read-time := Text {
+            width: parent.width; height: parent.height;
+            text: root.message.read-label; color: parent.inline-label ? Theme.muted : Theme.text;
+            font-size: 11px; vertical-alignment: center; horizontal-alignment: center;
+        }
+    }
     if root.message.reactions.length > 0: Flickable {
-        x: bubble.x; y: bubble.y + bubble.height + (root.message.receipt != "" ? 20px : 2px);
+        x: bubble.x; y: bubble.y + bubble.height + 2px;
         width: bubble.width; height: 28px; content-height: self.height;
         content-width: root.message.reactions.length * 50px; mouse-drag-pan-enabled: true;
         for item[index] in root.message.reactions: Action {
