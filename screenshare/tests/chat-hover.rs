@@ -177,6 +177,61 @@ fn desktop_selection_copies_message_text_in_conversation_order() {
 }
 
 #[test]
+fn receipt_sits_beside_the_bubble() {
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    let clock = Rc::new(Cell::new(1000));
+    slint::platform::set_platform(Box::new(Headless(
+        window.clone(), Rc::new(RefCell::new(String::new())), clock.clone(),
+    ))).unwrap();
+    let app = AppWindow::new().unwrap();
+    window.set_size(slint::LogicalSize::new(1100.0, 740.0));
+    app.set_login_visible(false);
+    app.set_page(1);
+    app.set_chat_active_id("fixture".into());
+    let mut avatar = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(15, 15);
+    avatar.make_mut_slice().fill(slint::Rgb8Pixel::new(255, 0, 255));
+    app.set_chat_active_avatar(slint::Image::from_rgb8(avatar));
+    app.show().unwrap();
+    for alignment in [1, 0] {
+        app.global::<CustomTheme>().set_message_alignment(alignment);
+        app.set_chat_messages(ModelRc::new(VecModel::from(vec![ChatMessage {
+            id: 1, outgoing: true, body: "Hi".into(), receipt: "Read".into(),
+            read_label: "Read · 12 Dec 20:35".into(), ..Default::default()
+        }])));
+        for _ in 0..3 {
+            row_background(&window);
+            clock.set(clock.get() + 200);
+            slint::platform::update_timers_and_animations();
+        }
+        window.request_redraw();
+        let mut pixels = vec![slint::Rgb8Pixel::default(); 1100 * 740];
+        window.draw_if_needed(|renderer| { renderer.render(&mut pixels, 1100); });
+        let dot = pixels.iter().enumerate().filter_map(|(i, p)| {
+            (i / 1100 >= 125 && p.r > 180 && p.g < 42 && p.b > 180)
+                .then_some((i % 1100, i / 1100))
+        }).collect::<Vec<_>>();
+        assert!(!dot.is_empty(), "missing read avatar");
+        let (x, y) = dot[dot.len() / 2];
+        assert!((150..185).contains(&y), "receipt below body at ({x}, {y})");
+        assert!(if alignment == 1 { x > 970 } else { x > 410 && x < 475 },
+            "receipt should follow the bubble on its right at ({x}, {y})");
+        if alignment == 1 {
+            app.window().dispatch_event(WindowEvent::PointerMoved {
+                position: slint::LogicalPosition::new(x as f32, y as f32),
+            });
+            slint::platform::update_timers_and_animations();
+            window.request_redraw();
+            window.draw_if_needed(|renderer| { renderer.render(&mut pixels, 1100); });
+            let label_pixels = (y - 8..y + 8)
+                .flat_map(|row| (x - 85..x - 20).map(move |col| row * 1100 + col))
+                .filter(|&i| pixels[i].r > 140)
+                .count();
+            assert!(label_pixels > 30, "hovering the receipt should reveal the read time");
+        }
+    }
+}
+
+#[test]
 fn message_and_file_content_activate_the_whole_row() {
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     let copied = Rc::new(RefCell::new(String::new()));
@@ -221,7 +276,7 @@ fn message_and_file_content_activate_the_whole_row() {
         tick(160);
         let idle = row_background(&window);
         app.window().dispatch_event(WindowEvent::PointerMoved {
-            position: slint::LogicalPosition::new(if has_body { 500.0 } else { 355.0 }, 165.0),
+            position: slint::LogicalPosition::new(if has_body { 412.0 } else { 355.0 }, 165.0),
         });
         row_background(&window);
         tick(50);
@@ -235,6 +290,13 @@ fn message_and_file_content_activate_the_whole_row() {
             "hover over message content should highlight the full row: {idle:?} -> {hovered:?}"
         );
         if has_body {
+            // The pointer is over glyphs before pressing, not just over bubble padding.
+            app.window().dispatch_event(WindowEvent::PointerMoved {
+                position: slint::LogicalPosition::new(600.0, 400.0),
+            });
+            row_background(&window);
+            tick(160);
+            assert_eq!(row_background(&window), idle);
             let start = slint::LogicalPosition::new(391.0, 165.0);
             app.window().dispatch_event(WindowEvent::PointerMoved { position: start });
             window.request_redraw();
