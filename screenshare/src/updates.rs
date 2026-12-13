@@ -25,6 +25,7 @@ pub trait UpdateChecker: Send + Sync {
 }
 #[derive(Clone)]
 struct Stage {
+    version: String,
     id: uuid::Uuid,
     rollback: Option<uuid::Uuid>,
 }
@@ -169,7 +170,7 @@ fn checked_reply(
                 .map_err(|_| "Invalid rollback stage")?;
             Ok((
                 CheckResult::Available(version.into()),
-                Some(Stage { id, rollback }),
+                Some(Stage { version: version.into(), id, rollback }),
             ))
         }
         Some("incompatible") => Err("This release requires a different installed version.".into()),
@@ -177,14 +178,43 @@ fn checked_reply(
         _ => Err("Unexpected update helper response.".into()),
     }
 }
+// A background download may be hours old. Only a fresh helper response
+// confirming the same release can reuse it. Preparation verifies it again.
+fn latest_stage(
+    installed: &str,
+    cached: Option<Stage>,
+    mut helper: impl FnMut(&str) -> Result<serde_json::Value, String>,
+) -> Result<(CheckResult, Option<Stage>), String> {
+    if let Some(stage) = cached {
+        let latest = helper("check")?;
+        match latest["status"].as_str() {
+            Some("available") => {
+                let version = latest["version"].as_str().ok_or("Missing update version")?;
+                if version == stage.version
+                    && (!cfg!(target_os = "linux") || stage.rollback.is_some())
+                {
+                    return Ok((CheckResult::Available(stage.version.clone()), Some(stage)));
+                }
+            }
+            Some("up-to-date" | "source-unavailable" | "incompatible") => {
+                return checked_reply(&latest, installed);
+            }
+            _ => return Err("Unexpected update helper response.".into()),
+        }
+    }
+    checked_reply(&helper("download")?, installed)
+}
+
 impl UpdateChecker for NativeChecker {
     fn check(&self, installed: &str) -> Result<CheckResult, String> {
-        *self
+        let cached = self
             .stage
             .lock()
-            .map_err(|_| "Update state is unavailable")? = None;
-        let value = self.reply(self.command("download", false)?.arg(installed))?;
-        let (result, stage) = checked_reply(&value, installed)?;
+            .map_err(|_| "Update state is unavailable")?
+            .take();
+        let (result, stage) = latest_stage(installed, cached, |action| {
+            self.reply(self.command(action, false)?.arg(installed))
+        })?;
         *self
             .stage
             .lock()
@@ -196,7 +226,7 @@ impl UpdateChecker for NativeChecker {
             .stage
             .lock()
             .map_err(|_| "Update state is unavailable")?
-            .clone()
+            .take()
             .ok_or("Scan and verify an update before installing it.")?;
         let mut prepare = self.command(
             if cfg!(windows) {
@@ -377,6 +407,16 @@ pub fn setup_with_activity_guard(
 pub fn setup_with_checker(app: &AppWindow, checker: Arc<dyn UpdateChecker>) -> Runtime {
     setup_with_checker_and_activity_guard(app, checker, Arc::new(|| false))
 }
+fn blocked(app: &AppWindow, activity: &dyn Fn() -> bool) -> Option<&'static str> {
+    if app.get_call_active() {
+        Some("Finish the active call before installing and restarting.")
+    } else if activity() {
+        Some("Finish the active transfer before installing and restarting.")
+    } else {
+        None
+    }
+}
+
 pub fn setup_with_checker_and_activity_guard(
     app: &AppWindow,
     checker: Arc<dyn UpdateChecker>,
@@ -405,45 +445,79 @@ pub fn setup_with_checker_and_activity_guard(
     let install_activity = activity.clone();
     app.on_updates_install(move || {
         let Some(app) = weak.upgrade() else { return };
-        if !app.get_updates_ready() || app.get_updates_scanning() || app.get_updates_restarting() {
+        if app.get_updates_installing() || app.get_updates_restarting() {
             return;
         }
-        if app.get_call_active() {
-            app.set_updates_status(
-                "Finish the active call before installing and restarting.".into(),
-            );
+        if let Some(reason) = blocked(&app, &*install_activity) {
+            app.set_updates_status(reason.into());
             return;
         }
-        if install_activity() {
-            app.set_updates_status(
-                "Finish the active transfer before installing and restarting.".into(),
-            );
-            return;
+        // Consent is for this check only. Join an in-flight automatic check
+        // instead of starting a second download.
+        app.set_updates_installing(true);
+        if !app.get_updates_scanning() {
+            app.invoke_updates_scan();
         }
-        app.set_updates_scanning(true);
-        app.set_updates_status("Preparing verified installation and safe restart…".into());
-        let sender = sender.clone();
-        let checker = checker.clone();
-        std::thread::spawn(move || {
-            let result = checker.install(&|| {
-                let (decision, response) = mpsc::sync_channel(1);
-                sender.send(Message::Commit(decision)).is_ok()
-                    && response
-                        .recv_timeout(Duration::from_secs(5))
-                        .unwrap_or(false)
-            });
-            let _ = sender.send(Message::Installed(result));
-        });
     });
     let weak = app.as_weak();
     let committed = restarting.clone();
     let timer = slint::Timer::default();
     timer.start(slint::TimerMode::Repeated, Duration::from_millis(50), move || {
-        let Some(app) = weak.upgrade() else { return }; for message in receiver.try_iter() { match message {
-            Message::Checked(result) => { app.set_updates_scanning(false); app.set_updates_ready(matches!(result, Ok(CheckResult::Available(_)))); app.set_updates_status(match result { Ok(CheckResult::Current) => format!("You're up to date. Version {} is installed.", env!("CARGO_PKG_VERSION")), Ok(CheckResult::Available(version)) => format!("Version {version} is verified and ready. Install and restart when convenient."), Err(error) => error }.into()); }
-            Message::Commit(decision) => { let safe = !app.get_call_active() && !activity(); if safe { app.set_updates_restarting(true); committed.store(true, Ordering::SeqCst); } let _ = decision.send(safe); }
-            Message::Installed(result) => { app.set_updates_scanning(false); if committed.load(Ordering::SeqCst) { app.set_updates_status("Restarting to finish the verified update…".into()); let _ = slint::quit_event_loop(); } else if let Err(error) = result { app.set_updates_status(error.into()); } }
-        } }
+        let Some(app) = weak.upgrade() else { return };
+        for message in receiver.try_iter() {
+            match message {
+                Message::Checked(result) => {
+                    let available = matches!(result, Ok(CheckResult::Available(_)));
+                    app.set_updates_ready(available);
+                    if !available || !app.get_updates_installing() {
+                        app.set_updates_installing(false);
+                        app.set_updates_scanning(false);
+                        app.set_updates_status(match result {
+                            Ok(CheckResult::Current) => format!("You're up to date. Version {} is installed.", env!("CARGO_PKG_VERSION")),
+                            Ok(CheckResult::Available(version)) => format!("Version {version} is verified and ready. Choose Update now to install and restart."),
+                            Err(error) => error,
+                        }.into());
+                        continue;
+                    }
+                    if let Some(reason) = blocked(&app, &*activity) {
+                        app.set_updates_installing(false);
+                        app.set_updates_scanning(false);
+                        app.set_updates_status(reason.into());
+                        continue;
+                    }
+                    app.set_updates_status("Preparing verified installation and safe restart…".into());
+                    let sender = sender.clone();
+                    let checker = checker.clone();
+                    std::thread::spawn(move || {
+                        let result = checker.install(&|| {
+                            let (decision, response) = mpsc::sync_channel(1);
+                            sender.send(Message::Commit(decision)).is_ok()
+                                && response.recv_timeout(Duration::from_secs(5)).unwrap_or(false)
+                        });
+                        let _ = sender.send(Message::Installed(result));
+                    });
+                }
+                Message::Commit(decision) => {
+                    let safe = blocked(&app, &*activity).is_none();
+                    if safe {
+                        app.set_updates_restarting(true);
+                        committed.store(true, Ordering::SeqCst);
+                    }
+                    let _ = decision.send(safe);
+                }
+                Message::Installed(result) => {
+                    app.set_updates_scanning(false);
+                    app.set_updates_installing(false);
+                    app.set_updates_ready(false);
+                    if committed.load(Ordering::SeqCst) {
+                        app.set_updates_status("Restarting to finish the verified update…".into());
+                        let _ = slint::quit_event_loop();
+                    } else if let Err(error) = result {
+                        app.set_updates_status(error.into());
+                    }
+                }
+            }
+        }
     });
     Runtime {
         _timer: timer,
@@ -542,6 +616,32 @@ mod tests {
         ] {
             assert!(checked_reply(&reply, "0.2.0").is_err());
         }
+    }
+    #[test]
+    fn update_now_skips_stale_stage_and_never_uses_it_after_a_failed_check() {
+        let old = Stage {
+            version: "0.2.1".into(),
+            id: uuid::Uuid::new_v4(),
+            rollback: Some(uuid::Uuid::new_v4()),
+        };
+        let latest_id = uuid::Uuid::new_v4();
+        let mut actions = Vec::new();
+        let (_, selected) = latest_stage("0.2.0", Some(old.clone()), |action| {
+            actions.push(action.to_string());
+            Ok(match action {
+                "check" => serde_json::json!({"status":"available","version":"0.2.8"}),
+                "download" => serde_json::json!({"status":"downloaded","version":"0.2.8","stage":latest_id}),
+                _ => panic!("unexpected helper command"),
+            })
+        }).unwrap();
+        assert_eq!(actions, ["check", "download"]);
+        assert_eq!(selected.unwrap().id, latest_id);
+        let (_, reused) = latest_stage("0.2.0", Some(old.clone()), |action| {
+            assert_eq!(action, "check");
+            Ok(serde_json::json!({"status":"available","version":"0.2.1"}))
+        }).unwrap();
+        assert_eq!(reused.unwrap().id, old.id);
+        assert!(latest_stage("0.2.0", Some(old), |_| Err("offline".into())).is_err());
     }
     #[test]
     fn accepts_only_newer_verified_stage() {

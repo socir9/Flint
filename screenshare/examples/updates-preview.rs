@@ -84,15 +84,21 @@ impl updates::UpdateChecker for Rejected {
     }
 }
 struct Available {
+    checks: Arc<AtomicUsize>,
+    active_work: Arc<AtomicBool>,
     installs: Arc<AtomicUsize>,
 }
 impl updates::UpdateChecker for Available {
     fn check(&self, _: &str) -> Result<updates::CheckResult, String> {
+        self.checks.fetch_add(1, Ordering::SeqCst);
         std::thread::sleep(Duration::from_millis(80));
         Ok(updates::CheckResult::Available("0.3.0".into()))
     }
     fn install(&self, approve: &dyn Fn() -> bool) -> Result<(), String> {
-        self.installs.fetch_add(1, Ordering::SeqCst);
+        if self.installs.fetch_add(1, Ordering::SeqCst) == 0 {
+            // Simulate work starting after preparation but before the final handoff.
+            self.active_work.store(true, Ordering::SeqCst);
+        }
         if !approve() {
             return Err("Synthetic safe-restart guard blocked commit.".into());
         }
@@ -125,12 +131,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .contains("signature verification rejected"));
     assert!(!app.get_updates_ready());
     drop(runtime);
+    let checks = Arc::new(AtomicUsize::new(0));
     let installs = Arc::new(AtomicUsize::new(0));
     let active_work = Arc::new(AtomicBool::new(false));
     let guard_work = active_work.clone();
     let runtime = updates::setup_with_checker_and_activity_guard(
         &app,
         Arc::new(Available {
+            checks: checks.clone(),
+            active_work: active_work.clone(),
             installs: installs.clone(),
         }),
         Arc::new(move || guard_work.load(Ordering::SeqCst)),
@@ -182,16 +191,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     click(&app, 460.0, 315.0);
     assert!(app.get_updates_scanning());
-    // Transfer starts after preparation was requested, before the UI commits.
+    // A transfer starting during the fresh check blocks preparation.
     active_work.store(true, Ordering::SeqCst);
-    pump(&time, 180);
+    pump(&time, 240);
+    assert_eq!(checks.load(Ordering::SeqCst), 2);
+    assert_eq!(installs.load(Ordering::SeqCst), 0);
+    assert!(!app.get_updates_installing());
+    active_work.store(false, Ordering::SeqCst);
+    // A click during a background check joins it, without a second download.
+    app.invoke_updates_scan();
+    app.invoke_updates_install();
+    app.invoke_updates_install();
+    pump(&time, 360);
+    assert_eq!(checks.load(Ordering::SeqCst), 3);
     assert!(!app.get_updates_scanning());
     assert_eq!(installs.load(Ordering::SeqCst), 1);
     assert!(!app.get_updates_restarting());
     assert!(app.get_updates_status().contains("guard blocked commit"));
     active_work.store(false, Ordering::SeqCst);
-    app.invoke_updates_install();
-    pump(&time, 180);
+    assert!(!app.get_updates_ready());
+    click(&app, 460.0, 315.0);
+    pump(&time, 360);
+    assert_eq!(checks.load(Ordering::SeqCst), 4);
     assert_eq!(installs.load(Ordering::SeqCst), 2);
     assert!(app.get_updates_restarting());
     assert!(runtime.restart_requested());
@@ -202,6 +223,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         2,
         "Committed restart must not repeat installation"
     );
-    println!("PASS: headless updates navigation, failed signature fixture, verified-ready state, download-only checking, active-call/transfer guards, pre-commit activity race cancellation and explicit restart freeze; synthetic helper fixture only, no live feed or installed profile accessed.");
+    println!("PASS: headless updates navigation, failed signature fixture, verified-ready state, download-only checking, active-call/transfer guards, one-click fresh check, joining background downloads, pre-commit activity race cancellation and explicit restart freeze; synthetic helper fixture only, no live feed or installed profile accessed.");
     Ok(())
 }

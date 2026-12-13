@@ -89,6 +89,11 @@ final class AndroidUpdater {
             + " is available. Android will ask before installing.", null);
     }
 
+    synchronized Result updateNow() throws Exception {
+        Result latest = checkForUpdate();
+        return latest.available ? prepareInstall() : latest;
+    }
+
     synchronized Result prepareInstall() throws Exception {
         if (available == null) {
             return new Result(false, "Check for updates first.", null);
@@ -96,7 +101,7 @@ final class AndroidUpdater {
         if (!activity.getPackageManager().canRequestPackageInstalls()) {
             Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                 Uri.fromParts("package", activity.getPackageName(), null));
-            return new Result(true, "Allow Flint to install updates, then tap Install update again.", settings);
+            return new Result(true, "Allow Flint to install updates to continue.", settings);
         }
 
         JSONObject checked = available;

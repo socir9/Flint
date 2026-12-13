@@ -621,37 +621,49 @@ private fun parseAccent(value: String): Color? {
 }
 
 @Composable
-internal fun UpdatesScreen() {
+internal fun UpdatesScreen(updateNow: (() -> AndroidUpdater.Result)? = null) {
     val activity = LocalActivity.current
     val updater = remember(activity) { activity?.let(::AndroidUpdater) }
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
     var status by remember { mutableStateOf("Installed version ${BuildConfig.VERSION_NAME}.") }
-    var updateAvailable by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var resumeAfterGrant by remember { mutableStateOf(false) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (activity?.packageManager?.canRequestPackageInstalls() == true) resumeAfterGrant = true
+        else status = "Installation permission was not granted. Tap Update now to try again."
+    }
 
-    fun perform(install: Boolean) {
+    fun perform() {
         val client = updater ?: return
         if (busy) return
         busy = true
-        status = if (install) "Preparing update…" else "Checking for updates…"
+        status = "Checking and preparing the latest update…"
         scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    if (install) client.prepareInstall() else client.checkForUpdate()
+                    updateNow?.invoke() ?: client.updateNow()
                 }
-                result.action?.let { action -> activity?.startActivity(action) }
-                updateAvailable = result.available
                 status = result.status
+                result.action?.let { intent ->
+                    if (intent.action == android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
+                        permission.launch(intent)
+                    else activity?.startActivity(intent)
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                updateAvailable = false
-                status = if (install) "Could not prepare the update. Check for updates and try again."
-                    else "Could not check for updates. Try again when online."
+                status = "Could not prepare the update. Try again when online."
             } finally {
                 busy = false
             }
+        }
+    }
+
+    LaunchedEffect(resumeAfterGrant) {
+        if (resumeAfterGrant) {
+            resumeAfterGrant = false
+            perform()
         }
     }
 
@@ -671,19 +683,13 @@ internal fun UpdatesScreen() {
                 Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                         UpdatesIcon(R.drawable.flint_search)
-                        Text("Scan for updates", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Latest version", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    FlintAction({ perform(false) }, Modifier.fillMaxWidth().height(58.dp),
+                    FlintAction({ perform() }, Modifier.fillMaxWidth().height(58.dp),
                         enabled = !busy && updater != null, radius = 16, background = colors.primary) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             FlintIcon(R.drawable.flint_refresh, modifier = Modifier.size(22.dp), tint = colors.onPrimary)
-                            Text("Scan for updates", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = colors.onPrimary)
-                        }
-                    }
-                    if (updateAvailable) {
-                        FlintAction({ perform(true) }, Modifier.fillMaxWidth().height(58.dp),
-                            enabled = !busy, radius = 16, background = colors.primary) {
-                            Text("Install update", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = colors.onPrimary)
+                            Text(if (busy) "Updating…" else "Update now", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = colors.onPrimary)
                         }
                     }
                 }
