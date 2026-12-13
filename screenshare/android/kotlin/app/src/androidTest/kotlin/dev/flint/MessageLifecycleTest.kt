@@ -78,6 +78,14 @@ class MessageLifecycleTest {
                 }
                 assertTrue(model.backgroundMessages)
                 serviceShown(true)
+                fun notice() = manager.activeNotifications.single { it.id == MessageConnectionService.ID }
+                val initial = notice()
+                assertEquals(MessageConnectionService.CHANNEL, initial.notification.channelId)
+                assertNotEquals(MessageNotifier.CHANNEL, initial.notification.channelId)
+                withContext(Dispatchers.Main) { model.syncBackgroundMessages() }
+                instrumentation.waitForIdleSync()
+                delay(500) // Allow a duplicate foreground notification to reach NotificationManager.
+                assertEquals(initial.postTime, notice().postTime)
                 withContext(Dispatchers.Main) { model.setBackgroundMessages(false) }
                 serviceShown(false)
                 withContext(Dispatchers.Main) { model.setBackgroundMessages(true) }

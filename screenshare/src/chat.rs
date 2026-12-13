@@ -268,6 +268,7 @@ pub enum ChatEvent {
     ProfileImageShared(Result<(), String>),
     FriendRequests(Vec<Contact>),
     OwnProfileImages { avatar: Option<PathBuf>, banner: Option<PathBuf>, clear_missing: bool, image_intents: [u64; 2] },
+    PeerProfileChanged { contact: String },
     PublicProfile {
         contact: String, request: i32, user: String, name: String, bio: String,
         status: String, style: i32, primary: String, secondary: String,
@@ -870,6 +871,7 @@ impl ChatBackend for DemoBackend {
             ChatEvent::ProfileImageShared(_)
             | ChatEvent::FriendRequests(_)
             | ChatEvent::OwnProfileImages { .. }
+            | ChatEvent::PeerProfileChanged { .. }
             | ChatEvent::PublicProfile { .. }
             | ChatEvent::PublicProfileFailed { .. } => {}
             ChatEvent::IncomingCall {
@@ -2806,6 +2808,20 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                         }
                         if banner.is_some() || *clear_missing {
                             app.invoke_profile_image_loaded(banner.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default().into(), true);
+                        }
+                        continue;
+                    }
+                    ChatEvent::PeerProfileChanged { contact } => {
+                        if app.get_peer_profile_open() && app.get_peer_profile_contact().as_str() == contact {
+                            // Fence any older image/text response without closing the card.
+                            let request = app.get_peer_profile_request().wrapping_add(1);
+                            app.set_peer_profile_request(request);
+                            app.set_peer_profile_loading(true);
+                            app.set_peer_profile_error("".into());
+                            if let Err(error) = state.backend.view_profile(contact, request) {
+                                app.set_peer_profile_loading(false);
+                                app.set_peer_profile_error(error.into());
+                            }
                         }
                         continue;
                     }

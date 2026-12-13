@@ -1827,6 +1827,17 @@ impl Hub {
             | "conversation.created"
             | "conversation.updated"
             | "user.profile_updated" => {
+                if envelope.kind == "user.profile_updated" {
+                    if let Some(user) = envelope.data["user"]["id"].as_str()
+                        .and_then(|id| Uuid::parse_str(id).ok())
+                    {
+                        let contact = self.peers.lock().unwrap().iter()
+                            .find_map(|(chat, peer)| (*peer == user).then(|| chat.to_string()));
+                        if let Some(contact) = contact {
+                            self.emit(epoch, ChatEvent::PeerProfileChanged { contact });
+                        }
+                    }
+                }
                 self.request_snapshot_for_event(epoch, envelope.sequence);
                 self.request_refresh(epoch);
             }
@@ -2887,6 +2898,7 @@ impl ChatBackend for ChatAdapter {
             ChatEvent::ProfileImageShared(_)
             | ChatEvent::FriendRequests(_)
             | ChatEvent::OwnProfileImages { .. }
+            | ChatEvent::PeerProfileChanged { .. }
             | ChatEvent::PublicProfile { .. }
             | ChatEvent::PublicProfileFailed { .. } => {}
             ChatEvent::Reset => {
@@ -4195,6 +4207,13 @@ mod tests {
         assert_eq!(app.get_peer_profile_name().as_str(),"Correct peer");
         assert_eq!(app.get_peer_profile_bio().as_str(),"Shared biography");
         assert!(app.get_peer_profile_has_picture());assert_eq!(app.get_peer_profile_background().size().width,16);
+        runtime.events.send(ChatEvent::PeerProfileChanged { contact: "elsewhere".into() }).unwrap();
+        runtime.events.send(ChatEvent::PeerProfileChanged { contact: "fixture".into() }).unwrap();
+        runtime.events.send(event(3, "Updated peer")).unwrap();
+        runtime.events.send(event(2, "Stale response")).unwrap();
+        for _ in 0..15 { slint::platform::update_timers_and_animations(); std::thread::sleep(std::time::Duration::from_millis(10)); }
+        assert_eq!(app.get_peer_profile_request(), 3);
+        assert_eq!(app.get_peer_profile_name().as_str(), "Updated peer");
         runtime.events.send(ChatEvent::Reset).unwrap();
         for _ in 0..10 {slint::platform::update_timers_and_animations();std::thread::sleep(std::time::Duration::from_millis(10));}
         assert!(!app.get_peer_profile_open());assert_eq!(app.get_peer_profile_picture().size().width,0);

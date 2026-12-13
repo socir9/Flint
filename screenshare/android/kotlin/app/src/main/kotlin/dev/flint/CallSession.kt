@@ -73,6 +73,10 @@ class CallSession private constructor(override val applicationContext: Context) 
     }
     private fun currentActivity() = synchronized(ownership) { activity.get() }
     override fun isRtcPreviewVisible() = activity.get()?.isRtcPreviewVisible == true
+    internal fun phoneMicId(): String? = applicationContext.getSystemService(AudioManager::class.java)
+        .getDevices(AudioManager.GET_DEVICES_INPUTS)
+        .firstOrNull { isPhoneMic(it.isSource, it.type) }?.id?.toString()
+
     override fun inputDevice(id: String): AudioDeviceInfo? = applicationContext.getSystemService(AudioManager::class.java)
         .getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull { it.id.toString() == id }
     override fun checkSelfPermission(permission: String) = applicationContext.checkSelfPermission(permission)
