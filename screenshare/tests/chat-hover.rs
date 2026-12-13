@@ -367,7 +367,7 @@ fn message_and_file_content_activate_the_whole_row() {
     app.window().dispatch_event(WindowEvent::KeyReleased { text: "v".into() });
     app.window().dispatch_event(WindowEvent::KeyReleased { text: slint::platform::Key::Control.into() });
     assert_eq!(paste_calls.get(), 2);
-    // The dedicated paste button must not insert the text clipboard or send.
+    // The former paste button area is now part of the composer, not a clipboard action.
     let position = slint::LogicalPosition::new(300.0, 682.0);
     for event in [
         WindowEvent::PointerPressed { position, button: slint::platform::PointerEventButton::Left },
@@ -375,7 +375,7 @@ fn message_and_file_content_activate_the_whole_row() {
     ] {
         app.window().dispatch_event(event);
     }
-    assert_eq!(paste_calls.get(), 3);
+    assert_eq!(paste_calls.get(), 2);
     assert_eq!(app.get_chat_draft(), "ordinary text");
 }
 

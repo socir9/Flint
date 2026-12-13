@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.MediaStore
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
@@ -38,6 +39,20 @@ class IncomingShareTest {
     private fun read(intent: Intent) = readShare(intent, app.packageName)
     private fun text(value: String) = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, value)
 
+    @Test fun oneClickRequestsTheLatestUpdateWithoutOpeningARealInstaller() {
+        val requests = java.util.concurrent.atomic.AtomicInteger()
+        compose.setContent {
+            UpdatesScreen {
+                requests.incrementAndGet()
+                AndroidUpdater.Result(false, "Fixture update verified", null)
+            }
+        }
+        compose.onNodeWithText("Update now").performScrollTo().performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Fixture update verified").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(1, requests.get())
+        compose.onNodeWithText("Install update").assertDoesNotExist()
+    }
+
     @Test fun resolvesSystemSharesAndValidatesStreams() {
         for (action in listOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) {
             for (type in listOf("text/plain", "image/jpeg", "video/mp4", "audio/mpeg", "application/pdf", "*/*")) {
@@ -58,6 +73,7 @@ class IncomingShareTest {
     }
 
     @Test @SdkSuppress(minSdkVersion = 29)
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
     fun clipboardImagesKeepTextAndWaitForSend() {
         val resolver = app.contentResolver
         val uri = checkNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
@@ -77,15 +93,23 @@ class IncomingShareTest {
             compose.setContent {
                 CompositionLocalProvider(LocalClipboard provides clipboard) { FlintApp(model) {} }
             }
+            compose.onNodeWithContentDescription("Attach files").performClick()
+            compose.onNodeWithText("Photo or video").assertIsDisplayed()
+            compose.onNodeWithText("Paste image").assertDoesNotExist()
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                .sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            compose.onNodeWithText("Photo or video").assertDoesNotExist()
             compose.onNode(hasSetTextAction()).performTextInput("caption")
             compose.waitUntil(5000) { model.state.value.draft.text == "caption" }
-            compose.onNodeWithContentDescription("Attach files").performClick()
-            compose.onNodeWithText("Paste image").assertIsDisplayed()
             compose.runOnIdle {
                 model.pasteImages(ClipData.newRawUri("unsafe", Uri.parse("file:///private.jpg")))
                 assertTrue(model.state.value.draft.files.isEmpty())
             }
-            compose.onNodeWithText("Paste image").performClick()
+            compose.onNode(hasSetTextAction()).performClick().performKeyInput {
+                keyDown(Key.CtrlLeft)
+                pressKey(Key.V)
+                keyUp(Key.CtrlLeft)
+            }
             compose.waitUntil(5000) { model.state.value.draft.files.size == 1 }
             val state = model.state.value
             assertEquals("caption", state.draft.text)

@@ -53,6 +53,7 @@ export component AppWindow inherits Window {
 
     callback updates-install();
     in property <bool> updates-ready;
+    in property <bool> updates-installing;
     in property <bool> updates-restarting;
     in property <image> call-remote-frame;
     private property <bool> call-video-visible: root.page == 0 && !root.login-visible && root.call-active && root.call-remote-sharing;
@@ -453,9 +454,8 @@ export component AppWindow inherits Window {
         if root.page == 4: UpdatesPage {
             width: parent.width; height: parent.height;
             scanning: root.updates-scanning; status: root.updates-status;
-            ready: root.updates-ready; restarting: root.updates-restarting;
+            installing: root.updates-installing; restarting: root.updates-restarting;
             install => { root.updates-install(); }
-            scan => { root.updates-scan(); }
         }
         if root.page == 0 && !root.call-active: MotionEntrance {
             x: 24px; width: parent.width - 48px; height: 324px;

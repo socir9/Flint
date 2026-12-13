@@ -565,8 +565,6 @@ internal fun timeLabel(time: String): String = runCatching {
 private fun Composer(state: FlintState, model: FlintModel, palette: ChatPalette) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
-    val clipboard = androidx.compose.ui.platform.LocalClipboard.current
-    val pasteScope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), model::stage)
     var attach by remember { mutableStateOf(false) }
     var recording by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
@@ -652,13 +650,7 @@ private fun Composer(state: FlintState, model: FlintModel, palette: ChatPalette)
                         }
                     }
                     AttachmentMenu(attach && canAttach, palette.field, palette.line, palette.foreground, palette.muted,
-                        onDismiss = { attach = false }, paste = {
-                            attach = false
-                            pasteScope.launch {
-                                val clip = try { clipboard.getClipEntry()?.clipData } catch (_: SecurityException) { null }
-                                if (model.state.value.active?.id == state.active?.id) model.pasteImages(clip)
-                            }
-                        }, choose = { mimeTypes ->
+                        onDismiss = { attach = false }, choose = { mimeTypes ->
                             attach = false
                             picker.launch(mimeTypes)
                         })
