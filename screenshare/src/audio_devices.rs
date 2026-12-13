@@ -1,9 +1,64 @@
-//! Enumerate through the same ADM as the call; never infer SDK GUIDs from FFmpeg.
+//! Use the same input identities as the capture backend. Linux captures PCM via
+//! FFmpeg/Pulse, whose source names need not match WebRTC device GUIDs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InputDevice {
     pub id: String,
     pub name: String,
 }
+#[cfg(target_os = "linux")]
+pub fn inputs() -> Vec<InputDevice> {
+    pulse_inputs().unwrap_or_default()
+}
+
+#[cfg(target_os = "linux")]
+fn pulse_inputs() -> Result<Vec<InputDevice>, String> {
+    let output = crate::process::command("pactl")
+        .args(["-f", "json", "list", "sources"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .ok_or("Could not list microphones. Check the PulseAudio or PipeWire service.")?;
+    let sources =
+        serde_json::from_slice(&output.stdout).map_err(|_| "Could not read microphone devices.")?;
+    Ok(parse_sources(&sources))
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_sources(value: &serde_json::Value) -> Vec<InputDevice> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|source| {
+            let id = source["name"].as_str()?;
+            // pactl versions differ: PipeWire can report monitor_source instead
+            // of monitor_of_sink, with an empty string on actual inputs.
+            let monitor = |v: &serde_json::Value| {
+                v.as_str().is_some_and(|s| !matches!(s, "" | "n/a"))
+                    || v.as_u64().is_some_and(|n| n != u32::MAX as u64)
+            };
+            if id.is_empty()
+                || id.ends_with(".monitor")
+                || monitor(&source["monitor_source"])
+                || monitor(&source["monitor_of_sink"])
+                || source["properties"]["device.class"] == "monitor"
+                || source["properties"]["media.class"] == "Audio/Sink"
+            {
+                return None;
+            }
+            let name = source["description"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap_or(id);
+            Some(InputDevice {
+                id: id.into(),
+                name: name.into(),
+            })
+        })
+        .collect()
+}
+
+#[cfg(not(target_os = "linux"))]
 pub fn inputs() -> Vec<InputDevice> {
     let Ok(audio) = livekit::PlatformAudio::new() else {
         return vec![];
@@ -65,19 +120,7 @@ pub fn requested_input(wanted: &str, available: &[InputDevice]) -> Result<String
         }
     };
     #[cfg(target_os = "linux")]
-    let id = {
-        let result = crate::process::command("pactl")
-            .arg("get-default-source")
-            .output()
-            .map_err(|_| "Could not inspect the default microphone.")?;
-        if !result.status.success() {
-            return Err("No default microphone is available.".into());
-        }
-        String::from_utf8(result.stdout)
-            .map_err(|_| "Invalid default microphone identity.")?
-            .trim()
-            .to_owned()
-    };
+    let id = default_source()?;
     available
         .iter()
         .find(|input| {
@@ -93,9 +136,58 @@ pub fn requested_input(wanted: &str, available: &[InputDevice]) -> Result<String
                 .into()
         })
 }
+#[cfg(target_os = "linux")]
+pub fn default_source() -> Result<String, String> {
+    let result = crate::process::command("pactl")
+        .arg("get-default-source")
+        .output()
+        .map_err(|_| "Could not inspect the default microphone.")?;
+    if !result.status.success() {
+        return Err("No default microphone is available.".into());
+    }
+    let id = String::from_utf8(result.stdout)
+        .map_err(|_| "Invalid default microphone identity.")?
+        .trim()
+        .to_owned();
+    if id.is_empty() || id.ends_with(".monitor") {
+        return Err("Choose a microphone as the system input in sound settings.".into());
+    }
+    Ok(id)
+}
+
+#[cfg(target_os = "linux")]
+pub fn pulse_input(wanted: &str) -> Result<InputDevice, String> {
+    let devices = pulse_inputs()?;
+    let id = requested_input(wanted, &devices)?;
+    devices
+        .into_iter()
+        .find(|d| d.id == id)
+        .ok_or_else(|| "Selected microphone unavailable. Refresh devices.".into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pulse_sources_exclude_sink_monitors_even_when_labels_match() {
+        let sources = serde_json::json!([
+            {"name":"output.monitor", "description":"Built-in Audio"},
+            {"name":"other", "monitor_source":"speaker"},
+            {"name":"another", "properties":{"device.class":"monitor"}},
+            {"name":"custom", "monitor_of_sink":0},
+            {"name":"usb", "monitor_of_sink":"n/a"},
+            {"name":"pci", "description":"Built-in Audio", "monitor_source":"", "properties":{"media.class":"Audio/Source"}},
+            {"name":"usb2", "description":"Built-in Audio", "monitor_of_sink":4294967295u64}
+        ]);
+        let devices = parse_sources(&sources);
+        assert_eq!(
+            devices.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(),
+            ["usb", "pci", "usb2"]
+        );
+        assert_eq!(devices[1].name, "Built-in Audio");
+        assert_eq!(requested_input("usb2", &devices).unwrap(), "usb2");
+    }
+
     #[test]
     fn hotplug_preserves_requested_identity() {
         let a = InputDevice {

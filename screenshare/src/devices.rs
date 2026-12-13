@@ -18,12 +18,14 @@ struct Device {
 struct Preferences {
     monitor: String,
     microphone: String,
+    output: String,
     camera: String,
 }
 
 struct State {
     monitors: Vec<Device>,
     microphones: Vec<Device>,
+    outputs: Vec<Device>,
     cameras: Vec<Device>,
     preferences: Preferences,
 }
@@ -181,31 +183,6 @@ fn discover_cameras() -> Vec<Device> {
         .collect()
 }
 
-#[cfg(test)]
-fn microphones(value: &Value) -> Vec<Device> {
-    let Some(sources) = value.as_array() else {
-        return vec![];
-    };
-    sources
-        .iter()
-        .filter_map(|source| {
-            let name = source["name"].as_str()?;
-            let monitor = &source["monitor_of_sink"];
-            if name.ends_with(".monitor")
-                || monitor.as_str().is_some_and(|s| s != "n/a")
-                || monitor.as_u64().is_some_and(|n| n != u32::MAX as u64)
-            {
-                return None;
-            }
-            let label = source["description"].as_str().unwrap_or(name);
-            Some(Device {
-                id: name.into(),
-                label: label.into(),
-            })
-        })
-        .collect()
-}
-
 fn load_preferences(path: &Path) -> Preferences {
     let value = std::fs::read(path)
         .ok()
@@ -214,6 +191,7 @@ fn load_preferences(path: &Path) -> Preferences {
     Preferences {
         monitor: value["monitor"].as_str().unwrap_or_default().into(),
         microphone: value["microphone"].as_str().unwrap_or_default().into(),
+        output: value["output"].as_str().unwrap_or_default().into(),
         camera: value["camera"].as_str().unwrap_or_default().into(),
     }
 }
@@ -228,6 +206,7 @@ fn save_preferences(path: &Path, preferences: &Preferences) -> std::io::Result<(
         serde_json::to_vec_pretty(&json!({
             "monitor": preferences.monitor,
             "microphone": preferences.microphone,
+            "output": preferences.output,
             "camera": preferences.camera,
         }))?,
     )?;
@@ -266,6 +245,15 @@ fn model(devices: &[Device]) -> ModelRc<SharedString> {
     .into()
 }
 
+#[cfg(target_os = "linux")]
+fn outputs(value: &Value) -> Vec<Device> {
+    value.as_array().into_iter().flatten().filter_map(|sink| {
+        let id = sink["name"].as_str().filter(|s| !s.is_empty())?;
+        let label = sink["description"].as_str().filter(|s| !s.is_empty()).unwrap_or(id);
+        Some(Device { id: id.into(), label: label.into() })
+    }).collect()
+}
+
 fn refresh(app: &AppWindow, state: Arc<Mutex<State>>) {
     if app.get_devices_loading() {
         return;
@@ -293,11 +281,36 @@ fn refresh(app: &AppWindow, state: Arc<Mutex<State>>) {
                 label: device.name,
             })
             .collect::<Vec<_>>();
+        let mut default_label = String::from("System default microphone");
+        #[cfg(target_os = "linux")]
+        if let Ok(id) = screenshare::audio_devices::default_source() {
+            if let Some(device) = microphones.iter().find(|d| d.id == id) {
+                default_label.push_str(" · ");
+                default_label.push_str(&device.label);
+            }
+        }
+        #[cfg(target_os = "linux")]
+        let (sinks, output_label) = {
+            let sinks = command_json("pactl", &["-f", "json", "list", "sinks"])
+                .map(|v| outputs(&v)).unwrap_or_default();
+            let default = command("pactl", &["get-default-sink"]).unwrap_or_default();
+            let label = sinks.iter().find(|d| d.id == default.trim())
+                .map(|d| format!("System default · {}", d.label))
+                .unwrap_or_else(|| "System default".into());
+            (sinks, label)
+        };
         let monitor_count = monitors.len();
         let microphone_count = microphones.len();
         let _ = slint::invoke_from_event_loop(move || {
             let Some(app) = weak.upgrade() else { return };
             let mut state = state.lock().unwrap();
+            #[cfg(target_os = "linux")]
+            {
+                let (outputs, index) = with_defaults(sinks, &state.preferences.output, &output_label);
+                app.set_audio_outputs(model(&outputs));
+                app.set_output_index(index);
+                state.outputs = outputs;
+            }
             let (cameras, camera_index) =
                 with_defaults(cameras, &state.preferences.camera, "System default camera");
             app.set_cameras(model(&cameras));
@@ -324,7 +337,7 @@ fn refresh(app: &AppWindow, state: Arc<Mutex<State>>) {
             let (microphones, microphone_index) = with_defaults(
                 microphones,
                 &state.preferences.microphone,
-                "System default microphone",
+                &default_label,
             );
             app.set_monitors(model(&monitors));
             app.set_microphones(model(&microphones));
@@ -364,9 +377,61 @@ pub fn setup(app: &AppWindow) {
     let state = Arc::new(Mutex::new(State {
         monitors: vec![],
         microphones: vec![],
+        outputs: vec![],
         cameras: vec![],
         preferences: load_preferences(&path),
     }));
+    #[cfg(target_os = "linux")]
+    {
+        use screenshare::audio_playback;
+        app.set_output_supported(true);
+        audio_playback::set_output(state.lock().unwrap().preferences.output.clone());
+        let state = state.clone();
+        let path = path.clone();
+        let weak = app.as_weak();
+        app.on_output_selected(move |index| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut state = state.lock().unwrap();
+            let Some(device) = state.outputs.get(index as usize) else { return };
+            let id = device.id.clone();
+            if app.get_microphone_check_active() {
+                app.invoke_microphone_check_toggled();
+            }
+            state.preferences.output = id.clone();
+            audio_playback::set_output(id);
+            app.set_device_status(if save_preferences(&path, &state.preferences).is_ok() {
+                "Call output saved."
+            } else {
+                "Output changed for this session only."
+            }.into());
+        });
+        let weak = app.as_weak();
+        app.on_output_test(move || {
+            let Some(app) = weak.upgrade() else { return };
+            if app.get_output_testing() { return; }
+            let gain = app.get_audio_output_volume() / 100.0;
+            if gain <= 0.0 {
+                app.set_device_status("Raise Output volume in Audio to hear the test.".into());
+                return;
+            }
+            let device = audio_playback::output();
+            app.set_output_testing(true);
+            let weak = app.as_weak();
+            std::thread::spawn(move || {
+                let ok = tokio::runtime::Builder::new_current_thread().enable_all().build()
+                    .is_ok_and(|rt| rt.block_on(audio_playback::test_output(&device, gain)));
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    app.set_output_testing(false);
+                    if device == audio_playback::output() {
+                        app.set_device_status(if ok { "Test sound played." } else {
+                            "Output unavailable. Refresh devices or choose another output."
+                        }.into());
+                    }
+                });
+            });
+        });
+    }
     for microphone in [false, true] {
         let state = state.clone();
         let path = path.clone();
@@ -442,22 +507,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn audio_devices_exclude_sink_monitors() {
-        let sources = json!([
-            {"name": "alsa_input.usb-mic", "description": "USB microphone", "monitor_of_sink": "n/a"},
-            {"name": "alsa_output.monitor", "description": "Speaker monitor", "monitor_of_sink": 0},
-            {"name": "custom_sink_monitor", "monitor_of_sink": 2}
-        ]);
-        assert_eq!(
-            microphones(&sources),
-            vec![Device {
-                id: "alsa_input.usb-mic".into(),
-                label: "USB microphone".into()
-            }]
-        );
-    }
-
-    #[test]
     fn monitor_parsers_only_list_active_outputs() {
         let value = json!({"DP-1": {"model": "Display", "current_mode": 0, "modes": [{"width": 1920, "height": 1080}]}, "HDMI-A-1": {"current_mode": null}});
         let parsed = niri_monitors(&value);
@@ -477,12 +526,14 @@ mod tests {
         let saved = Preferences {
             monitor: "DP-1".into(),
             microphone: "usb-mic".into(),
+            output: "bluez_output.headphones".into(),
             camera: "/dev/video2".into(),
         };
         save_preferences(&path, &saved).unwrap();
         let loaded = load_preferences(&path);
         assert_eq!(loaded.monitor, "DP-1");
         assert_eq!(loaded.microphone, "usb-mic");
+        assert_eq!(loaded.output, saved.output);
         assert_eq!(loaded.camera, "/dev/video2");
         let (devices, index) = with_defaults(vec![], &loaded.monitor, "System default monitor");
         assert_eq!(devices[index as usize].id, loaded.monitor);

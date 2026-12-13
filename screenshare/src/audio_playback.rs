@@ -14,34 +14,132 @@ pub fn scale_pcm(samples: &[i16], gain: f32, output: &mut Vec<u8>) {
     }
 }
 
-pub fn command() -> tokio::process::Command {
-    #[cfg(target_os = "linux")]
+/// The desktop has one selected output for all incoming voice and share tracks.
+/// Existing players subscribe so a settings change also interrupts a blocked write.
+static OUTPUT: std::sync::LazyLock<tokio::sync::watch::Sender<String>> =
+    std::sync::LazyLock::new(|| tokio::sync::watch::channel(String::new()).0);
+
+pub fn set_output(id: String) {
+    OUTPUT.send_if_modified(|old| {
+        if *old == id {
+            return false;
+        }
+        *old = id;
+        true
+    });
+}
+
+pub fn output() -> String {
+    OUTPUT.borrow().clone()
+}
+
+#[cfg(target_os = "linux")]
+fn player_command(device: &str) -> tokio::process::Command {
     use std::process::Stdio;
-    #[cfg(target_os = "linux")]
-    let mut command = tokio::process::Command::from(crate::process::command("pw-cat"));
-    #[cfg(target_os = "linux")]
-    command.args([
-        "--playback",
-        "--raw",
-        "--rate",
-        "48000",
-        "--channels",
-        "2",
-        "--format",
-        "s16",
-        "-",
-    ]);
-    #[cfg(not(target_os = "linux"))]
-    return ffplay_command();
-    #[cfg(target_os = "linux")]
-    {
-        command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        command.kill_on_drop(true);
-        command
+    let mut command = tokio::process::Command::from(crate::process::command("pacat"));
+    let sink = if device.is_empty() {
+        "@DEFAULT_SINK@"
+    } else {
+        device
+    };
+    command
+        .args([
+            "--playback",
+            "--raw",
+            "--rate=48000",
+            "--channels=2",
+            "--format=s16le",
+            "--latency-msec=60",
+            "--process-time-msec=10",
+            "--client-name=Flint",
+            "--stream-name=Flint call",
+            "--device",
+            sink,
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    command
+}
+
+#[cfg(not(target_os = "linux"))]
+fn player_command(_: &str) -> tokio::process::Command {
+    ffplay_command()
+}
+
+pub fn command() -> tokio::process::Command {
+    player_command(&output())
+}
+
+pub struct Player {
+    route: tokio::sync::watch::Receiver<String>,
+    child: Option<tokio::process::Child>,
+    retry: Option<std::time::Instant>,
+}
+
+impl Player {
+    pub fn new() -> Self {
+        Self {
+            route: OUTPUT.subscribe(),
+            child: None,
+            retry: None,
+        }
     }
+
+    pub async fn write(&mut self, pcm: &[u8]) -> std::io::Result<()> {
+        use tokio::io::AsyncWriteExt;
+        if self.route.has_changed().unwrap_or(false) {
+            self.child.take();
+            self.retry = None;
+        }
+        if self.retry.is_some_and(|at| std::time::Instant::now() < at) {
+            return Err(std::io::ErrorKind::NotConnected.into());
+        }
+        if self.child.is_none() {
+            let device = self.route.borrow_and_update().clone();
+            self.retry = Some(std::time::Instant::now() + std::time::Duration::from_secs(2));
+            self.child = Some(player_command(&device).spawn()?);
+            self.retry = None;
+        }
+        let input = self.child.as_mut().unwrap().stdin.as_mut().unwrap();
+        let result = tokio::select! {
+            biased;
+            _ = self.route.changed() => {
+                self.child.take();
+                return Ok(());
+            }
+            result = tokio::time::timeout(std::time::Duration::from_secs(2), input.write_all(pcm)) =>
+                result.unwrap_or_else(|_| Err(std::io::ErrorKind::TimedOut.into())),
+        };
+        if result.is_err() {
+            self.child.take();
+            self.retry = Some(std::time::Instant::now() + std::time::Duration::from_secs(2));
+        }
+        result
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub async fn test_output(device: &str, gain: f32) -> bool {
+    use tokio::io::AsyncWriteExt;
+    let play = async {
+        let mut player = player_command(device).spawn()?;
+        let mut input = player.stdin.take().unwrap();
+        let mut pcm = Vec::with_capacity(48000 * 2);
+        for i in 0..24000 {
+            let seconds = i as f32 / 48000.0;
+            let envelope = (seconds * 80.0).min(1.0) * (1.0 - seconds * 2.0).powi(2);
+            let tone = (std::f32::consts::TAU * 523.25 * seconds).sin();
+            let sample = (tone * envelope * gain.clamp(0.0, 1.0) * 5000.0) as i16;
+            pcm.extend_from_slice(&sample.to_le_bytes());
+            pcm.extend_from_slice(&sample.to_le_bytes());
+        }
+        input.write_all(&pcm).await?;
+        drop(input);
+        player.wait().await
+    };
+    matches!(tokio::time::timeout(std::time::Duration::from_secs(4), play).await, Ok(Ok(status)) if status.success())
 }
 
 #[cfg(any(not(target_os = "linux"), test))]
@@ -84,6 +182,45 @@ pub fn start() -> Result<tokio::process::Child, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    #[ignore = "Requires two private PulseAudio null sinks"]
+    async fn switch_live_call_between_owned_outputs() {
+        let server = std::env::var("PULSE_SERVER").unwrap();
+        assert!(server.starts_with("unix:/tmp/flint-owned-audio-") && !server.contains(".."));
+        let pactl = |args: &[&str]| {
+            let out = crate::process::command("pactl")
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success());
+            String::from_utf8(out.stdout).unwrap()
+        };
+        let sinks = pactl(&["list", "short", "sinks"]);
+        assert_eq!(sinks.lines().count(), 2);
+        let mut player = Player::new();
+        for (requested, name) in [("", "flint_a"), ("flint_b", "flint_b"), ("", "flint_a")] {
+            let expected = sinks
+                .lines()
+                .find(|line| line.split_whitespace().nth(1) == Some(name))
+                .unwrap()
+                .split_whitespace()
+                .next()
+                .unwrap();
+            set_output(requested.into());
+            for _ in 0..24 {
+                player.write(&[12; 1920]).await.unwrap();
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            let streams = pactl(&["list", "short", "sink-inputs"]);
+            assert_eq!(streams.lines().count(), 1);
+            assert_eq!(streams.split_whitespace().nth(1), Some(expected));
+        }
+        drop(player);
+        assert!(test_output("flint_b", 0.5).await);
+        assert!(!test_output("missing", 0.5).await);
+    }
+
     #[tokio::test]
     #[ignore = "Requires FFplay and SDL dummy output; generated stereo PCM only"]
     async fn windows_player_command_accepts_stereo_without_host_audio() {

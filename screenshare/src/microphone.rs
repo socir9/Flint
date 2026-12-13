@@ -99,29 +99,9 @@ async fn command(selection: &Selection) -> Result<tokio::process::Command, Strin
     }
     #[cfg(target_os = "linux")]
     {
-        let mut pactl = tokio::process::Command::from(crate::process::command("pactl"));
-        let result = pactl
-            .args(["-f", "json", "list", "sources"])
-            .kill_on_drop(true)
-            .output()
-            .await
-            .map_err(|_| "Could not list microphone sources.")?;
-        let sources: serde_json::Value = serde_json::from_slice(&result.stdout)
-            .map_err(|_| "Could not list microphone sources.")?;
-        let source = sources
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|v| {
-                let physical = v["monitor_of_sink"].is_null()
-                    || v["monitor_of_sink"].as_str() == Some("n/a")
-                    || v["monitor_of_sink"].as_u64() == Some(u32::MAX as u64);
-                physical
-                    && (v["name"].as_str() == Some(&selection.id)
-                        || v["description"].as_str() == Some(&selection.name))
-            })
-            .and_then(|v| v["name"].as_str())
-            .ok_or("Selected microphone unavailable. Refresh devices.")?;
+        // The call resolves the exact Pulse source before start and on changes.
+        // Never substitute another device with the same display name.
+        let source = selection.id.as_str();
         command.args([
             "-f",
             "pulse",
@@ -303,6 +283,32 @@ mod tests {
             // win before any caller can spawn a capture process from its result.
             release.send(()).unwrap();
             assert!(pending.await.is_none());
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    #[ignore = "Requires two sine sources on a private PulseAudio server"]
+    async fn default_microphone_follows_owned_pulse_sources() {
+        let server = std::env::var("PULSE_SERVER").unwrap();
+        assert!(server.starts_with("unix:/tmp/flint-owned-audio-") && !server.contains(".."));
+        use crate::audio_devices::pulse_input;
+        assert!(pulse_input("missing").is_err());
+        for (id, hz) in [("flint_sine_b", 880), ("flint_sine_a", 440)] {
+            assert!(crate::process::command("pactl").args(["set-default-source", id])
+                .status().unwrap().success());
+            let device = pulse_input("").unwrap();
+            assert_eq!(device.id, id);
+            let mut child = command(&Selection { id: device.id, name: device.name, muted: false })
+                .await.unwrap().spawn().unwrap();
+            let mut bytes = vec![0; 48000];
+            tokio::time::timeout(std::time::Duration::from_secs(5),
+                child.stdout.take().unwrap().read_exact(&mut bytes)).await.unwrap().unwrap();
+            child.kill().await.unwrap();
+            let pcm: Vec<_> = bytes.chunks_exact(2)
+                .map(|pair| i16::from_le_bytes([pair[0], pair[1]])).collect();
+            let crossings = pcm.windows(2).filter(|pair| pair[0] <= 0 && pair[1] > 0).count();
+            assert!((crossings * 2).abs_diff(hz) < 20, "expected {hz} Hz, got {}", crossings * 2);
         }
     }
 

@@ -270,7 +270,7 @@ impl Rtc {
             crate::playout_route::select(audio)?;
             if !_synthetic {
                 #[cfg(target_os = "linux")]
-                let available = crate::process::command("pw-cat").arg("--version").output()
+                let available = crate::process::command("pacat").arg("--version").output()
                     .is_ok_and(|output| output.status.success());
                 #[cfg(not(target_os = "linux"))]
                 let available = crate::process::command("ffplay").arg("-version").output()
@@ -349,30 +349,33 @@ impl Rtc {
                 // null-to-platform ADM switch can leave Windows playout silent.
                 *rtc.audio.lock().unwrap() = Some(audio);
             } else {
-            if !device.is_empty() || !_synthetic {
-                let devices: Vec<_> = audio.recording_devices().collect();
-                let requested=if _synthetic{device.to_owned()}else{
-                    crate::audio_devices::requested_input(device,&devices.iter().map(|d|crate::audio_devices::InputDevice{id:d.id.as_str().into(),name:d.name.clone()}).collect::<Vec<_>>())?
-                };
-                let selected = devices
-                    .iter()
-                    .find(|d| d.id.as_str() == requested)
-                    .or_else(|| devices.first())
-                    .ok_or("No microphone available.")?;
+            if _synthetic && !device.is_empty() {
+                let selected = audio.recording_devices().find(|d| d.id.as_str() == device)
+                    .or_else(|| audio.recording_devices().next()).ok_or("No microphone available.")?;
                 *rtc.input_device.lock().unwrap() = selected.id.as_str().into();
-                if !device.is_empty() && selected.id.as_str() != device {
-                    *rtc.audio_status.lock().unwrap() =
-                        "Selected microphone unavailable; using the first SDK input.".into();
-                }
             }
             let microphone_source=if !_synthetic {
                 // Device tracks hard-code AGC and NS in this SDK. Capture PCM
                 // separately to retain microphone detail and honor input gain.
                 livekit::rtc_engine::lk_runtime::LkRuntime::instance().pc_factory().set_adm_recording_enabled(false);
-                let devices:Vec<_>=audio.recording_devices().collect();
-                let id=rtc.input_device.lock().unwrap().clone();
-                let selected=devices.iter().find(|d|d.id.as_str()==id).ok_or("Selected microphone unavailable.")?;
-                if devices.iter().filter(|d|d.name==selected.name).count()>1{return Err("Multiple microphones have the same name. Rename the desired input in system sound settings.".into());}
+                #[cfg(target_os = "linux")]
+                let selected = crate::audio_devices::pulse_input(device)?;
+                #[cfg(windows)]
+                let selected = {
+                    let devices: Vec<_> = audio.recording_devices()
+                        .map(|d| crate::audio_devices::InputDevice { id: d.id.as_str().into(), name: d.name }).collect();
+                    let requested = crate::audio_devices::requested_input(device, &devices)?;
+                    let (selected, fallback) = crate::audio_devices::selection(&requested, &devices)
+                        .ok_or("No microphone available.")?;
+                    if devices.iter().filter(|d| d.name == selected.name).count() > 1 {
+                        return Err("Multiple microphones have the same name. Rename the desired input in system sound settings.".into());
+                    }
+                    if fallback {
+                        *rtc.audio_status.lock().unwrap() = "Selected microphone unavailable; using the first SDK input.".into();
+                    }
+                    selected.clone()
+                };
+                *rtc.input_device.lock().unwrap() = selected.id.clone();
                 let source=crate::microphone::source();
                 let capture=crate::microphone::Microphone::start(selected.id.as_str(),&selected.name,source.clone(),input_volume,rtc.cancel.child_token()).await?;
                 *rtc.raw_microphone.lock().unwrap()=Some(capture);
@@ -779,6 +782,21 @@ impl Rtc {
         let _entered = self.runtime.enter();
         if self.mic.lock().unwrap().is_none() {
             return Err("This call has no microphone publication.".into());
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(input) = self.raw_microphone.lock().unwrap().as_ref() {
+            let id = if wanted.is_empty() {
+                crate::audio_devices::default_source()?
+            } else {
+                wanted.to_owned()
+            };
+            let mut current = self.input_device.lock().unwrap();
+            if *current != id || !input.status().is_empty() {
+                let selected = crate::audio_devices::pulse_input(&id)?;
+                input.select(&selected.id, &selected.name);
+                *current = selected.id;
+            }
+            return Ok(());
         }
         let audio = self.audio.lock().unwrap();
         let Some(audio) = audio.as_ref() else {

@@ -179,6 +179,13 @@ export component AppWindow inherits Window {
     callback matugen-toggled();
     callback monitor-selected(int);
     callback microphone-selected(int);
+    callback output-selected(int);
+    callback output-test();
+    in property <bool> output-supported: false;
+    in property <bool> output-testing: false;
+    in property <[string]> audio-outputs: ["System default"];
+    in-out property <int> output-index: 0;
+    private property <length> output-height: root.output-supported ? 174px : 0px;
     callback refresh-devices();
     callback capture-settings-changed();
     callback audio-settings-changed();
@@ -232,7 +239,7 @@ export component AppWindow inherits Window {
     // Available card width: sidebar, two 32px margins and the 14px scroll gutter.
     private property <length> sidebar-settings-height: root.width - sidebar.width - 78px < 640px ? 680px : 440px;
     animate sidebar-settings-height { duration: 105ms; easing: ease-out; }
-    private property <length> settings-content-height: 5948px + root.sidebar-settings-height + 16px;
+    private property <length> settings-content-height: 5948px + root.output-height + root.sidebar-settings-height + 16px;
     in property <[string]> sound-filenames: ["Default · notification-sound.mp3", "Default · ring.mp3", "Default · busy.mp3"];
     in property <bool> sound-picking;
     in property <string> sound-status;
@@ -632,7 +639,7 @@ export component AppWindow inherits Window {
                     Text { x: 0px; y: 1202px + root.sidebar-settings-height + 16px; width: parent.width; text: root.theme-status; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
                     Rectangle { x: 0px; y: 1246px + root.sidebar-settings-height + 16px; width: parent.width; height: 1px; background: Theme.line; }
                     Text { x: 0px; y: 1278px + root.sidebar-settings-height + 16px; text: "Devices"; color: Theme.text; font-size: 19px; font-weight: 600; }
-                    Text { x: 0px; y: 1310px + root.sidebar-settings-height + 16px; width: parent.width; text: "Choose which screen and microphone to use by default."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+                    Text { x: 0px; y: 1310px + root.sidebar-settings-height + 16px; width: parent.width; text: "Choose your screen and audio devices."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
                     DeviceCard {
                         x: 0px; y: 1356px + root.sidebar-settings-height + 16px; width: parent.width;
                         title: "Default monitor"; description: "Select the monitor to share by default.";
@@ -649,20 +656,37 @@ export component AppWindow inherits Window {
                         current-index <=> root.microphone-index;
                         selected(index) => { root.microphone-selected(index); }
                     }
+                    if root.output-supported: DeviceCard {
+                        x: 0px; y: 1704px + root.sidebar-settings-height + 16px; width: parent.width;
+                        title: "Audio output"; description: "Headphones or speakers for calls.";
+                        icon: @image-url("icons/audio.svg"); choices: root.audio-outputs;
+                        scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
+                        current-index <=> root.output-index;
+                        selected(index) => { root.output-selected(index); }
+                    }
+                    if root.output-supported: Action {
+                        x: 152px; y: 1880px + root.sidebar-settings-height + 16px;
+                        width: 118px; height: 36px; label: "Test sound"; enabled: !root.output-testing;
+                        accelerate-scroll: true; scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
+                        background: self.hovered ? Theme.selected : Theme.accent.with-alpha(0.1);
+                        Text { width: parent.width; height: parent.height; text: root.output-testing ? "Playing…" : "Test sound";
+                            color: Theme.accent; font-size: 14px; vertical-alignment: center; horizontal-alignment: center; }
+                        clicked => { root.output-test(); }
+                    }
                     Action {
-                        x: 0px; y: 1706px + root.sidebar-settings-height + 16px; width: 150px; height: 36px;
+                        x: 0px; y: 1706px + root.sidebar-settings-height + root.output-height + 16px; width: 150px; height: 36px;
                         accelerate-scroll: true;
                         scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
                         label: "Refresh devices"; background: self.hovered ? Theme.selected : transparent;
                         Text { x: 0px; y: 0px; width: parent.width; height: parent.height; text: root.devices-loading ? "Finding devices…" : "Refresh devices"; color: Theme.accent; font-size: 14px; vertical-alignment: center; horizontal-alignment: center; }
                         clicked => { root.refresh-devices(); }
                     }
-                    Text { x: 0px; y: 1752px + root.sidebar-settings-height + 16px; width: parent.width; text: root.device-status; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
-                    Rectangle { x: 0px; y: 1812px + root.sidebar-settings-height + 16px; width: parent.width; height: 1px; background: Theme.line; }
-                    Text { x: 0px; y: 1844px + root.sidebar-settings-height + 16px; text: "Capture"; color: Theme.text; font-size: 19px; font-weight: 600; }
-                    Text { x: 0px; y: 1876px + root.sidebar-settings-height + 16px; width: parent.width; text: "Choose your default video and audio quality."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+                    Text { x: 0px; y: 1752px + root.sidebar-settings-height + root.output-height + 16px; width: parent.width; text: root.device-status; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+                    Rectangle { x: 0px; y: 1812px + root.sidebar-settings-height + root.output-height + 16px; width: parent.width; height: 1px; background: Theme.line; }
+                    Text { x: 0px; y: 1844px + root.sidebar-settings-height + root.output-height + 16px; text: "Capture"; color: Theme.text; font-size: 19px; font-weight: 600; }
+                    Text { x: 0px; y: 1876px + root.sidebar-settings-height + root.output-height + 16px; width: parent.width; text: "Choose your default video and audio quality."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
                     DeviceCard {
-                        x: 0px; y: 1920px + root.sidebar-settings-height + 16px; width: parent.width;
+                        x: 0px; y: 1920px + root.sidebar-settings-height + root.output-height + 16px; width: parent.width;
                         title: "Resolution"; description: "Choose the output size of your shared screen.";
                         icon: @image-url("icons/monitor.svg");
                         scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
@@ -671,7 +695,7 @@ export component AppWindow inherits Window {
                         selected(index) => { root.capture-settings-changed(); }
                     }
                     DeviceCard {
-                        x: 0px; y: 2094px + root.sidebar-settings-height + 16px; width: parent.width;
+                        x: 0px; y: 2094px + root.sidebar-settings-height + root.output-height + 16px; width: parent.width;
                         title: "Frame rate"; description: "Higher frame rates make motion smoother.";
                         icon: @image-url("icons/framerate.svg"); choices: ["24 fps", "30 fps", "60 fps", "120 fps"];
                         scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
@@ -679,7 +703,7 @@ export component AppWindow inherits Window {
                         selected(index) => { root.capture-settings-changed(); }
                     }
                     Rectangle {
-                        x: 0px; y: 2268px + root.sidebar-settings-height + 16px; width: parent.width; height: 90px;
+                        x: 0px; y: 2268px + root.sidebar-settings-height + root.output-height + 16px; width: parent.width; height: 90px;
                         background: Theme.surface; border-radius: 12px; border-width: 1px; border-color: Theme.line;
                         Image { x: 24px; y: 28px; width: 28px; height: 28px; source: @image-url("icons/audio.svg"); colorize: Theme.muted; }
                         Text { x: 76px; y: 19px; text: "Capture audio"; color: Theme.text; font-size: 17px; font-weight: 600; }
@@ -695,7 +719,7 @@ export component AppWindow inherits Window {
                         }
                     }
                     DeviceCard {
-                        x: 0px; y: 2374px + root.sidebar-settings-height + 16px; width: parent.width;
+                        x: 0px; y: 2374px + root.sidebar-settings-height + root.output-height + 16px; width: parent.width;
                         title: "Bitrate"; description: "Higher bitrates improve detail and use more bandwidth.";
                         icon: @image-url("icons/bitrate.svg"); choices: ["Automatic", "2 Mbps", "4 Mbps", "6 Mbps", "8 Mbps", "12 Mbps", "20 Mbps", "40 Mbps"];
                         scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
@@ -703,37 +727,37 @@ export component AppWindow inherits Window {
                         selected(index) => { root.capture-settings-changed(); }
                     }
                     DeviceCard {
-                        x: 0px; y: 2548px + root.sidebar-settings-height + 16px; width: parent.width;
+                        x: 0px; y: 2548px + root.sidebar-settings-height + root.output-height + 16px; width: parent.width;
                         title: "Video codec"; description: "Choose the format used to encode your video.";
                         icon: @image-url("icons/codec.svg"); choices: ["H.264 (AVC)", "H.265 (HEVC)", "VP9", "AV1"];
                         scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
                         current-index <=> root.codec-index;
                         selected(index) => { root.capture-settings-changed(); }
                     }
-                    SettingsToggle { x: 0px; y: 2722px + root.sidebar-settings-height + 16px; width: parent.width; title: "Developer options";
+                    SettingsToggle { x: 0px; y: 2722px + root.sidebar-settings-height + root.output-height + 16px; width: parent.width; title: "Developer options";
                         description: "Show stream diagnostics while sharing."; icon: @image-url("icons/codec.svg");
                         checked <=> root.developer-options; scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
                         edited => { root.capture-settings-changed(); }
                     }
-                    Text { x: 0px; y: 2832px + root.sidebar-settings-height + 16px; width: parent.width; text: root.capture-status; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
-                    Rectangle { x: 0px; y: 2892px + root.sidebar-settings-height + 16px; width: parent.width; height: 1px; background: Theme.line; }
-                    Text { x: 0px; y: 2924px + root.sidebar-settings-height + 16px; text: "Audio"; color: Theme.text; font-size: 19px; font-weight: 600; }
-                    Text { x: 0px; y: 2956px + root.sidebar-settings-height + 16px; width: parent.width; text: "Adjust audio quality and check your microphone."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
-                    DeviceCard { x: 0px; y: 3000px + root.sidebar-settings-height + 16px; width: parent.width; title: "Audio bitrate"; description: "Choose the quality of outgoing audio.";
+                    Text { x: 0px; y: 2832px + root.sidebar-settings-height + root.output-height + 16px; width: parent.width; text: root.capture-status; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+                    Rectangle { x: 0px; y: 2892px + root.sidebar-settings-height + root.output-height + 16px; width: parent.width; height: 1px; background: Theme.line; }
+                    Text { x: 0px; y: 2924px + root.sidebar-settings-height + root.output-height + 16px; text: "Audio"; color: Theme.text; font-size: 19px; font-weight: 600; }
+                    Text { x: 0px; y: 2956px + root.sidebar-settings-height + root.output-height + 16px; width: parent.width; text: "Adjust audio quality and check your microphone."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+                    DeviceCard { x: 0px; y: 3000px + root.sidebar-settings-height + root.output-height + 16px; width: parent.width; title: "Audio bitrate"; description: "Choose the quality of outgoing audio.";
                         icon: @image-url("icons/bitrate.svg"); choices: ["64 kbps", "96 kbps", "128 kbps", "192 kbps", "256 kbps", "320 kbps"];
                         current-index <=> root.audio-bitrate-index; scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range;
                         selected(index) => { root.audio-settings-changed(); }
                     }
-                    SettingsVolume { x: 0px; y: 3174px + root.sidebar-settings-height + 16px; width: parent.width; title: "Input volume"; description: "Adjust your microphone level."; icon: @image-url("icons/microphone.svg");
+                    SettingsVolume { x: 0px; y: 3174px + root.sidebar-settings-height + root.output-height + 16px; width: parent.width; title: "Input volume"; description: "Adjust your microphone level."; icon: @image-url("icons/microphone.svg");
                         value <=> root.audio-input-volume; scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range; edited => { root.audio-settings-changed(); }
                     }
-                    SettingsVolume { x: 0px; y: 3318px + root.sidebar-settings-height + 16px; width: parent.width; title: "Output volume"; description: "Adjust the volume of incoming call audio."; icon: @image-url("icons/audio.svg");
+                    SettingsVolume { x: 0px; y: 3318px + root.sidebar-settings-height + root.output-height + 16px; width: parent.width; title: "Output volume"; description: "Adjust the volume of incoming call audio."; icon: @image-url("icons/audio.svg");
                         value <=> root.audio-output-volume; scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range; edited => { root.audio-settings-changed(); }
                     }
-                    SettingsVolume { x: 0px; y: 3462px + root.sidebar-settings-height + 16px; width: parent.width; title: "App volume"; description: "Adjust notification, ringtone, busy and call-end sounds."; icon: @image-url("icons/audio.svg");
+                    SettingsVolume { x: 0px; y: 3462px + root.sidebar-settings-height + root.output-height + 16px; width: parent.width; title: "App volume"; description: "Adjust notification, ringtone, busy and call-end sounds."; icon: @image-url("icons/audio.svg");
                         value <=> root.app-volume; scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range; edited => { root.app-volume-changed(); }
                     }
-                    Rectangle { x: 0px; y: 3606px + root.sidebar-settings-height + 16px; width: parent.width; height: 138px; background: Theme.surface; border-radius: 12px; border-width: 1px; border-color: Theme.line;
+                    Rectangle { x: 0px; y: 3606px + root.sidebar-settings-height + root.output-height + 16px; width: parent.width; height: 138px; background: Theme.surface; border-radius: 12px; border-width: 1px; border-color: Theme.line;
                         Image { x: 24px; y: 27px; width: 28px; height: 28px; source: @image-url("icons/microphone.svg"); colorize: Theme.muted; }
                         Text { x: 76px; y: 19px; text: "Microphone check"; color: Theme.text; font-size: 17px; font-weight: 600; }
                         Text { x: 76px; y: 48px; width: parent.width - 100px; text: root.microphone-check-status == "" ? "Start the test, then speak to see your input level." : root.microphone-check-status; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
@@ -746,26 +770,26 @@ export component AppWindow inherits Window {
                             clicked => { root.microphone-check-toggled(); }
                         }
                     }
-                    SettingsProcessing { x: 0px; y: 3760px + root.sidebar-settings-height + 16px; width: parent.width;
+                    SettingsProcessing { x: 0px; y: 3760px + root.sidebar-settings-height + root.output-height + 16px; width: parent.width;
                         echo-cancellation <=> root.audio-echo-cancellation; noise-suppression <=> root.audio-noise-suppression;
                         auto-gain <=> root.audio-auto-gain; auto-gain-strength <=> root.audio-auto-gain-strength; high-pass <=> root.audio-high-pass;
                         gate-enabled <=> root.audio-gate-enabled; gate-threshold <=> root.audio-gate-threshold; gate-strength <=> root.audio-gate-strength;
                         scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range; edited => { root.audio-settings-changed(); }
                     }
-                    Rectangle { x: 0px; y: 4744px + root.sidebar-settings-height + 16px; width: parent.width; height: 1px; background: Theme.line; }
-                    Text { x: 0px; y: 4776px + root.sidebar-settings-height + 16px; text: "Camera"; color: Theme.text; font-size: 19px; font-weight: 600; }
-                    Text { x: 0px; y: 4808px + root.sidebar-settings-height + 16px; width: parent.width; text: "Choose your camera and its default video quality."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
-                    DeviceCard { x: 0px; y: 4852px + root.sidebar-settings-height + 16px; width: parent.width; title: "Default camera"; description: "Select the camera to use in calls.";
+                    Rectangle { x: 0px; y: 4744px + root.sidebar-settings-height + root.output-height + 16px; width: parent.width; height: 1px; background: Theme.line; }
+                    Text { x: 0px; y: 4776px + root.sidebar-settings-height + root.output-height + 16px; text: "Camera"; color: Theme.text; font-size: 19px; font-weight: 600; }
+                    Text { x: 0px; y: 4808px + root.sidebar-settings-height + root.output-height + 16px; width: parent.width; text: "Choose your camera and its default video quality."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+                    DeviceCard { x: 0px; y: 4852px + root.sidebar-settings-height + root.output-height + 16px; width: parent.width; title: "Default camera"; description: "Select the camera to use in calls.";
                         icon: @image-url("icons/video.svg"); choices: root.cameras; current-index <=> root.camera-index;
                         scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range; selected(index) => { root.camera-selected(index); }
                     }
-                    DeviceCard { x: 0px; y: 5026px + root.sidebar-settings-height + 16px; width: parent.width; title: "Camera quality"; description: "Choose your outgoing camera resolution.";
+                    DeviceCard { x: 0px; y: 5026px + root.sidebar-settings-height + root.output-height + 16px; width: parent.width; title: "Camera quality"; description: "Choose your outgoing camera resolution.";
                         icon: @image-url("icons/monitor.svg"); choices: ["360p (640 × 360)", "480p (854 × 480)", "720p (1280 × 720)", "1080p (1920 × 1080)", "4K (3840 × 2160)"];
                         current-index <=> root.camera-quality-index; scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range; selected(index) => { root.capture-settings-changed(); }
                     }
-                    Rectangle { x: 0px; y: 5234px + root.sidebar-settings-height + 16px; width: parent.width; height: 1px; background: Theme.line; }
-                    Text { x: 0px; y: 5266px + root.sidebar-settings-height + 16px; text: "App sounds"; color: Theme.text; font-size: 19px; font-weight: 600; }
-                    sounds-description := Text { x: 0px; y: 5298px + root.sidebar-settings-height + 16px; width: parent.width; text: "Choose your notification, ringtone and unanswered-call sounds."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+                    Rectangle { x: 0px; y: 5234px + root.sidebar-settings-height + root.output-height + 16px; width: parent.width; height: 1px; background: Theme.line; }
+                    Text { x: 0px; y: 5266px + root.sidebar-settings-height + root.output-height + 16px; text: "App sounds"; color: Theme.text; font-size: 19px; font-weight: 600; }
+                    sounds-description := Text { x: 0px; y: 5298px + root.sidebar-settings-height + root.output-height + 16px; width: parent.width; text: "Choose your notification, ringtone and unanswered-call sounds."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
                     sound-cards := VerticalLayout {
                         x: 0px; y: sounds-description.y + sounds-description.height + 24px;
                         width: parent.width; height: self.preferred-height;

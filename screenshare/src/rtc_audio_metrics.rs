@@ -2,7 +2,7 @@
 use super::*;
 use libwebrtc::audio_stream::native::NativeAudioStream;
 use serde::Serialize;
-use tokio::io::AsyncWriteExt;
+
 
 #[derive(Clone, Default, Serialize)]
 pub struct Snapshot {
@@ -109,20 +109,9 @@ impl Rtc {
                 NativeAudioStream::new(track.rtc_track(), 48_000, crate::audio_playback::CHANNELS);
             // Synthetic transport tests must never open an output device.
             let synthetic = weak.upgrade().is_none_or(|rtc| rtc.synthetic_mode());
-            let mut player = if synthetic {
-                None
-            } else {
-                Some(match crate::audio_playback::start() {
-                    Ok(player) => player,
-                    Err(error) => {
-                        if let Some(rtc) = weak.upgrade() {
-                            *rtc.error.lock().unwrap() = error;
-                        }
-                        return;
-                    }
-                })
-            };
-            let mut input = player.as_mut().and_then(|player| player.stdin.take());
+            let mut player = (!synthetic).then(crate::audio_playback::Player::new);
+            const PLAYBACK_ERROR: &str = "Call playback stopped. Select an available audio output in Settings.";
+            let mut failed = false;
             let mut pcm = Vec::new();
             let mut logged = std::time::Instant::now();
             let mut previous = Snapshot::default();
@@ -135,7 +124,7 @@ impl Rtc {
                 if stop.is_cancelled() {
                     break;
                 }
-                if let Some(input) = input.as_mut() {
+                if let Some(player) = player.as_mut() {
                     let gains = *rtc.receive_gains.lock().unwrap();
                     let gain = if source == TrackSource::ScreenshareAudio {
                         gains.0
@@ -145,12 +134,21 @@ impl Rtc {
                     crate::audio_playback::scale_pcm(&frame.data, gain, &mut pcm);
                     let written = tokio::select! { biased;
                         _ = stop.cancelled() => break,
-                        result = input.write_all(&pcm) => result,
+                        result = player.write(&pcm) => result,
                     };
                     if written.is_err() {
-                        *rtc.error.lock().unwrap() =
-                            "Call playback stopped. Check your audio service.".into();
-                        break;
+                        if !failed {
+                            *rtc.error.lock().unwrap() = PLAYBACK_ERROR.into();
+                            failed = true;
+                        }
+                        continue;
+                    }
+                    if failed {
+                        let mut error = rtc.error.lock().unwrap();
+                        if *error == PLAYBACK_ERROR {
+                            error.clear();
+                        }
+                        failed = false;
                     }
                     let reference: Vec<_> = pcm
                         .as_chunks::<2>()
@@ -204,10 +202,6 @@ impl Rtc {
                 }
             }
             stream.close();
-            if let Some(mut player) = player {
-                let _ = player.kill().await;
-                let _ = player.wait().await;
-            }
         });
     }
 }

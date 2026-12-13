@@ -264,3 +264,38 @@ fn settings_wheel_speed_is_consistent_through_capture() -> Result<(), Box<dyn st
     }
     Ok(())
 }
+
+#[test]
+fn call_output_test_button_is_reachable_without_playing_audio() -> Result<(), Box<dyn std::error::Error>> {
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Headless(window.clone())))?;
+    let app = AppWindow::new()?;
+    app.set_login_visible(false);
+    app.set_page(2);
+    window.set_size(slint::LogicalSize::new(1000.0, 740.0));
+    app.show()?;
+    let previous = app.get_settings_scroll_range();
+    app.set_output_supported(true);
+    assert_eq!(app.get_settings_scroll_range(), previous + 174.0);
+    let pressed = Rc::new(Cell::new(false));
+    let flag = pressed.clone();
+    app.on_output_test(move || flag.set(true));
+    app.set_settings_scroll_position(-2000.0);
+    let mut pixels = vec![slint::Rgb8Pixel::default(); 1000 * 740];
+    for delay in [0, 160] {
+        std::thread::sleep(Duration::from_millis(delay));
+        slint::platform::update_timers_and_animations();
+        window.window().request_redraw();
+        window.draw_if_needed(|renderer| { renderer.render(&mut pixels, 1000); });
+    }
+    let position = slint::LogicalPosition::new(450.0, 386.0);
+    for event in [
+        WindowEvent::PointerMoved { position },
+        WindowEvent::PointerPressed { position, button: PointerEventButton::Left },
+        WindowEvent::PointerReleased { position, button: PointerEventButton::Left },
+    ] {
+        app.window().dispatch_event(event);
+    }
+    assert!(pressed.get(), "the test sound button must be clickable");
+    Ok(())
+}

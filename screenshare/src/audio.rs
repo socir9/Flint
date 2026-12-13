@@ -56,53 +56,21 @@ fn meter(rms: f32, gain: f32) -> f32 {
         ((20.0 * amplitude.log10() + 60.0) / 60.0 * 100.0).clamp(0.0, 100.0)
     }
 }
-fn pulse_source(sources: &serde_json::Value, id: &str, label: &str) -> Result<String, String> {
-    if id.is_empty() {
-        return Ok("default".into());
-    }
-    sources
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|source| {
-            source["monitor_of_sink"].as_str() == Some("n/a")
-                || source["monitor_of_sink"].is_null()
-                || source["monitor_of_sink"].as_u64() == Some(u32::MAX as u64)
-        })
-        .find(|source| {
-            source["name"].as_str() == Some(id) || source["description"].as_str() == Some(label)
-        })
-        .and_then(|source| source["name"].as_str())
-        .map(str::to_owned)
-        .ok_or_else(|| "Selected microphone unavailable. Refresh devices.".into())
-}
 fn capture_command(device: &str, label: &str) -> Result<Command, String> {
     let mut command = crate::process::command("ffmpeg");
     command.args(["-v", "error", "-nostdin", "-probesize", "32", "-analyzeduration", "0"]);
     #[cfg(target_os = "linux")]
     {
-        let source = if device.is_empty() {
-            "default".into()
-        } else {
-            let output = crate::process::command("pactl")
-                .args(["-f", "json", "list", "sources"])
-                .output()
-                .map_err(|_| {
-                    "Microphone check requires PulseAudio or PipeWire's PulseAudio service."
-                        .to_string()
-                })?;
-            let sources = serde_json::from_slice(&output.stdout)
-                .map_err(|_| "Could not read microphone devices.".to_string())?;
-            pulse_source(&sources, device, label)?
-        };
+        let _ = label;
+        let source = screenshare::audio_devices::pulse_input(device)?.id;
         command.args(["-f", "pulse", "-sample_rate", "48000", "-channels", "1", "-fragment_size", "960", "-i", &source]);
     }
     #[cfg(windows)]
     {
         let name = if device.is_empty() {
-            screenshare::audio_devices::inputs()
-                .first()
-                .map(|d| d.name.clone())
+            let inputs = screenshare::audio_devices::inputs();
+            let id = screenshare::audio_devices::requested_input("", &inputs)?;
+            inputs.into_iter().find(|d| d.id == id).map(|d| d.name)
                 .ok_or("No microphone available.")?
         } else {
             label.to_string()
@@ -125,6 +93,13 @@ fn capture_command(device: &str, label: &str) -> Result<Command, String> {
 }
 fn monitor_command() -> Command {
     let mut command = crate::process::command("ffplay");
+    #[cfg(target_os = "linux")]
+    {
+        let output = screenshare::audio_playback::output();
+        if !output.is_empty() {
+            command.env("SDL_AUDIODRIVER", "pulseaudio").env("PULSE_SINK", output);
+        }
+    }
     command.args([
         "-v",
         "error",
@@ -272,23 +247,6 @@ pub fn setup(app: &AppWindow) -> Runtime {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn selected_sdk_input_maps_to_pulse_source_without_monitor_loopback() {
-        let sources = serde_json::json!([
-            {"name":"speaker.monitor","description":"USB microphone","monitor_of_sink":0},
-            {"name":"alsa_input.usb","description":"USB microphone","monitor_of_sink":4294967295u64}
-        ]);
-        assert_eq!(
-            pulse_source(&sources, "sdk-guid", "USB microphone").unwrap(),
-            "alsa_input.usb"
-        );
-        assert_eq!(
-            pulse_source(&sources, "alsa_input.usb", "Other label").unwrap(),
-            "alsa_input.usb"
-        );
-        assert_eq!(pulse_source(&sources, "", "").unwrap(), "default");
-        assert!(pulse_source(&sources, "missing", "missing").is_err());
-    }
     #[test]
     fn monitor_uses_pcm_pipe_and_never_opens_a_player_window() {
         let command = monitor_command();
