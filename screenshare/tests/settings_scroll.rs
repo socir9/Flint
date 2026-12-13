@@ -14,22 +14,61 @@ impl Platform for Headless {
     }
 }
 
+struct FrameClock {
+    window: Rc<MinimalSoftwareWindow>,
+    elapsed: Rc<Cell<Duration>>,
+}
+impl Platform for FrameClock {
+    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+        Ok(self.window.clone())
+    }
+
+    fn duration_since_start(&self) -> Duration {
+        self.elapsed.get()
+    }
+}
+
+#[test]
+fn stream_errors_expire_after_five_seconds_without_refreshing_from_snapshots() -> Result<(), Box<dyn std::error::Error>> {
+    let elapsed = Rc::new(Cell::new(Duration::from_secs(1)));
+    slint::platform::set_platform(Box::new(FrameClock {
+        window: MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer),
+        elapsed: elapsed.clone(),
+    }))?;
+    let app = AppWindow::new()?;
+    let tick = |millis| {
+        elapsed.set(Duration::from_millis(millis));
+        for _ in 0..3 {
+            slint::platform::update_timers_and_animations();
+        }
+    };
+    tick(1000);
+    app.set_call_screen_error("first".into());
+    tick(1000);
+    assert_eq!(app.get_visible_screen_error().as_str(), "first");
+    tick(5000);
+    app.set_call_screen_error("second".into());
+    tick(5000);
+    tick(6001);
+    assert_eq!(app.get_visible_screen_error().as_str(), "second");
+    app.set_call_screen_error("second".into());
+    tick(9999);
+    assert_eq!(app.get_visible_screen_error().as_str(), "second");
+    tick(10001);
+    assert!(app.get_visible_screen_error().is_empty());
+    app.set_call_screen_error("second".into());
+    tick(10100);
+    assert!(app.get_visible_screen_error().is_empty());
+    app.set_call_screen_error("".into());
+    tick(10200);
+    app.set_call_screen_error("second".into());
+    tick(10300);
+    assert_eq!(app.get_visible_screen_error().as_str(), "second");
+    Ok(())
+}
+
 #[test]
 fn wheel_animation_advances_on_a_144_hz_clock() -> Result<(), Box<dyn std::error::Error>> {
-    struct FrameClock {
-        window: Rc<MinimalSoftwareWindow>,
-        elapsed: Rc<Cell<Duration>>,
-    }
-    impl Platform for FrameClock {
-        fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
-            Ok(self.window.clone())
-        }
-
-        fn duration_since_start(&self) -> Duration {
-            self.elapsed.get()
-        }
-    }
-
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     let elapsed = Rc::new(Cell::new(Duration::from_secs(1)));
     slint::platform::set_platform(Box::new(FrameClock {

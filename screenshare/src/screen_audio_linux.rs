@@ -1,6 +1,6 @@
 use super::{policy::*, *};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::HashMap,
     io::Read,
     process::{Child, Stdio},
     time::{Duration, Instant},
@@ -76,7 +76,7 @@ struct Input {
     identity: (u32, u32),
     child: Child,
     receiver: std::sync::mpsc::Receiver<Vec<i16>>,
-    pending: VecDeque<i16>,
+    pending: StreamPcm,
 }
 impl Drop for Input {
     fn drop(&mut self) {
@@ -138,7 +138,7 @@ impl Input {
             identity,
             child,
             receiver,
-            pending: VecDeque::new(),
+            pending: StreamPcm::default(),
         })
     }
 }
@@ -218,8 +218,8 @@ pub fn capture(
             }
         });
     }
+    let mut clock = MixClock::new(Instant::now());
     while !stop.is_cancelled() && !tx.is_closed() {
-        let tick = Instant::now();
         loop {
             match update_rx.try_recv() {
                 Ok(Ok((current, added))) => {
@@ -242,10 +242,10 @@ pub fn capture(
         });
         for input in inputs.values_mut() {
             while let Ok(pcm) = input.receiver.try_recv() {
-                input.pending.extend(pcm);
+                input.pending.samples.extend(pcm);
             }
         }
-        let _ = tx.try_send(mix(inputs.values_mut().map(|i| &mut i.pending)));
-        std::thread::sleep(Duration::from_millis(10).saturating_sub(tick.elapsed()));
+        let _ = tx.try_send(mix(inputs.values_mut().filter_map(|i| i.pending.ready())));
+        std::thread::sleep(clock.advance(Instant::now()));
     }
 }

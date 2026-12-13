@@ -86,6 +86,44 @@ pub fn roots(owners: &[u32], own: u32, processes: &HashMap<u32, Process>) -> Vec
     roots.sort_unstable();
     roots
 }
+// A relative sleep adds scheduler overshoot to every 10 ms block.
+// Stay on the sample clock, but never replay a long stall in a burst.
+pub struct MixClock(std::time::Instant);
+
+impl MixClock {
+    pub fn new(now: std::time::Instant) -> Self {
+        Self(now)
+    }
+
+    pub fn advance(&mut self, now: std::time::Instant) -> std::time::Duration {
+        const STEP: std::time::Duration = std::time::Duration::from_millis(10);
+        self.0 += STEP;
+        if now.saturating_duration_since(self.0) >= STEP * 2 {
+            self.0 = now;
+        }
+        self.0.saturating_duration_since(now)
+    }
+}
+
+#[derive(Default)]
+pub struct StreamPcm {
+    pub samples: VecDeque<i16>,
+    primed: bool,
+}
+
+impl StreamPcm {
+    pub fn ready(&mut self) -> Option<&mut VecDeque<i16>> {
+        // Keep one spare block across a late wakeup or a two-block delivery.
+        // Never pad a partial stereo block with silence and split it in time.
+        if self.samples.len() < SAMPLES {
+            self.primed = false;
+        } else if self.samples.len() >= 2 * SAMPLES {
+            self.primed = true;
+        }
+        self.primed.then_some(&mut self.samples)
+    }
+}
+
 pub fn mix<'a>(inputs: impl Iterator<Item = &'a mut VecDeque<i16>>) -> Vec<i16> {
     let mut sums = vec![0i64; SAMPLES];
     for input in inputs {
@@ -151,6 +189,45 @@ mod tests {
         .into();
         assert!(roots(&[1, 2], 99, &p).is_empty());
     }
+    #[test]
+    fn delayed_wakeups_do_not_accumulate_sample_loss() {
+        use std::time::{Duration, Instant};
+        let start = Instant::now();
+        let mut clock = MixClock::new(start);
+        let mut now = start;
+        let mut input = StreamPcm::default();
+        let mut next = 1;
+        for tick in 0..1000 {
+            let produced = (now - start).as_millis() / 10 + 1;
+            while next <= produced {
+                input
+                    .samples
+                    .extend(std::iter::repeat_n(next as i16, SAMPLES));
+                next += 1;
+            }
+            assert_eq!(mix(input.ready().into_iter())[0], tick);
+            now += clock.advance(now) + Duration::from_micros(500);
+        }
+        now += Duration::from_secs(2);
+        assert!(clock.advance(now).is_zero());
+        assert_eq!(clock.advance(now), Duration::from_millis(10));
+    }
+
+    #[test]
+    fn stereo_blocks_survive_split_and_batched_delivery() {
+        let mut input = StreamPcm::default();
+        input.samples.extend([1; SAMPLES / 2]);
+        assert!(input.ready().is_none());
+        input.samples.extend([2; SAMPLES / 2]);
+        assert!(input.ready().is_none());
+        input.samples.extend([3; SAMPLES]);
+        let block = mix(input.ready().into_iter());
+        assert_eq!(block[..SAMPLES / 2], [1; SAMPLES / 2]);
+        assert_eq!(block[SAMPLES / 2..], [2; SAMPLES / 2]);
+        assert_eq!(mix(input.ready().into_iter()), vec![3; SAMPLES]);
+        assert!(input.ready().is_none());
+    }
+
     #[test]
     fn mixes_without_wraparound_and_bounds_stale_audio() {
         let mut a = VecDeque::from(vec![30000; SAMPLES]);

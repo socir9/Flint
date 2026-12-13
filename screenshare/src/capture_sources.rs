@@ -89,6 +89,10 @@ fn hyprland_outputs(value: &serde_json::Value) -> Vec<Source> {
                 y: output["y"].as_i64().unwrap_or(0) as i32, width, height } })
     }).collect()
 }
+#[cfg(target_os = "linux")]
+#[path = "wayland_outputs.rs"]
+mod wayland_outputs;
+
 pub fn monitors() -> Vec<Source> {
     #[cfg(target_os = "linux")]
     {
@@ -100,7 +104,8 @@ pub fn monitors() -> Vec<Source> {
                 crate::process::command("hyprctl").args(["-j", "monitors"]).output().ok()
                     .filter(|o| o.status.success()).and_then(|o| serde_json::from_slice(&o.stdout).ok()).map(|value| hyprland_outputs(&value))
             } else { None };
-            return source.unwrap_or_default();
+            // Desktop launchers may inherit WAYLAND_DISPLAY without the compositor IPC socket.
+            return source.filter(|outputs| !outputs.is_empty()).unwrap_or_else(wayland_outputs::discover);
         }
         crate::process::command("xrandr")
             .args(["--query"])

@@ -110,6 +110,8 @@ pub struct Rtc {
     cancel: CancellationToken,
     remote_video_track: Mutex<Option<(livekit::id::TrackSid, CancellationToken)>>,
     pub remote: Mutex<Option<Frame>>,
+    remote_consumer: AtomicBool,
+    remote_consumed: Arc<tokio::sync::Notify>,
     pub local: Mutex<Option<Frame>>,
     pub remote_sharing: AtomicBool,
     pub connected: AtomicBool,
@@ -329,6 +331,8 @@ impl Rtc {
             cancel,
             remote_video_track: Mutex::new(None),
             remote: Mutex::new(None),
+            remote_consumer: AtomicBool::new(false),
+            remote_consumed: Arc::new(tokio::sync::Notify::new()),
             local: Mutex::new(None),
             remote_sharing: AtomicBool::new(false),
             connected: AtomicBool::new(true),
@@ -539,6 +543,15 @@ impl Rtc {
                             let mut reported_frame = false;
                             let mut reported_rejection = false;
                             loop {
+                                // The native queue holds the newest decoded frame. While the UI
+                                // still owns a pending image, don't expand another frame to RGBA.
+                                let Some(rtc) = weak.upgrade() else { break };
+                                if rtc.remote_consumer.load(Ordering::Acquire) && rtc.remote.lock().unwrap().is_some() {
+                                    let consumed = rtc.remote_consumed.clone();
+                                    drop(rtc);
+                                    tokio::select! { biased; _ = stop.cancelled() => break, _ = consumed.notified() => continue }
+                                }
+                                drop(rtc);
                                 let frame = tokio::select! { _=stop.cancelled()=>break,frame=stream.next()=>match frame {Some(frame)=>frame,None=>break} };
                                 let Some(rtc) = weak.upgrade() else { break };
                                 let w = frame.buffer.width();
@@ -617,6 +630,16 @@ impl Rtc {
         });
         Ok(rtc)
     }
+    /// Only the desktop timer opts in. Headless consumers also read the slot directly.
+    pub fn take_remote_frame(&self) -> Option<Frame> {
+        self.remote_consumer.store(true, Ordering::Release);
+        let frame = self.remote.lock().unwrap().take();
+        if frame.is_some() {
+            self.remote_consumed.notify_one();
+        }
+        frame
+    }
+
     fn replace_remote_video(&self, sid: livekit::id::TrackSid, stop: &CancellationToken) -> bool {
         let mut active = self.remote_video_track.lock().unwrap();
         if stop.is_cancelled() {
@@ -1194,6 +1217,7 @@ impl Rtc {
                 });
             }
         }
+        let dropped_at_start = self.frames_dropped.load(Ordering::Relaxed);
         let weak_stats = Arc::downgrade(self);
         let stats_stop = stop.clone();
         tokio::spawn(async move {
@@ -1246,7 +1270,7 @@ impl Rtc {
                     }
                     .into();
                     sample.fallback = fallback.map(str::to_owned);
-                    sample.dropped = rtc.frames_dropped.load(Ordering::Relaxed);
+                    sample.dropped = rtc.frames_dropped.load(Ordering::Relaxed).saturating_sub(dropped_at_start);
                     *rtc.stats.lock().unwrap() = sample;
                     if mismatch
                         || (rtc.connected.load(Ordering::Acquire)
@@ -1304,26 +1328,37 @@ impl Rtc {
                     break;
                 }
                 rtc.frames_captured.fetch_add(1, Ordering::Relaxed);
-                let mut buffer = I420Buffer::new(width, height);
-                let y_len = (width as usize) * (height as usize);
-                let uv = y_len / 4;
-                let (y, u, v) = buffer.data_mut();
-                y.copy_from_slice(&bytes[..y_len]);
-                u.copy_from_slice(&bytes[y_len..y_len + uv]);
-                v.copy_from_slice(&bytes[y_len + uv..]);
-                if std::time::Instant::now() >= preview_due {
+                let preview_now = std::time::Instant::now() >= preview_due;
+                // The GPU already consumes planar bytes. Build a WebRTC buffer only
+                // for a preview or when software encoding needs the full image.
+                let mut buffer = (hardware.is_none() || preview_now).then(|| {
+                    let mut buffer = I420Buffer::new(width, height);
+                    let y_len = width as usize * height as usize;
+                    let uv = y_len / 4;
+                    let (y, u, v) = buffer.data_mut();
+                    y.copy_from_slice(&bytes[..y_len]);
+                    u.copy_from_slice(&bytes[y_len..y_len + uv]);
+                    v.copy_from_slice(&bytes[y_len + uv..]);
+                    buffer
+                });
+                if let Some(full) = buffer.as_mut().filter(|_| preview_now) {
                     preview_due = std::time::Instant::now() + Duration::from_millis(50);
                     let preview_width = width.min(640);
                     let preview_height =
                         ((height as u64 * preview_width as u64 / width as u64) as u32).max(2) & !1;
-                    let preview = buffer.scale(preview_width as i32, preview_height as i32);
+                    let preview = full.scale(preview_width as i32, preview_height as i32);
                     *rtc.local.lock().unwrap() = Some(rgba_frame(&preview, preview_width, preview_height));
                 }
-                if let Some(encoder)=hardware.as_ref(){
-                    if encoder.input.try_send(bytes.clone()).is_err(){rtc.frames_dropped.fetch_add(1,Ordering::Relaxed);}
-                    else{rtc.frames_sent.fetch_add(1,Ordering::Relaxed);}
+                if let Some(encoder) = hardware.as_ref() {
+                    if let Ok(slot) = encoder.input.try_reserve() {
+                        slot.send(bytes.clone());
+                        rtc.frames_sent.fetch_add(1, Ordering::Relaxed);
+                    } else {
+                        rtc.frames_dropped.fetch_add(1, Ordering::Relaxed);
+                    }
                     continue;
                 }
+                let Some(buffer) = buffer else { break };
                 let mut frame = VideoFrame::new(VideoRotation::VideoRotation0, buffer);
                 frame.timestamp_us = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
@@ -1644,7 +1679,7 @@ mod remote_video_ownership_tests {
         bright: bool,
         count: usize,
     ) -> Result<(), tokio::time::error::Elapsed> {
-        rtc.remote.lock().unwrap().take();
+        rtc.take_remote_frame();
         tokio::time::timeout(Duration::from_secs(8), async {
             let mut observed = 0;
             while observed < count {
@@ -1658,7 +1693,7 @@ mod remote_video_ownership_tests {
                     .duration_since(std::time::UNIX_EPOCH).unwrap().as_micros() as i64;
                 source.capture_frame(&frame);
                 tokio::time::sleep(Duration::from_millis(33)).await;
-                let decoded = rtc.remote.lock().unwrap().take();
+                let decoded = rtc.take_remote_frame();
                 if let Some(decoded) = decoded {
                     let red = decoded.rgba.as_bytes()[0];
                     if (bright && red > 150) || (!bright && red < 75) {

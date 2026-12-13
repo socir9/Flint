@@ -70,7 +70,10 @@ fn command_with_recorder(sources: &[&Source], width: u32, height: u32, fps: u64,
             .arg(format!("{resized}{inputs}hstack=inputs={},{}[out]", sources.len(), scale))
             .args(["-map", "[out]"]);
     }
-    command.args(["-an", "-pix_fmt", "yuv420p", "-f", "rawvideo", "pipe:1"]);
+    // The recorder already sets cadence. Do not synthesize duplicate frames
+    // to fill timestamp gaps after a compositor stall.
+    command.args(["-an", "-fps_mode", "passthrough", "-threads:v", "1",
+        "-pix_fmt", "yuv420p", "-f", "rawvideo", "pipe:1"]);
     unsafe {
         command.pre_exec(move || {
             for (index, fd) in pass_fds.iter().enumerate() {
@@ -99,6 +102,22 @@ mod tests {
         assert_eq!(selected(&sources, "monitor:DP-2").unwrap().len(), 1);
         assert!(selected(&sources, "monitor:missing").is_err());
     }
+    #[test]
+    fn recorder_timestamp_gap_does_not_duplicate_frames() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let recorder = folder.path().join("synthetic-gap");
+        std::fs::write(&recorder, br#"#!/bin/sh
+exec ffmpeg -nostdin -v error -f lavfi -i testsrc2=s=160x90:r=60 -frames:v 12 -vf 'setpts=PTS+gte(N\,6)*30' -fps_mode passthrough -c:v rawvideo -pix_fmt yuv420p -f nut pipe:1
+"#).unwrap();
+        std::fs::set_permissions(&recorder, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let source = Source { id:"monitor:DP-1".into(), name:"left".into(), rect:Rect{x:0,y:0,width:160,height:90} };
+        let (mut command, _guard) = command_with_recorder(&[&source], 160, 90, 60, recorder.to_str().unwrap()).unwrap();
+        let output = command.output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert_eq!(output.stdout.len(), 12 * 160 * 90 * 3 / 2);
+    }
+
     #[test]
     fn two_synthetic_outputs_make_one_raw_frame_without_a_picker() {
         use std::{io::Read, os::unix::fs::PermissionsExt};

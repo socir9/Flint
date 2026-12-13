@@ -1,6 +1,6 @@
 import { ChatBrowser, ChatBrowseItem } from "chat-browser.slint";
 import { CustomTheme } from "theme-data.slint";
-import { Theme, Action, ThemedScroll, MotionBackdrop, UnreadBadge, MotionEntrance, MotionText } from "widgets.slint";
+import { TimedNotice, Theme, Action, ThemedScroll, MotionBackdrop, UnreadBadge, MotionEntrance, MotionText } from "widgets.slint";
 import { EmojiPicker, EmojiPanel, EmojiEntry, EmojiIcon } from "emoji.slint";
 import { ChatAudio, InlineAudio, InlineVideo } from "media.slint";
 
@@ -581,7 +581,7 @@ export component ChatPanel inherits MotionEntrance {
     private property <bool> has-draft-header: root.editing || root.pending-attachment != "" || root.pending-attachments.length > 0;
     private property <length> draft-header-top: composer-shell.y - (root.has-draft-header ? 42px : 0px);
     private property <length> draft-top: root.draft-header-top - (root.pending-attachments.length > 0 ? root.draft-preview-height + 8px : 0px);
-    private property <length> status-top: root.draft-top - (root.status != "" ? 20px : 0px);
+    private property <length> status-top: root.draft-top - (status-notice.text != "" ? 20px : 0px);
     private property <length> reply-top: root.status-top - (root.reply-label != "" && !root.editing ? 42px : 0px);
     private property <int> drag-anchor;
     private property <int> drag-offset;
@@ -591,6 +591,7 @@ export component ChatPanel inherits MotionEntrance {
     private property <length> typing-top: root.reply-top - (root.typing-name != "" ? 22px : 0px);
     in property <bool> picking-attachment;
     in-out property <string> status;
+    status-notice := TimedNotice { message: root.status; }
     in property <int> scroll-revision;
     in-out property <bool> at-bottom: history.content-y <= -history.max-scroll + 2px;
     callback select-contact(string);
@@ -817,7 +818,7 @@ export component ChatPanel inherits MotionEntrance {
         Text { x: 14px; width: parent.width - 60px; height: parent.height; text: "Replying to " + root.reply-label; color: Theme.muted; font-size: 12px; overflow: elide; vertical-alignment: center; }
         IconButton { x: parent.width - 38px; width: 36px; height: 36px; icon: @image-url("icons/close.svg"); label: "Cancel reply"; clicked => { root.cancel-reply(); composer.focus(); } }
     }
-    if root.status != "": Text { x: 26px; y: root.status-top; width: parent.width - 52px; height: 18px; text: root.status; color: Theme.muted; font-size: 11px; overflow: elide; }
+    if status-notice.text != "": Text { x: 26px; y: root.status-top; width: parent.width - 52px; height: 18px; text: status-notice.text; color: Theme.muted; font-size: 11px; overflow: elide; }
     if root.pending-attachments.length > 0: Flickable {
         x: 16px; y: root.draft-top; width: parent.width - 32px; height: root.draft-preview-height;
         mouse-drag-pan-enabled: true; content-height: self.height; content-width: draft-cards.preferred-width;

@@ -1,6 +1,6 @@
 [package]
 name = "screenshare"
-version = "0.2.39"
+version = "0.2.41"
 edition = "2021"
 build = "build.rs"
 publish = false
@@ -59,6 +59,7 @@ windows = { version = "=0.62.2", features = ["Win32_Media_Audio", "Win32_System_
 keyring = { version = "=3.6.3", features = ["windows-native"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+wayland-client = "0.31"
 # Winit 1.18 does not forward native file drops; Qt does on Wayland and X11.
 slint = { version = "=1.18.1", default-features = false, features = ["backend-qt"] }
 libc = "0.2"

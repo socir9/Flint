@@ -1,5 +1,25 @@
 import { CustomTheme } from "theme-data.slint";
 
+// Keep the source value for diagnostics. Repeated snapshots with the same
+// message must not renew its lifetime.
+export component TimedNotice inherits Rectangle {
+    width: 0px;
+    height: 0px;
+    in property <string> message;
+    out property <string> text;
+    changed message => {
+        root.text = root.message;
+        if root.message == "" { expiry.stop(); }
+        else if expiry.running { expiry.restart(); }
+        else { expiry.start(); }
+    }
+    expiry := Timer {
+        interval: 5s;
+        running: false;
+        triggered => { root.text = ""; expiry.stop(); }
+    }
+}
+
 export global ScrollPolicy {
     public pure function step(delta: length) -> length {
         // Accelerate small touchpad movements without a discontinuity, while
