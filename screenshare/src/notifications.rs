@@ -10,7 +10,7 @@ const SOUND: &[u8] = include_bytes!("../notification-sound.mp3");
 // Keep the user's App volume as the master control, with a gentler notification level.
 const NOTIFICATION_GAIN: f32 = 0.45;
 
-type Alert = (&'static str, String, u32);
+type Alert = (String, String, u32);
 
 fn notification_lanes(
     dispatch: impl Fn(Alert) + Clone + Send + 'static,
@@ -29,7 +29,7 @@ fn notification_worker(dispatch: impl Fn(Alert) + Send + 'static) -> mpsc::SyncS
 }
 
 fn show_alert((title, body, expires): Alert) {
-    if let Err(error) = show_system_notification(title, &body, expires) {
+    if let Err(error) = show_system_notification(&title, &body, expires) {
         eprintln!("Flint system notification unavailable: {error}");
     }
 }
@@ -39,7 +39,7 @@ pub fn setup(app: &crate::AppWindow, preferences: settings::Preferences) {
     // consume the capacity or worker used by incoming calls.
     let (system, incoming) = notification_lanes(show_alert);
     setup_incoming(app, move |caller| {
-        if incoming.try_send(("Incoming call", format!("{caller} is calling"), 90)).is_err() {
+        if incoming.try_send(("Incoming call".into(), format!("{caller} is calling"), 90)).is_err() {
             eprintln!("Incoming call notification queue unavailable");
         }
     });
@@ -57,8 +57,8 @@ pub fn setup(app: &crate::AppWindow, preferences: settings::Preferences) {
         }
     });
     let weak = app.as_weak();
-    app.on_chat_notification(move || {
-        let _ = system.try_send(("New message", "You have a new Flint message.".into(), 10));
+    app.on_chat_notification(move |author, body| {
+        let _ = system.try_send((author.to_string(), body.to_string(), 10));
         if let Some(app) = weak.upgrade() {
             let volume = app.get_app_volume().clamp(0.0, 100.0) * NOTIFICATION_GAIN;
             if volume > 0.0 {
@@ -243,22 +243,23 @@ fn notification_lanes_accept_calls_during_a_message_burst() {
     let blocked = std::sync::Arc::new(std::sync::Mutex::new(blocked));
     let (done, delivered) = mpsc::channel();
     let (messages, calls) = notification_lanes(move |alert| {
+        let message = alert.0 == "Message";
         let _ = done.send(alert.0);
-        if alert.0 == "Message" {
+        if message {
             let _ = blocked.lock().unwrap().recv();
         }
     });
     let next = || delivered.recv_timeout(Duration::from_secs(2)).unwrap();
-    messages.try_send(("Message", String::new(), 10)).unwrap();
+    messages.try_send(("Message".into(), String::new(), 10)).unwrap();
     assert_eq!(next(), "Message");
     for _ in 0..8 {
-        messages.try_send(("Message", String::new(), 10)).unwrap();
+        messages.try_send(("Message".into(), String::new(), 10)).unwrap();
     }
     assert!(matches!(
-        messages.try_send(("Message", String::new(), 10)),
+        messages.try_send(("Message".into(), String::new(), 10)),
         Err(mpsc::TrySendError::Full(_))
     ));
-    calls.try_send(("Call", String::new(), 90)).unwrap();
+    calls.try_send(("Call".into(), String::new(), 90)).unwrap();
     assert_eq!(next(), "Call");
     drop(release);
 }

@@ -113,11 +113,11 @@ pub struct StreamPcm {
 
 impl StreamPcm {
     pub fn ready(&mut self) -> Option<&mut VecDeque<i16>> {
-        // Keep one spare block across a late wakeup or a two-block delivery.
+        // Keep two spare blocks for up to 20 ms of packet delivery jitter.
         // Never pad a partial stereo block with silence and split it in time.
         if self.samples.len() < SAMPLES {
             self.primed = false;
-        } else if self.samples.len() >= 2 * SAMPLES {
+        } else if self.samples.len() >= 3 * SAMPLES {
             self.primed = true;
         }
         self.primed.then_some(&mut self.samples)
@@ -205,7 +205,7 @@ mod tests {
                     .extend(std::iter::repeat_n(next as i16, SAMPLES));
                 next += 1;
             }
-            assert_eq!(mix(input.ready().into_iter())[0], tick);
+            assert_eq!(mix(input.ready().into_iter())[0], (tick - 1).max(0));
             now += clock.advance(now) + Duration::from_micros(500);
         }
         now += Duration::from_secs(2);
@@ -221,11 +221,36 @@ mod tests {
         input.samples.extend([2; SAMPLES / 2]);
         assert!(input.ready().is_none());
         input.samples.extend([3; SAMPLES]);
+        assert!(input.ready().is_none());
+        input.samples.extend([4; SAMPLES]);
         let block = mix(input.ready().into_iter());
         assert_eq!(block[..SAMPLES / 2], [1; SAMPLES / 2]);
         assert_eq!(block[SAMPLES / 2..], [2; SAMPLES / 2]);
         assert_eq!(mix(input.ready().into_iter()), vec![3; SAMPLES]);
+        assert_eq!(mix(input.ready().into_iter()), vec![4; SAMPLES]);
         assert!(input.ready().is_none());
+    }
+
+    #[test]
+    fn loopback_delivery_jitter_preserves_continuous_stereo() {
+        let mut input = StreamPcm::default();
+        let mut next = 1i16;
+        let mut heard = 0;
+        for blocks in [1, 1, 1, 1, 0, 0, 3, 1].into_iter().cycle().take(800) {
+            for _ in 0..blocks {
+                input
+                    .samples
+                    .extend([next, -next].into_iter().cycle().take(SAMPLES));
+                next += 1;
+            }
+            let pcm = mix(input.ready().into_iter());
+            if heard == 0 && pcm[0] == 0 {
+                continue;
+            }
+            heard += 1;
+            assert_eq!(&pcm[..2], &[heard, -heard]);
+        }
+        assert!(heard >= 798);
     }
 
     #[test]

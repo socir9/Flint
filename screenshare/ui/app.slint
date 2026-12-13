@@ -291,7 +291,7 @@ export component AppWindow inherits Window {
     in property <int> chat-scroll-revision;
     in-out property <bool> chat-at-bottom: true;
     callback chat-opened();
-    callback chat-notification();
+    callback chat-notification(string, string);
     in-out property <string> incoming-call-id;
     in-out property <string> incoming-contact-id;
     in-out property <string> incoming-caller;

@@ -157,7 +157,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(app.get_app_volume().round().to_string(), volume);
     render(&window, "/tmp/flint-app-volume.ppm");
     notifications::setup(&app, runtime.preferences.clone());
-    app.invoke_chat_notification();
+    app.invoke_chat_notification("Sam".into(), "Sound test".into());
     pump(300);
     app.invoke_call_sound(1);
     pump(300);
@@ -200,7 +200,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let muted_count = std::fs::read_to_string(folder.join("playback.log"))?
         .lines()
         .count();
-    app.invoke_chat_notification();
+    app.invoke_chat_notification("Sam".into(), "Muted test".into());
     app.invoke_call_sound(3);
     app.invoke_call_sound(2);
     pump(350);

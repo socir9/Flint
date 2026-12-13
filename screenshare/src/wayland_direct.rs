@@ -34,11 +34,36 @@ fn command_with_recorder(sources: &[&Source], width: u32, height: u32, fps: u64,
     if sources.is_empty() { return Err("Choose a monitor before sharing.".into()); }
     if sources.len() > 16 { return Err("Too many monitors to combine in one stream.".into()); }
     let mut recorders = Recorders(Vec::with_capacity(sources.len()));
+    // Sample the compositor's timestamps before pixel conversion. wf-recorder's
+    // --framerate uses the fps filter, which fills a stall with duplicate frames.
+    // Count time slots rather than waiting 1/fps after each frame (144 -> 60).
+    // Allow a frame to arrive 10% of a slot early so sub-ms timestamp
+    // jitter at matching refresh and stream rates doesn't drop it.
+    let slot = |t: &str| format!("floor(({t}-start_t)*{fps}+0.1)");
+    let mut filter = format!(
+        "select='isnan(prev_selected_t)+gt({},{})'",
+        slot("t"),
+        slot("prev_selected_t")
+    );
+    if sources.len() == 1 {
+        // Bound pipe traffic before rotation. Let the final scale/pad below
+        // handle the actual orientation reported by the recorder.
+        let edge = width.max(height);
+        filter.push_str(&format!(",scale='min(iw,{edge})':'min(ih,{edge})':force_original_aspect_ratio=decrease:force_divisible_by=2:flags=fast_bilinear"));
+    }
     for source in sources {
         let name = source.id.strip_prefix("monitor:").ok_or("Invalid monitor selection.")?;
-        let recorder = (if recorder_program == "wf-recorder" { crate::process::command(recorder_program) } else { Command::new(recorder_program) })
-            .args(["--output", name, "--codec", "rawvideo", "--muxer", "nut", "--pixel-format", "yuv420p", "--no-damage", "--framerate"])
-            .arg(fps.to_string())
+        let mut recorder = if recorder_program == "wf-recorder" { crate::process::command(recorder_program) } else { Command::new(recorder_program) };
+        // Yield CPU to the compositor and game under load. Only the child
+        // changes priority, and failure to lower priority is harmless.
+        unsafe {
+            recorder.pre_exec(|| {
+                libc::nice(5);
+                Ok(())
+            });
+        }
+        let recorder = recorder
+            .args(["--output", name, "--codec", "rawvideo", "--muxer", "nut", "--pixel-format", "yuv420p", "--no-damage", "--filter", &filter])
             .args(["--file", "pipe:1"])
             .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null())
             .spawn().map_err(|_| "Could not start Wayland recorder. Install wf-recorder and check compositor capture support.")?;
@@ -51,7 +76,8 @@ fn command_with_recorder(sources: &[&Source], width: u32, height: u32, fps: u64,
         else { Ok(unsafe { OwnedFd::from_raw_fd(fd) }) }
     }).collect::<Result<_, _>>()?;
     let mut command = crate::process::command("ffmpeg");
-    command.args(["-nostdin", "-hide_banner", "-loglevel", "error"]);
+    command.args(["-nostdin", "-hide_banner", "-loglevel", "error",
+        "-filter_threads", "2", "-filter_complex_threads", "2"]);
     // Read frame dimensions from the recorder, including output rotation and
     // scaling. Assuming compositor mode dimensions corrupts raw frame boundaries.
     for index in 0..sources.len() {
@@ -76,6 +102,7 @@ fn command_with_recorder(sources: &[&Source], width: u32, height: u32, fps: u64,
         "-pix_fmt", "yuv420p", "-f", "rawvideo", "pipe:1"]);
     unsafe {
         command.pre_exec(move || {
+            libc::nice(5);
             for (index, fd) in pass_fds.iter().enumerate() {
                 if libc::dup2(fd.as_raw_fd(), 3 + index as i32) < 0 {
                     return Err(std::io::Error::last_os_error());
@@ -102,6 +129,42 @@ mod tests {
         assert_eq!(selected(&sources, "monitor:DP-2").unwrap().len(), 1);
         assert!(selected(&sources, "monitor:missing").is_err());
     }
+    #[test]
+    fn high_refresh_capture_limits_stream_without_replaying_a_gap() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let recorder = folder.path().join("synthetic-high-refresh");
+        // Reproduce wf-recorder's fps filter when --framerate is requested.
+        std::fs::write(&recorder, br#"#!/bin/sh
+filter=null
+rate=144
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --output) if [ "$2" = DP-2 ]; then rate=60; fi ;;
+        --framerate) filter="fps=$2" ;;
+        --filter) filter="$2" ;;
+    esac
+    shift
+done
+exec ffmpeg -nostdin -v error -f lavfi -i "testsrc2=s=320x180:r=$rate:d=1" \
+    -vf "settb=1/1000000,setpts=PTS+500*sin(N)+gte(T\,0.5)*500000,$filter" \
+    -fps_mode passthrough -c:v rawvideo -pix_fmt yuv420p -f nut pipe:1
+"#).unwrap();
+        std::fs::set_permissions(&recorder, std::fs::Permissions::from_mode(0o700)).unwrap();
+        for name in ["DP-1", "DP-2"] {
+            let source = Source {
+                id: format!("monitor:{name}"),
+                name: name.into(),
+                rect: Rect { x: 0, y: 0, width: 320, height: 180 },
+            };
+            let (mut command, _guard) =
+                command_with_recorder(&[&source], 160, 90, 60, recorder.to_str().unwrap()).unwrap();
+            let output = command.output().unwrap();
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            assert_eq!(output.stdout.len(), 60 * 160 * 90 * 3 / 2, "{name}");
+        }
+    }
+
     #[test]
     fn recorder_timestamp_gap_does_not_duplicate_frames() {
         use std::os::unix::fs::PermissionsExt;

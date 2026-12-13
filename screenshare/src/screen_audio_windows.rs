@@ -44,7 +44,13 @@ impl Drop for Input {
         let _ = unsafe { self.client.Stop() };
     }
 }
-unsafe fn open(pid: u32) -> windows::core::Result<Input> {
+struct Activation {
+    operation: IActivateAudioInterfaceAsyncOperation,
+    completed: sync::Receiver<()>,
+    started: Instant,
+}
+
+unsafe fn activate(pid: u32) -> windows::core::Result<Activation> {
     let mut activation = AUDIOCLIENT_ACTIVATION_PARAMS {
         ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
         Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
@@ -77,8 +83,14 @@ unsafe fn open(pid: u32) -> windows::core::Result<Input> {
         Some(&*params),
         &callback,
     )?;
-    rx.recv_timeout(Duration::from_secs(2))
-        .map_err(|_| Error::from_hresult(HRESULT(0x800705B4u32 as i32)))?;
+    Ok(Activation {
+        operation,
+        completed: rx,
+        started: Instant::now(),
+    })
+}
+
+unsafe fn open(operation: &IActivateAudioInterfaceAsyncOperation) -> windows::core::Result<Input> {
     let mut result = HRESULT(0);
     let mut interface = None;
     operation.GetActivateResult(&mut result, &mut interface)?;
@@ -98,7 +110,7 @@ unsafe fn open(pid: u32) -> windows::core::Result<Input> {
     client.Initialize(
         AUDCLNT_SHAREMODE_SHARED,
         AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
-        200000,
+        600_000, // 60 ms of WASAPI capacity, drained every 10 ms.
         0,
         &format,
         None,
@@ -196,12 +208,20 @@ pub fn capture(
     // Verify process-loopback support without capturing a private process.
     // An include-tree for this worker is only used as an activation probe and
     // dropped immediately; its buffer is never read or forwarded.
-    if unsafe { open(std::process::id()) }.is_err() {
+    let probe = unsafe { activate(std::process::id()) }.and_then(|activation| {
+        activation
+            .completed
+            .recv_timeout(Duration::from_secs(2))
+            .map_err(|_| Error::from_hresult(HRESULT(0x800705B4u32 as i32)))?;
+        unsafe { open(&activation.operation) }
+    });
+    if probe.is_err() {
         let _ = ready.send(Err(
             "Application audio capture requires Windows build20348 or newer.".into(),
         ));
         return;
     }
+    drop(probe);
     let mut wanted = match unsafe { streams() } {
         Ok(v) => v,
         Err(_) => {
@@ -209,27 +229,71 @@ pub fn capture(
             return;
         }
     };
+    // Enumerating every endpoint, session and process can take longer than a
+    // mixer tick. Only process IDs cross threads. All audio clients and pending
+    // activations stay on the original COM thread.
+    const REFRESH: Duration = Duration::from_millis(200);
+    let (updates, sessions) = sync::sync_channel(1);
+    let shutdown = stop.clone();
+    std::thread::spawn(move || {
+        if unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok() }.is_err() {
+            return;
+        }
+        let _com = Com;
+        while !shutdown.is_cancelled() {
+            std::thread::sleep(REFRESH);
+            if shutdown.is_cancelled() {
+                break;
+            }
+            let started = Instant::now();
+            let current = unsafe { streams() }.unwrap_or_default();
+            if updates.send((started, current)).is_err() {
+                break;
+            }
+        }
+    });
     let mut inputs: HashMap<u32, Input> = HashMap::new();
-    let mut refresh = Instant::now();
+    let mut opening: HashMap<u32, Activation> = HashMap::new();
+    let mut last_scan = Instant::now();
+    let mut refresh_inputs = true;
     let _ = ready.send(Ok(()));
     let mut clock = MixClock::new(Instant::now());
     while !stop.is_cancelled() && !tx.is_closed() {
-        let tick = Instant::now();
-        let refresh_inputs = tick >= refresh;
-        if refresh_inputs {
-            wanted = unsafe { streams() }.unwrap_or_default();
-            refresh = tick + Duration::from_millis(200);
+        match sessions.try_recv() {
+            Ok((started, current)) => {
+                wanted = current;
+                last_scan = started;
+                refresh_inputs = true;
+            }
+            Err(sync::TryRecvError::Disconnected) => return,
+            Err(sync::TryRecvError::Empty) => {}
+        }
+        // Never keep capturing an old allowlist if discovery hangs.
+        if last_scan.elapsed() >= REFRESH * 2 {
+            wanted.clear();
         }
         inputs.retain(|id, _| wanted.contains(id));
+        opening.retain(|id, _| wanted.contains(id));
         if refresh_inputs {
+            refresh_inputs = false;
             for &pid in &wanted {
-                if let std::collections::hash_map::Entry::Vacant(e) = inputs.entry(pid) {
-                    if let Ok(input) = unsafe { open(pid) } {
-                        e.insert(input);
+                if !inputs.contains_key(&pid) && !opening.contains_key(&pid) {
+                    if let Ok(activation) = unsafe { activate(pid) } {
+                        opening.insert(pid, activation);
                     }
                 }
             }
         }
+        opening.retain(|&pid, activation| match activation.completed.try_recv() {
+            Ok(()) => {
+                if let Ok(input) = unsafe { open(&activation.operation) } {
+                    inputs.insert(pid, input);
+                }
+                false
+            }
+            Err(sync::TryRecvError::Empty) => activation.started.elapsed() < Duration::from_secs(2),
+            Err(sync::TryRecvError::Disconnected) => false,
+        });
         inputs.retain(|_, input| unsafe { input.read() }.is_ok());
         let _ = tx.try_send(mix(inputs.values_mut().filter_map(|v| v.pending.ready())));
         std::thread::sleep(clock.advance(Instant::now()));
