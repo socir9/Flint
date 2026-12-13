@@ -3388,6 +3388,9 @@ impl ChatBackend for ChatAdapter {
     fn contacts(&self) -> Vec<Contact> {
         self.contacts.clone()
     }
+    fn has_message(&self, conversation: &str, id: i32) -> bool {
+        self.messages.iter().any(|m| m.id == id && m.conversation == conversation)
+    }
     fn messages(&self, conversation: &str) -> Vec<Message> {
         self.messages
             .iter()
@@ -3971,6 +3974,21 @@ mod tests {
         hub.authenticated_epoch
             .store(hub.api.epoch(), Ordering::Release);
         hub
+    }
+
+    #[test]
+    fn message_lookup_tracks_conversation_and_deletion() {
+        let directory = tempfile::tempdir().unwrap();
+        let hub = fixture_hub(directory.path().into(), "http://127.0.0.1:1/api/v1/");
+        let scope = Uuid::new_v4();
+        let msg = hub.message(0, fixture_message(scope, Uuid::new_v4(), "hello")).unwrap();
+        let id = msg.id;
+        let mut adapter = ChatAdapter::new(hub);
+        adapter.apply_event(ChatEvent::MessageUpsert(msg)).unwrap();
+        assert!(adapter.has_message(&scope.to_string(), id));
+        assert!(!adapter.has_message(&Uuid::new_v4().to_string(), id));
+        adapter.apply_event(ChatEvent::MessageDeleted { conversation: scope.to_string(), id }).unwrap();
+        assert!(!adapter.has_message(&scope.to_string(), id));
     }
 
     #[test]

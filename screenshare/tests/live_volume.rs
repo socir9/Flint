@@ -12,13 +12,16 @@ slint::slint! {
     export component SliderHarness inherits Window {
         in-out property <float> volume: 20;
         in-out property <float> position: 20;
+        out property <float> requested-position;
+        out property <float> slider-position: seek.value;
         in-out property <int> volume-events;
         in-out property <int> seek-events;
         MediaSlider { x: 20px; y: 20px; width: 300px; live-update: true;
             value <=> root.volume; edited(value) => { root.volume-events += 1; }
         }
-        MediaSlider { x: 20px; y: 80px; width: 300px;
-            value <=> root.position; edited(value) => { root.seek-events += 1; }
+        seek := MediaSlider { x: 20px; y: 80px; width: 300px;
+            value: root.position;
+            edited(value) => { root.requested-position = value; root.seek-events += 1; }
         }
     }
 }
@@ -88,7 +91,11 @@ fn volume_changes_before_release_while_seeking_commits_once(
         "seeking must not restart playback on every move"
     );
     release(point(0.75, 94.0));
-    assert!((app.get_position() - 75.0).abs() < 0.01);
+    assert!((app.get_requested_position() - 75.0).abs() < 0.01);
+    assert_eq!(app.get_slider_position(), 20.0);
+    // Playback owns position and can report a different decoded timestamp.
+    app.set_position(74.0);
+    assert_eq!(app.get_slider_position(), 74.0);
     assert_eq!(app.get_seek_events(), 1);
     Ok(())
 }

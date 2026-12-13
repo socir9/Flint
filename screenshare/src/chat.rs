@@ -627,6 +627,9 @@ pub trait ChatBackend {
         Ok(())
     }
     fn messages(&self, conversation: &str) -> Vec<Message>;
+    fn has_message(&self, conversation: &str, id: i32) -> bool {
+        self.messages(conversation).iter().any(|m| m.id == id)
+    }
     fn mark_read(&mut self, conversation: &str);
     fn add_contact(&mut self, name: &str) -> Result<String, String>;
     fn add_friend(&mut self, request: FriendRequest) -> Result<String, String>;
@@ -1326,11 +1329,7 @@ impl ChatController {
                     && !self
                         .hidden_messages
                         .contains(&(message.conversation.clone(), message.id))
-                    && !self
-                        .backend
-                        .messages(&message.conversation)
-                        .iter()
-                        .any(|old| old.id == message.id)
+                    && !self.backend.has_message(&message.conversation, message.id)
             }
             _ => false,
         }
@@ -1441,12 +1440,7 @@ impl ChatController {
         }
         let new_active_message = match &event {
             ChatEvent::MessageUpsert(m) => {
-                m.conversation == self.active
-                    && !self
-                        .backend
-                        .messages(&self.active)
-                        .iter()
-                        .any(|old| old.id == m.id)
+                m.conversation == self.active && !self.backend.has_message(&self.active, m.id)
             }
             _ => false,
         };
@@ -1464,13 +1458,7 @@ impl ChatController {
         }
         // Remote deletion can invalidate an edit in an inactive conversation.
         for (conversation, draft) in &mut self.drafts {
-            if draft.editing.is_some_and(|id| {
-                !self
-                    .backend
-                    .messages(conversation)
-                    .iter()
-                    .any(|m| m.id == id)
-            }) {
+            if draft.editing.is_some_and(|id| !self.backend.has_message(conversation, id)) {
                 let (text, attachment) = draft.previous.take().unwrap_or_default();
                 draft.text = text;
                 draft.attachment = attachment;
