@@ -423,7 +423,7 @@ pub(super) fn setup(app: &AppWindow, controller: Rc<RefCell<ChatController>>) ->
     let browse = state.clone();
     app.on_chat_paste_image(move |text| {
         let Some(app) = weak.upgrade() else { return false };
-        let defer_path = cfg!(target_os = "linux") && image_path_text(text.as_str());
+        let defer_path = image_path_text(text.as_str());
         if !text.is_empty() && !defer_path {
             return false;
         }
@@ -447,7 +447,11 @@ pub(super) fn setup(app: &AppWindow, controller: Rc<RefCell<ChatController>>) ->
         let (sender, receiver) = mpsc::channel();
         state.paste = Some((chat.active.clone(), receiver));
         std::thread::spawn(move || {
-            let _ = sender.send(clipboard_image(&directory));
+            let result = match clipboard_image(&directory) {
+                Ok(None) if !defer_path => Err("Copy an image first, then paste it here.".into()),
+                other => other,
+            };
+            let _ = sender.send(result);
         });
         defer_path
     });
@@ -611,7 +615,9 @@ pub(super) fn setup(app: &AppWindow, controller: Rc<RefCell<ChatController>>) ->
 
 fn image_path_text(text: &str) -> bool {
     let path = text.trim();
-    (path.starts_with('/') || path.starts_with("file://") || path.starts_with("~/"))
+    let drive_path = path.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+        && (path.get(1..3) == Some(":\\") || path.get(1..3) == Some(":/"));
+    (drive_path || path.starts_with('/') || path.starts_with("file://") || path.starts_with("~/"))
         && !path.contains(['\n', '\r'])
         && Path::new(path).extension().and_then(|ext| ext.to_str()).is_some_and(|ext| {
             matches!(ext.to_ascii_lowercase().as_str(),
@@ -619,79 +625,9 @@ fn image_path_text(text: &str) -> bool {
         })
 }
 
-fn clipboard_image(directory: &Path) -> Result<Option<Attachment>, String> {
-    #[cfg(target_os = "linux")]
-    use std::{io::Read, process::Stdio};
-    #[cfg(target_os = "linux")]
-    const LIMIT: u64 = 32 * 1024 * 1024;
-    #[cfg(target_os = "linux")]
-    let mut command = {
-        let mut cmd = crate::process::command("timeout");
-        if std::env::var_os("WAYLAND_DISPLAY").is_some() {
-            cmd.args(["5", "wl-paste", "--no-newline", "--type", "image/png"]);
-        } else {
-            cmd.args([
-                "5",
-                "xclip",
-                "-selection",
-                "clipboard",
-                "-t",
-                "image/png",
-                "-o",
-            ]);
-        }
-        cmd
-    };
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = directory;
-        return Ok(None);
-    }
-    #[cfg(target_os = "linux")]
-    {
-        let mut file = tempfile::Builder::new()
-            .prefix("Screenshot-")
-            .suffix(".png")
-            .tempfile_in(directory)
-            .map_err(|e| e.to_string())?;
-        let Ok(mut child) = command.stdout(Stdio::piped()).stderr(Stdio::null()).spawn() else {
-            return Ok(None);
-        };
-        let Some(stdout) = child.stdout.take() else {
-            let _ = child.wait();
-            return Ok(None);
-        };
-        let copied = std::io::copy(&mut stdout.take(LIMIT + 1), &mut file);
-        if copied.as_ref().map_or(true, |length| *length > LIMIT) {
-            let _ = child.kill();
-        }
-        let status = child.wait().map_err(|e| e.to_string())?;
-        if copied.map_err(|e| e.to_string())? > LIMIT {
-            return Err("The clipboard image exceeds 32 MiB.".into());
-        }
-        if !status.success() || !valid_clipboard_image(file.path()) {
-            return Ok(None);
-        }
-        let (_, path) = file.keep().map_err(|e| e.to_string())?;
-        Attachment::from_path(path).map(Some)
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn valid_clipboard_image(path: &Path) -> bool {
-    let Ok(reader) = image::ImageReader::open(path).and_then(|reader| reader.with_guessed_format())
-    else {
-        return false;
-    };
-    reader.format() == Some(image::ImageFormat::Png)
-        && reader.into_dimensions().is_ok_and(|(w, h)| {
-            w > 0
-                && h > 0
-                && w <= 16_384
-                && h <= 16_384
-                && u64::from(w) * u64::from(h) <= 64 * 1024 * 1024
-        })
-}
+#[path = "paste.rs"]
+mod paste;
+use paste::clipboard_image;
 
 #[cfg(test)]
 mod tests {
@@ -829,20 +765,11 @@ mod tests {
     #[test]
     fn clipboard_image_path_requires_a_single_local_image() {
         assert!(image_path_text("/home/user/My Pictures/screenshot.PNG"));
+        assert!(image_path_text(r"C:\Pictures\screenshot.png"));
         assert!(image_path_text("file:///tmp/image.jpg\n"));
         assert!(!image_path_text("https://example.org/image.png"));
         assert!(!image_path_text("/tmp/image.png\n/tmp/other.png"));
         assert!(!image_path_text("caption for image.png"));
     }
 
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn clipboard_photo_validation_accepts_png_only() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("screenshot.png");
-        std::fs::write(&path, "ordinary clipboard text").unwrap();
-        assert!(!valid_clipboard_image(&path));
-        image::RgbaImage::new(20, 10).save(&path).unwrap();
-        assert!(valid_clipboard_image(&path));
-    }
 }

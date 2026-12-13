@@ -857,8 +857,13 @@ export component ChatPanel inherits MotionEntrance {
         height: composer-field.height + 22px;
         border-radius: 13px; border-width: 1px; border-color: Theme.line;
         IconButton { x: 10px; y: 17px; icon: @image-url("icons/paperclip.svg"); label: "Attach a file"; enabled: !root.editing && !root.picking-attachment; clicked => { root.pick-attachment(); } }
+        IconButton {
+            x: 50px; y: 17px; icon: @image-url("icons/paste-image.svg"); label: "Paste image";
+            enabled: !root.editing && !root.picking-attachment;
+            clicked => { root.deferred-text = ""; root.paste-image(""); composer.focus(); }
+        }
         composer-field := Rectangle {
-            x: 58px; y: 11px; width: parent.width - 138px;
+            x: 98px; y: 11px; width: parent.width - 178px;
             height: min(max(48px, composer.preferred-height + 16px), min(132px, max(48px, root.height / 3)));
             border-radius: 12px; border-width: 1px; border-color: composer.has-focus ? Theme.accent.with-alpha(0.5) : Theme.line; animate border-color { duration: 105ms; }
             background: Theme.surface;

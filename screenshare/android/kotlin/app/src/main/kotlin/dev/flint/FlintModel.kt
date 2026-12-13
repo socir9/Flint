@@ -777,7 +777,25 @@ internal class FlintModel private constructor(
         }
     }
 
-    fun stage(uris: List<Uri>) {
+    fun pasteImages(clip: android.content.ClipData?, grant: Any? = null) {
+        val uris = clip?.let { data ->
+            (0 until data.itemCount).mapNotNull { data.getItemAt(it).uri }.distinct()
+        }.orEmpty()
+        if (uris.isEmpty() || uris.any { it.scheme != "content" || it.authority.isNullOrBlank() ||
+                it.authority!!.substringAfterLast('@').equals("${context.packageName}.updates", ignoreCase = true) }) {
+            current = current.copy(notice = "Copy an image first, then paste it here.")
+            return
+        }
+        if (uris.size + current.draft.files.size > 10) {
+            current = current.copy(notice = "You can attach up to 10 files.")
+            return
+        }
+        stageFiles(uris, imagesOnly = true, grant = grant)
+    }
+
+    fun stage(uris: List<Uri>) = stageFiles(uris, imagesOnly = false)
+
+    private fun stageFiles(uris: List<Uri>, imagesOnly: Boolean, grant: Any? = null) {
         val active = current.active ?: return
         if (current.sendingHere || current.importingHere || current.draft.editing.isNotEmpty() ||
             current.draft.files.any(StagedFile::recordedVoice)) return
@@ -786,18 +804,23 @@ internal class FlintModel private constructor(
         action {
             val pending = ArrayList<StagedFile>()
             try {
-                for (uri in uris.take(10 - current.draft.files.size)) stageOne(uri, pending)
-                if (epoch != started || current.active?.id != active.id) return@action
+                for (uri in uris.take(10 - current.draft.files.size)) {
+                    stageOne(uri, pending, externalShare = imagesOnly, imagesOnly = imagesOnly)
+                }
+                if (epoch != started || current.active?.id != active.id || current.sendingHere ||
+                    current.draft.editing.isNotBlank() || current.draft.files.any(StagedFile::recordedVoice)) return@action
                 draft(current.draft.copy(files = current.draft.files + pending, nonce = UUID.randomUUID().toString()))
                 pending.clear()
             } finally {
+                // Retain the IME's temporary content permission until all streams have closed.
+                java.lang.ref.Reference.reachabilityFence(grant)
                 pending.forEach { it.file.delete() }
                 if (epoch == started) current = current.copy(importing = current.importing - active.id)
             }
         }
     }
 
-    private suspend fun stageOne(uri: Uri, pending: MutableList<StagedFile>? = null, externalShare: Boolean = false) = withContext(Dispatchers.IO) {
+    private suspend fun stageOne(uri: Uri, pending: MutableList<StagedFile>? = null, externalShare: Boolean = false, imagesOnly: Boolean = false) = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
         val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { if (it.moveToFirst()) it.getString(0) else null }?.substringAfterLast('/')?.substringAfterLast('\\')?.take(255)?.takeIf { it.isNotBlank() } ?: "Attachment"
@@ -806,6 +829,7 @@ internal class FlintModel private constructor(
             MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
                 ?: "application/octet-stream"
         } else providedType
+        if (imagesOnly && !type.startsWith("image/")) throw IOException("The clipboard does not contain an image.")
         val directory = File(context.cacheDir, "imports").apply { mkdirs() }
         val file = File.createTempFile("attachment-", ".bin", directory)
         try {
@@ -813,8 +837,16 @@ internal class FlintModel private constructor(
             resolver.openInputStream(uri)?.use { input ->
                 val limit = if (!externalShare) Long.MAX_VALUE
                     else (directory.usableSpace - 64L * 1024 * 1024).coerceAtLeast(0L)
-                file.outputStream().use { output -> input.copyHashed(output, digest, limit) }
+                val maxBytes = if (imagesOnly) minOf(limit, 32L * 1024 * 1024) else limit
+                file.outputStream().use { output -> input.copyHashed(output, digest, maxBytes) }
             } ?: throw IOException("Could not read the file")
+            if (imagesOnly) {
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeFile(file.path, bounds)
+                if (bounds.outWidth !in 1..16384 || bounds.outHeight !in 1..16384 ||
+                    bounds.outWidth.toLong() * bounds.outHeight > 64L * 1024 * 1024)
+                    throw IOException("Unsupported or oversized clipboard image.")
+            }
             StagedFile(file, name, type, digest.digest().hex()).also { pending?.add(it) }
         } catch (failure: Exception) {
             file.delete()

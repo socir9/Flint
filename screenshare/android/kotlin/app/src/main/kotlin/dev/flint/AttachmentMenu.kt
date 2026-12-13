@@ -39,7 +39,7 @@ import androidx.compose.ui.window.PopupProperties
 @Composable
 internal fun AttachmentMenu(
     expanded: Boolean, background: Color, outline: Color, foreground: Color, iconTint: Color,
-    onDismiss: () -> Unit, choose: (Array<String>) -> Unit
+    onDismiss: () -> Unit, paste: () -> Unit, choose: (Array<String>) -> Unit
 ) {
     val gap = with(LocalDensity.current) { 5.dp.roundToPx() }
     val rightToLeft = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -101,6 +101,8 @@ internal fun AttachmentMenu(
                 AttachmentMenuItem("Photo or video", R.drawable.flint_picture, foreground, iconTint, expanded) {
                     choose(arrayOf("image/*", "video/*"))
                 }
+                HorizontalDivider(color = outline.copy(alpha = 0.8f))
+                AttachmentMenuItem("Paste image", R.drawable.flint_paste, foreground, iconTint, expanded, paste)
                 HorizontalDivider(color = outline.copy(alpha = 0.8f))
                 AttachmentMenuItem("Other file", R.drawable.flint_file, foreground, iconTint, expanded) {
                     choose(arrayOf("*/*"))
