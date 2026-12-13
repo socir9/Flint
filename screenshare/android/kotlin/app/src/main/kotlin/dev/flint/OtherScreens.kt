@@ -301,6 +301,50 @@ private fun PanelHeading(title: String, description: String) {
 }
 
 @Composable
+private fun MessageAlerts(model: FlintModel) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val manager = context.getSystemService(android.app.NotificationManager::class.java)
+    var background by remember { mutableStateOf(model.backgroundMessages) }
+    var allowed by remember { mutableStateOf(manager.areNotificationsEnabled()) }
+    var importance by remember { mutableIntStateOf(0) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(context) {
+        allowed = manager.areNotificationsEnabled()
+        importance = manager.getNotificationChannel(MessageNotifier.CHANNEL)?.importance ?: 0
+        onPauseOrDispose { }
+    }
+    FlintPanel(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Background messages", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Switch(checked = background, onCheckedChange = {
+                    model.setBackgroundMessages(it)
+                    background = it
+                })
+            }
+            Text(when {
+                !allowed -> "Allow notifications in Android to receive message alerts."
+                importance == android.app.NotificationManager.IMPORTANCE_NONE -> "Message notifications are blocked in Android."
+                !background -> "Messages may be delayed when you leave Flint."
+                else -> "Keeps chat active while minimized, with a quiet ongoing notification. May use more battery."
+            }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            if (allowed && importance in 1 until android.app.NotificationManager.IMPORTANCE_HIGH) {
+                Text("For banners, enable pop-up alerts for Messages in Android.", fontSize = 13.sp)
+            }
+            OutlinedButton(onClick = {
+                val intent = android.content.Intent(if (allowed)
+                    android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
+                    else android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                if (allowed) intent.putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, MessageNotifier.CHANNEL)
+                if (intent.resolveActivity(context.packageManager) != null) context.startActivity(intent)
+                else context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.parse("package:${context.packageName}")))
+            }) { Text("Android notification settings") }
+        }
+    }
+}
+
+@Composable
 internal fun SettingsScreen(state: FlintState, model: FlintModel) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 24.dp),
@@ -308,6 +352,7 @@ internal fun SettingsScreen(state: FlintState, model: FlintModel) {
         Text("Settings", fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
         Text("Customize the appearance and devices for Flint.", color = colors.onSurfaceVariant, fontSize = 16.sp)
         Spacer(Modifier.height(14.dp))
+        MessageAlerts(model)
         Text("Appearance", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
         SettingSegments(ThemeMode.entries.map { it.name }, state.theme.ordinal) { model.changeTheme(ThemeMode.entries[it]) }
         FlintPanel(Modifier.fillMaxWidth()) {
