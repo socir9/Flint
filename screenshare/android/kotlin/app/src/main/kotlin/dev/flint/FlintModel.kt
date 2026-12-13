@@ -54,6 +54,7 @@ internal data class FlintState(
     val conversations: List<Conversation> = emptyList(), val active: Conversation? = null,
     val messages: List<ChatMessage> = emptyList(), val older: String = "", val loadingHistory: Boolean = false,
     val historyError: Boolean = false, val peerRead: PeerRead? = null, val peerTyping: Boolean = false, val delivered: MessagePosition? = null,
+    val share: IncomingShare? = null, val shareRecipient: String? = null, val shareError: String = "",
     val draft: Draft = Draft(), val sending: Set<String> = emptySet(), val importing: Set<String> = emptySet(),
     val search: List<SearchHit> = emptyList(), val searchTarget: String = "",
     val searchCursor: String = "", val searching: Boolean = false, val findingPeople: Boolean = false,
@@ -143,6 +144,7 @@ internal class FlintModel private constructor(
     private var friendRefreshJob: Job? = null
     private var searchRevision = 0
     private var mediaJob: Job? = null
+    private var shareJob: Job? = null
     private var callPoller: Job? = null
     private var callJoining: String? = null
     private var handledInvitation: String? = null
@@ -588,6 +590,7 @@ internal class FlintModel private constructor(
         val oldCall = current.call
         sounds.stop()
         handledInvitation = null
+        cancelShare()
         epoch++
         events?.cancel()
         history?.cancel()
@@ -770,7 +773,7 @@ internal class FlintModel private constructor(
         action {
             val pending = ArrayList<StagedFile>()
             try {
-                for (uri in uris.take(10 - current.draft.files.size)) pending += stageOne(uri)
+                for (uri in uris.take(10 - current.draft.files.size)) stageOne(uri, pending)
                 if (epoch != started || current.active?.id != active.id) return@action
                 draft(current.draft.copy(files = current.draft.files + pending, nonce = UUID.randomUUID().toString()))
                 pending.clear()
@@ -781,10 +784,10 @@ internal class FlintModel private constructor(
         }
     }
 
-    private suspend fun stageOne(uri: Uri): StagedFile = withContext(Dispatchers.IO) {
+    private suspend fun stageOne(uri: Uri, pending: MutableList<StagedFile>? = null, externalShare: Boolean = false) = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
         val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-            ?.use { if (it.moveToFirst()) it.getString(0) else null }?.take(255) ?: "Attachment"
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }?.substringAfterLast('/')?.substringAfterLast('\\')?.take(255)?.takeIf { it.isNotBlank() } ?: "Attachment"
         val providedType = resolver.getType(uri)
         val type = if (providedType.isNullOrBlank() || providedType == "application/octet-stream") {
             MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
@@ -795,9 +798,11 @@ internal class FlintModel private constructor(
         try {
             val digest = MessageDigest.getInstance("SHA-256")
             resolver.openInputStream(uri)?.use { input ->
-                file.outputStream().use { output -> input.copyHashed(output, digest, Long.MAX_VALUE) }
+                val limit = if (!externalShare) Long.MAX_VALUE
+                    else (directory.usableSpace - 64L * 1024 * 1024).coerceAtLeast(0L)
+                file.outputStream().use { output -> input.copyHashed(output, digest, limit) }
             } ?: throw IOException("Could not read the file")
-            StagedFile(file, name, type, digest.digest().hex())
+            StagedFile(file, name, type, digest.digest().hex()).also { pending?.add(it) }
         } catch (failure: Exception) {
             file.delete()
             throw failure
@@ -1002,15 +1007,83 @@ internal class FlintModel private constructor(
         refreshFriends()
     }
 
-    fun openConversation(person: Person) = action {
-        val started = epoch
+    private suspend fun resolveConversation(person: Person): Conversation {
         val existing = current.conversations.firstOrNull { it.person.id == person.id }
-        val conversation = existing ?: api.call("POST", "direct-conversations",
+        return existing ?: api.call("POST", "direct-conversations",
             JSONObject().put("participant_id", person.id)).let { Conversation(it.getString("id"), person) }
-        if (started != epoch) return@action
-        if (existing == null) current = current.copy(conversations = (listOf(conversation) + current.conversations).distinctBy(Conversation::id))
+    }
+
+    private fun showChat(conversation: Conversation) {
+        if (current.conversations.none { it.id == conversation.id })
+            current = current.copy(conversations = listOf(conversation) + current.conversations)
         select(conversation)
         page(Page.Chats)
+    }
+
+    fun openConversation(person: Person) = action {
+        val started = epoch
+        val conversation = resolveConversation(person)
+        if (started == epoch) showChat(conversation)
+    }
+
+    fun cancelShare() {
+        shareJob?.cancel()
+        shareJob = null
+        current = current.copy(share = null, shareRecipient = null, shareError = "")
+    }
+
+    fun receiveShare(share: IncomingShare?) {
+        cancelShare()
+        closeMedia()
+        notificationConversation = null
+        current = current.copy(share = share,
+            notice = if (share == null) "Share up to 10 readable files and 4,000 characters." else "")
+    }
+
+    fun shareWith(person: Person) {
+        val share = current.share ?: return
+        if (current.shareRecipient != null || current.user == null) return
+        current = current.copy(shareRecipient = person.id, shareError = "")
+        shareJob = viewModelScope.launch {
+            val pending = ArrayList<StagedFile>()
+            try {
+                val chat = resolveConversation(person)
+                if (current.share !== share) return@launch
+                fun targetDraft() = if (chat.id == current.active?.id) current.draft else drafts[chat.id] ?: Draft()
+                fun blocked(draft: Draft): String? = when {
+                    chat.id in current.sending || chat.id in current.importing -> "This chat is busy. Try again in a moment."
+                    draft.editing.isNotEmpty() || draft.files.any(StagedFile::recordedVoice) ->
+                        "Finish your edit or voice message in this chat first."
+                    draft.files.size + share.files.size > 10 -> "This draft would exceed 10 files."
+                    combinedText(draft.text, share.text).length > 4000 -> "This draft would exceed 4,000 characters."
+                    else -> null
+                }
+                blocked(targetDraft())?.let { current = current.copy(shareError = it); return@launch }
+                for (uri in share.files) stageOne(uri, pending, externalShare = true)
+                if (current.share !== share) return@launch
+                val original = targetDraft()
+                blocked(original)?.let { current = current.copy(shareError = it); return@launch }
+                showChat(chat)
+                draft(original.copy(text = combinedText(original.text, share.text),
+                    files = original.files + pending, nonce = UUID.randomUUID().toString()))
+                pending.clear()
+                current = current.copy(share = null, shareRecipient = null)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (current.share === share) current = current.copy(shareError =
+                    "Couldn’t open this share. Check the files and your connection.")
+            } finally {
+                pending.forEach { it.file.delete() }
+                if (current.share === share) current = current.copy(shareRecipient = null)
+            }
+        }
+    }
+
+    private fun combinedText(existing: String, added: String) = when {
+        added.isEmpty() -> existing
+        existing.isEmpty() || existing.endsWith("\n") -> existing + added
+        else -> "$existing\n$added"
     }
 
     fun findPeople(value: String) {

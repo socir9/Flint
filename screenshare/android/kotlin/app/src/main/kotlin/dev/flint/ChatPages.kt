@@ -268,7 +268,7 @@ private fun MediaSquare(name: String, file: Attachment?, model: FlintModel, pale
 }
 
 @Composable
-private fun ChatSearchField(value: String, edit: (String) -> Unit, placeholder: String) {
+internal fun ChatSearchField(value: String, edit: (String) -> Unit, placeholder: String) {
     val focus = LocalFocusManager.current
     OutlinedTextField(value, edit, Modifier.fillMaxWidth(), singleLine = true,
         placeholder = { Text(placeholder) },

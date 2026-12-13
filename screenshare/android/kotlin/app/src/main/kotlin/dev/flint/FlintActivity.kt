@@ -41,14 +41,21 @@ class FlintActivity : ComponentActivity() {
         shareTicket = savedInstanceState?.getString("shareCall")?.let { it to savedInstanceState.getLong("shareGeneration") }
         window.decorView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateDrawerRegion() }
         setContent { FlintApp(model, ::setDrawerEdge) }
-        if (savedInstanceState == null) openMessageNotification(intent)
-        startTestTone(intent)
+        if (savedInstanceState == null) handleLaunch(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         model.answerFromNotification()
+        handleLaunch(intent)
+    }
+
+    private fun handleLaunch(intent: Intent) {
+        if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE) {
+            model.receiveShare(readShare(intent, packageName))
+            return
+        }
         openMessageNotification(intent)
         startTestTone(intent)
     }

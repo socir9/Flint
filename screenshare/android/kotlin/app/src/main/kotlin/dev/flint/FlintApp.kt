@@ -123,7 +123,10 @@ internal fun FlintApp(model: FlintModel, setDrawerEdge: (Boolean) -> Unit) {
             Surface(Modifier.fillMaxSize(), color = scheme.background) {
                 Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                     if (state.restoring) CircularProgressIndicator(Modifier.align(Alignment.Center))
-                    else if (state.user == null) Credentials(state, model)
+                    else if (state.user == null) {
+                        Credentials(state, model)
+                        BackHandler(state.share != null) { model.cancelShare() }
+                    }
                     else SignedIn(state, model, setDrawerEdge)
                 }
             }
@@ -294,7 +297,15 @@ private fun SignedIn(state: FlintState, model: FlintModel, setDrawerEdge: (Boole
     LaunchedEffect(state.call) { if (state.call == null) callFullscreen = false }
     val pageState = rememberSaveableStateHolder()
     val snackbar = remember { SnackbarHostState() }
-    SideEffect { setDrawerEdge(!drawer.open && state.media == null) }
+    val share = state.share
+    LaunchedEffect(share) {
+        if (share != null) {
+            start = false
+            drawer.settle(false)
+            hideKeyboard()
+        }
+    }
+    SideEffect { setDrawerEdge(share == null && !drawer.open && state.media == null) }
     DisposableEffect(Unit) { onDispose { setDrawerEdge(false) } }
     LaunchedEffect(state.notice) {
         if (state.notice.isNotBlank()) {
@@ -356,7 +367,10 @@ private fun SignedIn(state: FlintState, model: FlintModel, setDrawerEdge: (Boole
             }
         }
     }
-    if (start) CallPicker(state, { start = false }) {
+    if (share != null) key(share) {
+        SharePicker(share, state, model)
+    }
+    if (start && share == null) CallPicker(state, { start = false }) {
         start = false
         model.startCall(it)
     }

@@ -90,7 +90,7 @@ internal fun Credentials(state: FlintState, model: FlintModel) {
                         if (compact) 68 else 102
                     } else if (compact) 78 else 112).dp),
                     fontSize = (if (!register) 30 else if (compact) 25 else 28).sp, fontWeight = FontWeight.SemiBold)
-                Text(if (register) "Connect, meet, and share with Flint." else "Connect, meet, and share — all in one place.",
+                Text(if (state.share != null) "Sign in to choose who to share with." else if (register) "Connect, meet, and share with Flint." else "Connect, meet, and share — all in one place.",
                     Modifier.fillMaxWidth().offset(y = (if (register) {
                         if (compact) 108 else 148
                     } else if (compact) 122 else 158).dp).padding(horizontal = 24.dp),
