@@ -174,6 +174,21 @@ pub struct Message {
     pub attachment: Option<Attachment>,
 }
 
+#[cfg(not(target_os = "android"))]
+fn notification_preview(message: &Message) -> (slint::SharedString, slint::SharedString) {
+    fn line(text: &str, limit: usize, fallback: &str) -> slint::SharedString {
+        let mut chars = text.trim().chars().map(|c| if c.is_control() { ' ' } else { c });
+        let mut preview: String = chars.by_ref().take(limit).collect();
+        if chars.next().is_some() {
+            preview.push('…');
+        }
+        let preview = preview.trim();
+        if preview.is_empty() { fallback.into() } else { preview.into() }
+    }
+    let fallback = if message.attachment.is_some() { "Attachment" } else { "Message" };
+    (line(&message.author, 80, "Flint"), line(&message.body, 240, fallback))
+}
+
 fn same_message_group(first: &Message, current: &Message) -> bool {
     if first.conversation != current.conversation
         || first.outgoing != current.outgoing
@@ -2974,10 +2989,22 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
                     }
                 }
                 let notify = state.should_notify(&event);
+                #[cfg(not(target_os = "android"))]
+                let preview = match &event {
+                    ChatEvent::MessageUpsert(message) if notify => Some(notification_preview(message)),
+                    _ => None,
+                };
                 if let Err(error) = state.receive(event) {
                     state.status = error;
-                } else if notify {
-                    app.invoke_chat_notification();
+                } else {
+                    #[cfg(not(target_os = "android"))]
+                    if let Some((sender, body)) = preview {
+                        app.invoke_chat_notification(sender, body);
+                    }
+                    #[cfg(target_os = "android")]
+                    if notify {
+                        app.invoke_chat_notification();
+                    }
                 }
                 updated = true;
             }
@@ -3268,8 +3295,7 @@ mod tests {
         );
     }
     #[cfg(not(target_os = "android"))]
-    #[test]
-    fn tail_append_keeps_published_rows_until_their_order_changes() {
+    fn headless_chat_window() -> AppWindow {
         use slint::platform::{
             software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
             Platform, WindowAdapter,
@@ -3282,7 +3308,39 @@ mod tests {
         }
 
         slint::platform::set_platform(Box::new(Headless)).unwrap();
-        let app = AppWindow::new().unwrap();
+        AppWindow::new().unwrap()
+    }
+
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn notification_delivers_incoming_text_once_after_acceptance() {
+        let app = headless_chat_window();
+        let runtime = setup(&app);
+        let received = Rc::new(RefCell::new(Vec::new()));
+        let observed = received.clone();
+        app.on_chat_notification(move |sender, body| {
+            observed.borrow_mut().push((sender.to_string(), body.to_string()));
+        });
+        let mut message = controller().backend.messages("alex")[0].clone();
+        message.id = 500;
+        message.author = "Ola".into();
+        message.body = "Cześć 😊".into();
+        message.outgoing = false;
+        message.edited = false;
+        for _ in 0..2 {
+            runtime.events.send(ChatEvent::MessageUpsert(message.clone())).unwrap();
+        }
+        message.conversation = "missing".into();
+        runtime.events.send(ChatEvent::MessageUpsert(message)).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(70));
+        slint::platform::update_timers_and_animations();
+        assert_eq!(&*received.borrow(), &[("Ola".to_string(), "Cześć 😊".to_string())]);
+    }
+
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn tail_append_keeps_published_rows_until_their_order_changes() {
+        let app = headless_chat_window();
         let mut state = controller();
         state.publish(&app);
 
@@ -3362,6 +3420,23 @@ mod tests {
         };
         assert_eq!(file.preview_kind(), "image");
         assert!(!file.path.is_file());
+    }
+    #[test]
+    #[cfg(not(target_os = "android"))]
+    fn notification_shows_sender_and_bounded_message_text() {
+        let mut message = controller().backend.messages("alex")[0].clone();
+        message.author = "Ola".into();
+        message.body = "  Cześć!\n<hej> & 😊\0".into();
+        let (sender, body) = notification_preview(&message);
+        assert_eq!(sender.as_str(), "Ola");
+        assert_eq!(body.as_str(), "Cześć! <hej> & 😊");
+        message.body = "🦀".repeat(241);
+        assert_eq!(notification_preview(&message).1.as_str(), format!("{}…", "🦀".repeat(240)));
+        message.body.clear();
+        message.attachment = Some(Attachment {
+            path: PathBuf::from("private/path"), name: "test".into(), bytes: 42, mime: String::new(),
+        });
+        assert_eq!(notification_preview(&message).1.as_str(), "Attachment");
     }
     #[test]
     fn notifications_only_play_for_new_incoming_messages() {

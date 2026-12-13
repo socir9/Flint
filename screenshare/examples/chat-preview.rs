@@ -142,7 +142,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     chat::emoji::setup_at(&app, emoji_path.clone());
     let notifications = Rc::new(std::cell::Cell::new(0));
     let count = notifications.clone();
-    app.on_chat_notification(move || count.set(count.get() + 1));
+    app.on_chat_notification(move |author, body| {
+        assert_eq!(author.as_str(), "sam");
+        assert_eq!(body.as_str(), "Notification check");
+        count.set(count.get() + 1);
+    });
     app.set_page(1);
     window.set_size(slint::LogicalSize::new(1200.0, 800.0));
     app.show()?;
