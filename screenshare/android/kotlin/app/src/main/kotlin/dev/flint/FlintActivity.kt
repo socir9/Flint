@@ -20,7 +20,9 @@ class FlintActivity : ComponentActivity() {
     private lateinit var calls: CallSession
     private var drawerEdge = false
     private var shareTicket: Pair<String, Long>? = null
-    private val alertPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private val alertPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        model.syncBackgroundMessages()
+    }
     val isRtcPreviewVisible: Boolean
         get() = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
             model.state.value.let { it.page == Page.Home && it.call != null && it.media == null }
@@ -90,6 +92,13 @@ class FlintActivity : ComponentActivity() {
     }
 
     override fun onStart() { super.onStart(); calls.visibility(this, true); model.setForeground(true) }
+    override fun onResume() {
+        super.onResume()
+        if (model.state.value.user != null) {
+            offerIncomingCallAlerts()
+            model.syncBackgroundMessages()
+        }
+    }
     override fun onStop() { model.setForeground(false); calls.visibility(this, false); super.onStop() }
     override fun onDestroy() { tone?.release(); tone = null; calls.detach(this, isFinishing); super.onDestroy() }
 

@@ -21,11 +21,11 @@ internal class MessageNotifier(private val context: Context) {
     private val active = mutableSetOf<String>()
 
     init {
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Messages", NotificationManager.IMPORTANCE_DEFAULT))
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Messages", NotificationManager.IMPORTANCE_HIGH))
     }
 
-    fun show(conversation: String, sender: String?) {
-        if (!manager.areNotificationsEnabled()) return
+    fun show(conversation: String, sender: String?): Boolean {
+        if (!enabled(context)) return false
         val open = Intent(context, FlintActivity::class.java)
             .setData(Uri.Builder().scheme("flint").authority("notification").appendPath(conversation).build())
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -46,8 +46,9 @@ internal class MessageNotifier(private val context: Context) {
         try {
             manager.notify(conversation, ID, notification)
             active.add(conversation)
+            return true
         } catch (_: SecurityException) {
-            // Permission may be revoked between checking and posting.
+            return false // Permission may be revoked between checking and posting.
         }
     }
 
@@ -65,7 +66,14 @@ internal class MessageNotifier(private val context: Context) {
 
     companion object {
         const val CONVERSATION = "dev.flint.notification.conversation"
-        private const val CHANNEL = "flint_messages"
+        const val CHANNEL = "flint_messages"
+
+        fun enabled(context: Context): Boolean {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            val channel = manager.getNotificationChannel(CHANNEL) ?: return false
+            return manager.areNotificationsEnabled() && channel.importance != NotificationManager.IMPORTANCE_NONE
+        }
+
         private const val ID = 1802
 
         internal fun messageTag(id: Int, channel: String?, tag: String?): String? =
