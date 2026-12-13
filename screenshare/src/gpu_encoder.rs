@@ -7,6 +7,7 @@ use libwebrtc::{
 };
 use std::{
     process::Stdio,
+    sync::Arc,
     time::{Duration, Instant},
 };
 use tokio::{
@@ -140,7 +141,7 @@ impl Ivf {
 }
 fn av1_keyframe(bytes: &[u8]) -> bool {
     // A new coded sequence carries its sequence header OBU. The encoder emits
-    // one with every GOP, and a PLI restarts it with current parameters.
+    // one with every GOP.
     let mut at = 0;
     let mut sequence = false;
     let mut picture = false;
@@ -190,9 +191,24 @@ fn is_keyframe(bytes: &[u8], codec: Codec) -> bool {
         keyframe(bytes, codec == Codec::Hevc)
     }
 }
+// FFmpeg is configured with a one-second GOP. Restarting it on every
+// request can block the frame pump longer than waiting for the next key.
+// Keep rate changes independent, including the initial bandwidth estimate.
+fn restart_due(
+    key_requested: bool,
+    rate_changed: bool,
+    since_restart: Duration,
+    since_key: Duration,
+) -> bool {
+    let warmed = since_restart >= Duration::from_millis(300);
+    let missed_gop = since_key >= Duration::from_millis(1100);
+    (key_requested && warmed && (missed_gop || rate_changed))
+        || (rate_changed && since_restart >= Duration::from_secs(2))
+}
+
 struct Running {
     child: tokio::process::Child,
-    raw: mpsc::Sender<Vec<u8>>,
+    raw: mpsc::Sender<Arc<Vec<u8>>>,
     units: mpsc::Receiver<Vec<u8>>,
 }
 impl Drop for Running {
@@ -308,7 +324,7 @@ async fn launch(
     let mut child = cmd.spawn().ok()?;
     let mut stdin = child.stdin.take()?;
     let mut stdout = child.stdout.take()?;
-    let (raw, mut frames) = mpsc::channel::<Vec<u8>>(2);
+    let (raw, mut frames) = mpsc::channel::<Arc<Vec<u8>>>(2);
     let (tx, units) = mpsc::channel(4);
     let writer_cancel = cancel.clone();
     tokio::spawn(async move {
@@ -348,9 +364,10 @@ async fn launch(
     let mut running = Running { child, raw, units };
     // A second AUD closes the first access unit. Both are the same consented
     // initial frame; no desktop is opened by the encoder itself.
-    running.raw.send(first.to_vec()).await.ok()?;
-    running.raw.send(first.to_vec()).await.ok()?;
-    running.raw.send(first.to_vec()).await.ok()?;
+    let first = Arc::new(first.to_vec());
+    for _ in 0..3 {
+        running.raw.send(Arc::clone(&first)).await.ok()?;
+    }
     let packet = tokio::select! {biased;_=cancel.cancelled()=>return None,r=tokio::time::timeout(Duration::from_secs(4),running.units.recv())=>r.ok().flatten()?};
     if !is_keyframe(&packet, codec) {
         return None;
@@ -445,7 +462,7 @@ impl Encoder {
             let worker_cancel = cancel.clone();
             let worker_name = name.clone();
             let worker_device = device;
-            let mut last_frame = first.to_vec();
+            let mut last_frame = Arc::new(first.to_vec());
             tokio::spawn(async move {
                 while !*active.borrow() {
                     if tokio::select! {biased;_=worker_cancel.cancelled()=>true,r=active.changed()=>r.is_err()}
@@ -457,6 +474,7 @@ impl Encoder {
                 let mut bitrate = bitrate;
                 let bitrate_ceiling = bitrate;
                 let mut restarted = Instant::now();
+                let mut last_key = restarted;
                 let mut pending_key = false;
                 let mut pending_rate = bitrate;
                 let mut controls = tokio::time::interval(Duration::from_millis(100));
@@ -464,6 +482,7 @@ impl Encoder {
                     if let Some(bytes) = packet.take() {
                         let key = is_keyframe(&bytes, codec);
                         if key {
+                            last_key = Instant::now();
                             pending_key = false;
                         }
                         let frame = EncodedVideoFrame {
@@ -505,8 +524,7 @@ impl Encoder {
                                 }
                             }
                             let changed = pending_rate.abs_diff(bitrate) > bitrate / 4;
-                            if (pending_key && restarted.elapsed() > Duration::from_millis(300))
-                                || (changed && restarted.elapsed() > Duration::from_secs(2)) {
+                            if restart_due(pending_key, changed, restarted.elapsed(), last_key.elapsed()) {
                                 let _ = running.child.kill().await;
                                 let _ = running.child.wait().await;
                                 match launch(&worker_name, codec, width, height, fps, pending_rate,
@@ -524,9 +542,9 @@ impl Encoder {
                         },
                         raw = frames.recv() => match raw {
                             Some(raw) => {
-                                last_frame = raw;
+                                last_frame = Arc::new(raw);
                                 if let Ok(slot) = running.raw.try_reserve() {
-                                    slot.send(last_frame.clone());
+                                    slot.send(Arc::clone(&last_frame));
                                 }
                             }
                             None => break,
@@ -548,6 +566,26 @@ impl Encoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn key_request_near_next_gop_keeps_encoder_alive_but_stalls_and_rate_changes_recover() {
+        let age = Duration::from_secs(5);
+        assert!(!restart_due(true, false, age, Duration::from_millis(910)));
+        assert!(restart_due(true, false, age, Duration::from_millis(1100)));
+        assert!(!restart_due(false, false, age, age));
+        assert!(restart_due(false, true, age, Duration::ZERO));
+        assert!(restart_due(
+            true,
+            true,
+            Duration::from_millis(350),
+            Duration::ZERO
+        ));
+        assert!(!restart_due(
+            true,
+            true,
+            Duration::from_millis(50),
+            Duration::ZERO
+        ));
+    }
     #[test]
     fn annex_b_preserves_headers_and_handles_split_delimiters() {
         let bytes = [

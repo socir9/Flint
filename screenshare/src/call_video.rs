@@ -36,7 +36,10 @@ pub(crate) fn setup(app: &AppWindow, hub: Arc<backend::Hub>) {
             if let Some(rtc) = rtc {
                 #[cfg(target_os = "android")]
                 rtc.poll_video();
+                #[cfg(target_os = "android")]
                 let frame = rtc.remote.lock().unwrap().take();
+                #[cfg(not(target_os = "android"))]
+                let frame = rtc.take_remote_frame();
                 if let Some(frame) = frame {
                     app.set_call_remote_frame(backend::frame_image(frame));
                 }

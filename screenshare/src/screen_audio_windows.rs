@@ -1,6 +1,6 @@
 use super::{policy::*, *};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::HashMap,
     mem::ManuallyDrop,
     sync::mpsc as sync,
     time::{Duration, Instant},
@@ -37,7 +37,7 @@ impl Drop for Com {
 struct Input {
     client: IAudioClient,
     capture: IAudioCaptureClient,
-    pending: VecDeque<i16>,
+    pending: StreamPcm,
 }
 impl Drop for Input {
     fn drop(&mut self) {
@@ -108,7 +108,7 @@ unsafe fn open(pid: u32) -> windows::core::Result<Input> {
     Ok(Input {
         client,
         capture,
-        pending: VecDeque::new(),
+        pending: StreamPcm::default(),
     })
 }
 unsafe fn processes() -> windows::core::Result<HashMap<u32, Process>> {
@@ -170,9 +170,10 @@ impl Input {
                 .GetBuffer(&mut ptr, &mut frames, &mut flags, None, None)?;
             if flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 || ptr.is_null() {
                 self.pending
+                    .samples
                     .extend(std::iter::repeat_n(0, frames as usize * 2));
             } else {
-                self.pending.extend(std::slice::from_raw_parts(
+                self.pending.samples.extend(std::slice::from_raw_parts(
                     ptr.cast::<i16>(),
                     frames as usize * 2,
                 ));
@@ -211,6 +212,7 @@ pub fn capture(
     let mut inputs: HashMap<u32, Input> = HashMap::new();
     let mut refresh = Instant::now();
     let _ = ready.send(Ok(()));
+    let mut clock = MixClock::new(Instant::now());
     while !stop.is_cancelled() && !tx.is_closed() {
         let tick = Instant::now();
         let refresh_inputs = tick >= refresh;
@@ -229,7 +231,7 @@ pub fn capture(
             }
         }
         inputs.retain(|_, input| unsafe { input.read() }.is_ok());
-        let _ = tx.try_send(mix(inputs.values_mut().map(|v| &mut v.pending)));
-        std::thread::sleep(Duration::from_millis(10).saturating_sub(tick.elapsed()));
+        let _ = tx.try_send(mix(inputs.values_mut().filter_map(|v| v.pending.ready())));
+        std::thread::sleep(clock.advance(Instant::now()));
     }
 }

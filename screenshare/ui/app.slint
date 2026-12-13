@@ -11,7 +11,7 @@ import "fonts/FlintTextEmoji.ttf";
 import "fonts/FlintUI-Regular.ttf";
 import "fonts/FlintUI-Medium.ttf";
 import "fonts/FlintUI-SemiBold.ttf";
-import { Theme, Action, NavItem, ThemeChoice, ThemedScroll, DeviceCard, MotionEntrance, MotionBackdrop } from "widgets.slint";
+import { TimedNotice, Theme, Action, NavItem, ThemeChoice, ThemedScroll, DeviceCard, MotionEntrance, MotionBackdrop } from "widgets.slint";
 import { ChatPanel, ChatContact, ChatMessage, ChatAttachment, ChatReaction, AddFriendDialog, FriendRequestsDialog, FileDropRegion, ChatSelection, ChatTextSpan } from "chat.slint";
 import { ProfilePage, ProfilePill, ProfileAccountDialog, ProfileColorDialog, ProfileRendering } from "profile.slint";
 import { CallingScreen } from "calling.slint";
@@ -159,6 +159,13 @@ export component AppWindow inherits Window {
     in property <string> call-duration: "00:00";
     in property <bool> call-remote-sharing: false;
     in property <string> call-screen-error;
+    screen-notice := TimedNotice { message: root.call-screen-error; }
+    out property <string> visible-screen-error: screen-notice.text;
+    call-notice := TimedNotice { message: root.calling-feedback; }
+    dialog-notice := TimedNotice { message: root.call-active ? "" : root.call-status; }
+    result-notice := TimedNotice { message: root.call-result; }
+    device-notice := TimedNotice { message: root.device-status; }
+    profile-notice := TimedNotice { message: root.profile-feedback; }
     in-out property <bool> call-muted: false;
     in-out property <string> call-capture-status: "";
     in-out property <bool> call-camera: false;
@@ -484,20 +491,20 @@ export component AppWindow inherits Window {
                 }
                 clicked => { root.notice = "Joining meetings is not available yet."; }
             }
-            Text { y: 346px; opacity: self.text == "" ? 0 : 1; animate opacity { duration: 120ms; } width: parent.width; text: root.call-result != "" ? root.call-result : root.notice; color: Theme.muted; font-size: 13px; horizontal-alignment: center; wrap: word-wrap; }
+            Text { y: 346px; opacity: self.text == "" ? 0 : 1; animate opacity { duration: 120ms; } width: parent.width; text: result-notice.text != "" ? result-notice.text : root.notice; color: Theme.muted; font-size: 13px; horizontal-alignment: center; wrap: word-wrap; }
         }
         if root.page == 0 && root.call-active: CallingScreen {
             x: 0px; y: 0px; width: parent.width; height: parent.height;
             contact: root.call-peer; wave-phase: root.call-wave-phase;
             connected: root.call-connected; connection-status: root.call-status; duration: root.call-duration;
-            remote-sharing: root.call-remote-sharing; screen-error: root.call-screen-error;
+            remote-sharing: root.call-remote-sharing; screen-error: root.visible-screen-error;
             remote-frame: root.call-remote-frame;
             muted <=> root.call-muted; camera <=> root.call-camera; sharing <=> root.call-sharing;
             sharing-toggled => { root.call-sharing-toggled(); }
             camera-toggled => { root.call-camera-toggled(); }
             local-preview: root.call-local-preview; preview-status: root.call-local-preview-status;
             developer-options: root.developer-options; diagnostics: root.call-stream-diagnostics; share-summary: root.call-share-summary;
-            feedback: root.call-capture-status == "" ? root.calling-feedback : root.call-capture-status + (root.calling-feedback == "" ? "" : "\n" + root.calling-feedback);
+            feedback: root.call-capture-status == "" ? call-notice.text : root.call-capture-status + (call-notice.text == "" ? "" : "\n" + call-notice.text);
             fullscreen: root.call-fullscreen; fullscreen-toggled => { root.call-fullscreen-toggled(); }
             volumes-open <=> root.call-volumes-open;
             screen-volume <=> root.call-screen-volume; voice-volume <=> root.call-voice-volume;
@@ -580,7 +587,7 @@ export component AppWindow inherits Window {
             picture: root.profile-picture; small-picture: root.profile-small-picture; has-picture: root.profile-has-picture; background-picture: root.profile-background-picture;
             style: root.profile-style; palette: root.profile-palette; primary: root.profile-primary; secondary: root.profile-secondary;
             status: root.profile-status; email: root.profile-email; username-count: root.profile-name-count; username-valid: root.profile-name-valid;
-            picker-busy: root.profile-picker-busy; feedback: root.profile-feedback; stacked: root.profile-stacked;
+            picker-busy: root.profile-picker-busy; feedback: profile-notice.text; stacked: root.profile-stacked;
             username-edited(value) => { root.profile-name-edited(value); }
             choose-picture => { root.profile-choose-picture(); }
             remove-picture => { root.profile-remove-picture(); }
@@ -681,7 +688,7 @@ export component AppWindow inherits Window {
                         Text { x: 0px; y: 0px; width: parent.width; height: parent.height; text: root.devices-loading ? "Finding devices…" : "Refresh devices"; color: Theme.accent; font-size: 14px; vertical-alignment: center; horizontal-alignment: center; }
                         clicked => { root.refresh-devices(); }
                     }
-                    Text { x: 0px; y: 1752px + root.sidebar-settings-height + root.output-height + 16px; width: parent.width; text: root.device-status; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+                    Text { x: 0px; y: 1752px + root.sidebar-settings-height + root.output-height + 16px; width: parent.width; text: device-notice.text; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
                     Rectangle { x: 0px; y: 1812px + root.sidebar-settings-height + root.output-height + 16px; width: parent.width; height: 1px; background: Theme.line; }
                     Text { x: 0px; y: 1844px + root.sidebar-settings-height + root.output-height + 16px; text: "Capture"; color: Theme.text; font-size: 19px; font-weight: 600; }
                     Text { x: 0px; y: 1876px + root.sidebar-settings-height + root.output-height + 16px; width: parent.width; text: "Choose your default video and audio quality."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
@@ -866,7 +873,7 @@ export component AppWindow inherits Window {
         width: parent.width; height: parent.height; sidebar-width: sidebar.width;
         contacts: root.call-contacts; search <=> root.call-search;
         selected-id: root.call-selected-id; selected-name: root.call-selected-name;
-        can-call: root.call-can-start; status: root.call-status;
+        can-call: root.call-can-start; status: dialog-notice.text;
         searched(value) => { root.call-searched(value); }
         selected(id) => { root.call-selected(id); }
         call(id) => { root.call-requested(id); }
@@ -920,7 +927,7 @@ export component AppWindow inherits Window {
     if (root.incoming-call-id != "" || root.incoming-preview) && !root.login-visible: IncomingCall {
         width: parent.width; height: parent.height;
         contact: root.incoming-preview && root.incoming-call-id == "" ? {id:"preview", name:root.profile-preview-name, presence:"online", avatar:root.profile-picture, unread:0} : root.incoming-contact;
-        size-percent: root.incoming-size-percent; preview: root.incoming-preview && root.incoming-call-id == ""; error: root.call-status;
+        size-percent: root.incoming-size-percent; preview: root.incoming-preview && root.incoming-call-id == ""; error: dialog-notice.text;
         accept => { if root.incoming-call-id != "" { root.incoming-call-accepted(); } else { root.incoming-preview = false; } }
         decline => { if root.incoming-call-id != "" { root.incoming-call-declined(); } else { root.incoming-preview = false; } }
     }
