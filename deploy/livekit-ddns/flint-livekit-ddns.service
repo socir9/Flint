@@ -1,0 +1,10 @@
+[Unit]
+Description=Align Flint LiveKit media address with ghostdrive.zapto.org when idle
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.local/share/flint-livekit-ddns
+ExecStart=/usr/bin/python3 -I %h/.local/share/flint-livekit-ddns/watch.py --apply
+TimeoutStartSec=150
+UMask=0077
+NoNewPrivileges=yes

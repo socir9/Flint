@@ -160,3 +160,27 @@ relay-only audio and reconnect checks can use a separate coturn test instance.
 The backend test image copies the Node executable from a digest-pinned Node image
 for local Pyright. npm and its package tree are not part of that image. To run Pyright
 outside Docker, install a compatible Node runtime separately.
+
+### Flint LiveKit DDNS monitor
+
+The optional Linux user timer in `deploy/livekit-ddns` checks the current LiveKit
+startup address against the single public IPv4 record of ghostdrive.zapto.org.
+Use Python 3.11+, an existing Docker operator account with a persistent user
+manager, and the production service names used in `watch.py`. Do not grant the
+application container access to the Docker socket. Keep state outside Git.
+
+Install watch.py in a private directory `~/.local/share/flint-livekit-ddns`
+and the service and timer in `~/.config/systemd/user`. Preserve existing units
+and the state file before changing versions. Run
+`python3 -I ~/.local/share/flint-livekit-ddns/watch.py` to check without restarting.
+After verifying the deployment, use `systemctl --user daemon-reload` and
+`systemctl --user enable --now flint-livekit-ddns.timer`. Check the service
+journal. To revert, disable the timer with `systemctl --user disable --now
+flint-livekit-ddns.timer`, restore any previous units and reload the user manager.
+
+Only --apply permits a restart. Two observations at least 30 seconds apart,
+a successful HTTPS response on 9447, no live participants and no ringing or
+accepted calls are required. The check is not a call-admission lock. A new
+call could arrive during handoff. A failed refresh has a 30-minute cooldown.
+Keep rtc.use_external_ip enabled. DNS changes alone cannot repair missing
+port forwards or provide relay service.
