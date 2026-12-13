@@ -7,6 +7,10 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.MediaStore
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
@@ -51,6 +55,47 @@ class IncomingShareTest {
         assertNull(read(text("caption").putExtra(Intent.EXTRA_STREAM, Uri.parse("content://${app.packageName}.updates/x"))))
         assertNull(read(Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM,
             ArrayList((1..11).map { Uri.parse("content://gallery/$it") }))))
+    }
+
+    @Test @SdkSuppress(minSdkVersion = 29)
+    fun clipboardImagesKeepTextAndWaitForSend() {
+        val resolver = app.contentResolver
+        val uri = checkNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "Pasted.png")
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+        }))
+        val model = FlintModel(app, FlintState(user = Person("me","alex","Alex","",""),
+            restoring = false, page = Page.Chats, active = chat, conversations = listOf(chat)))
+        try {
+            val image = Bitmap.createBitmap(80, 60, Bitmap.Config.ARGB_8888)
+            resolver.openOutputStream(uri)!!.use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            val clipboard = object : Clipboard {
+                override suspend fun getClipEntry() = ClipEntry(ClipData.newUri(resolver, "photo", uri))
+                override suspend fun setClipEntry(clipEntry: ClipEntry?) = error("Unexpected clipboard write")
+                override val nativeClipboard: android.content.ClipboardManager get() = error("No host clipboard")
+            }
+            compose.setContent {
+                CompositionLocalProvider(LocalClipboard provides clipboard) { FlintApp(model) {} }
+            }
+            compose.onNode(hasSetTextAction()).performTextInput("caption")
+            compose.waitUntil(5000) { model.state.value.draft.text == "caption" }
+            compose.onNodeWithContentDescription("Attach files").performClick()
+            compose.onNodeWithText("Paste image").assertIsDisplayed()
+            compose.runOnIdle {
+                model.pasteImages(ClipData.newRawUri("unsafe", Uri.parse("file:///private.jpg")))
+                assertTrue(model.state.value.draft.files.isEmpty())
+            }
+            compose.onNodeWithText("Paste image").performClick()
+            compose.waitUntil(5000) { model.state.value.draft.files.size == 1 }
+            val state = model.state.value
+            assertEquals("caption", state.draft.text)
+            assertTrue(state.messages.isEmpty() && state.sending.isEmpty())
+            assertTrue(resolver.openInputStream(uri)!!.use { it.readBytes() }
+                .contentEquals(state.draft.files.single().file.readBytes()))
+        } finally {
+            model.state.value.draft.files.forEach { it.file.delete() }
+            resolver.delete(uri, null, null)
+        }
     }
 
     @Test fun searchAndAppendLinkWithoutSending() {

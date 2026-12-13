@@ -30,7 +30,13 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.content.contentReceiver
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.maxLength
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -554,10 +560,13 @@ internal fun timeLabel(time: String): String = runCatching {
         .format(DateTimeFormatter.ofPattern("HH:mm"))
 }.getOrDefault("")
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Composer(state: FlintState, model: FlintModel, palette: ChatPalette) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
+    val clipboard = androidx.compose.ui.platform.LocalClipboard.current
+    val pasteScope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), model::stage)
     var attach by remember { mutableStateOf(false) }
     var recording by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
@@ -643,7 +652,13 @@ private fun Composer(state: FlintState, model: FlintModel, palette: ChatPalette)
                         }
                     }
                     AttachmentMenu(attach && canAttach, palette.field, palette.line, palette.foreground, palette.muted,
-                        onDismiss = { attach = false }, choose = { mimeTypes ->
+                        onDismiss = { attach = false }, paste = {
+                            attach = false
+                            pasteScope.launch {
+                                val clip = try { clipboard.getClipEntry()?.clipData } catch (_: SecurityException) { null }
+                                if (model.state.value.active?.id == state.active?.id) model.pasteImages(clip)
+                            }
+                        }, choose = { mimeTypes ->
                             attach = false
                             picker.launch(mimeTypes)
                         })
@@ -654,11 +669,31 @@ private fun Composer(state: FlintState, model: FlintModel, palette: ChatPalette)
                 Row(Modifier.weight(1f).heightIn(min = 44.dp).background(palette.field, shape)
                     .border(1.dp, fieldBorder, shape).padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    BasicTextField(draft.text, model::type, Modifier.weight(1f).onFocusChanged { focused = it.hasFocus },
-                        minLines = 1, maxLines = 6, textStyle = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, color = palette.foreground),
+                    val field = remember(state.active?.id, draft.editing) { TextFieldState(draft.text) }
+                    LaunchedEffect(field) {
+                        snapshotFlow { field.text.toString() }.collect { value ->
+                            val current = model.state.value
+                            if (current.active?.id == state.active?.id && current.draft.editing == draft.editing)
+                                model.type(value)
+                        }
+                    }
+                    LaunchedEffect(field, draft.text) {
+                        if (field.text.toString() != draft.text) field.setTextAndPlaceCursorAtEnd(draft.text)
+                    }
+                    BasicTextField(field, Modifier.weight(1f).onFocusChanged { focused = it.hasFocus }
+                        .contentReceiver { content ->
+                            val clip = content.clipEntry.clipData
+                            if (!clip.description.hasMimeType("image/*")) content
+                            else {
+                                if (canAttach) model.pasteImages(clip, content)
+                                null
+                            }
+                        },
+                        inputTransformation = InputTransformation.maxLength(4000),
+                        lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6), textStyle = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, color = palette.foreground),
                         cursorBrush = SolidColor(colors.primary), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions(onSend = { if (canSend) model.send() }),
-                        decorationBox = { input ->
+                        onKeyboardAction = { if (canSend) model.send() },
+                        decorator = { input ->
                             Box {
                                 if (draft.text.isEmpty()) Text("Message…",
                                     fontSize = 17.sp, color = palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
