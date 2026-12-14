@@ -234,6 +234,7 @@ enum Command {
     Profile(Value),
     RespondFriend { id: Uuid, accept: bool },
     Video(Option<screenshare::rtc::VideoSettings>),
+    ScreenAudio { enabled: bool, bitrate: u64 },
 }
 #[derive(Default)]
 struct HistoryCursor {
@@ -2495,6 +2496,14 @@ impl Hub {
                     rtc.stop_video().await;
                 }
             }
+            Command::ScreenAudio { enabled, bitrate } => {
+                #[cfg(not(target_os = "android"))]
+                if let Some(rtc) = self.rtc() {
+                    rtc.set_screen_audio(enabled, bitrate).await?;
+                }
+                #[cfg(target_os = "android")]
+                let _ = (enabled, bitrate);
+            }
         }
         Ok(())
     }
@@ -3882,6 +3891,13 @@ impl ChatBackend for ChatAdapter {
             rtc.set_receive_volumes(screen, voice);
         }
         Ok(())
+    }
+    fn set_screen_audio(&mut self, _contact: &str, enabled: bool, bitrate: u64) -> Result<(), String> {
+        self.hub.queue_at(
+            self.epoch,
+            self.generation,
+            Command::ScreenAudio { enabled, bitrate },
+        )
     }
     fn end_call(&mut self, contact: &str) -> Result<(), String> {
         let intent = self.hub.allowed_call.lock().unwrap().take();

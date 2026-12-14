@@ -196,6 +196,7 @@ export component AppWindow inherits Window {
     private property <length> output-height: root.output-supported ? 174px : 0px;
     callback refresh-devices();
     callback capture-settings-changed();
+    callback capture-audio-toggled(bool);
     callback audio-settings-changed();
     callback camera-selected(int);
     callback microphone-check-toggled();
@@ -722,7 +723,7 @@ export component AppWindow inherits Window {
                             label: "Capture audio"; accessible-role: checkbox; accessible-checked: root.capture-audio;
                             border-radius: 16px; background: root.capture-audio ? Theme.accent : Theme.muted.with-alpha(0.22); animate background { duration: 125ms; }
                             Rectangle { x: root.capture-audio ? 29px : 3px; y: 3px; width: 26px; height: 26px; border-radius: 13px; background: root.capture-audio ? Theme.on-accent : Theme.muted; animate background { duration: 125ms; } animate x { duration: 140ms; } }
-                            clicked => { root.capture-audio = !root.capture-audio; root.capture-settings-changed(); }
+                            clicked => { root.capture-audio = !root.capture-audio; root.capture-settings-changed(); root.capture-audio-toggled(root.capture-audio); }
                         }
                     }
                     DeviceCard {

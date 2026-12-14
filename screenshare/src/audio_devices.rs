@@ -155,6 +155,27 @@ pub fn default_source() -> Result<String, String> {
     Ok(id)
 }
 
+/// Prefer the exact requested source, then the current system default. A
+/// disconnected headset must not leave the call with a dead microphone.
+#[cfg(any(target_os = "linux", test))]
+fn preferred<'a>(
+    wanted: &str,
+    default: &str,
+    available: &'a [InputDevice],
+) -> Option<(&'a InputDevice, bool)> {
+    let wanted = if wanted.is_empty() { default } else { wanted };
+    available
+        .iter()
+        .find(|device| device.id == wanted)
+        .map(|device| (device, false))
+        .or_else(|| {
+            available
+                .iter()
+                .find(|device| device.id == default)
+                .map(|device| (device, true))
+        })
+}
+
 #[cfg(target_os = "linux")]
 pub fn pulse_input(wanted: &str) -> Result<InputDevice, String> {
     let devices = pulse_inputs()?;
@@ -162,6 +183,25 @@ pub fn pulse_input(wanted: &str) -> Result<InputDevice, String> {
     devices
         .into_iter()
         .find(|d| d.id == id)
+        .ok_or_else(|| "Selected microphone unavailable. Refresh devices.".into())
+}
+
+/// Resolve a microphone for a live call. The second value reports that the
+/// requested source disappeared and the system default is being used instead.
+#[cfg(target_os = "linux")]
+pub fn pulse_input_or_default(wanted: &str) -> Result<(InputDevice, bool), String> {
+    let devices = pulse_inputs()?;
+    let default = default_source().unwrap_or_default();
+    let wanted = if wanted.is_empty() {
+        if default.is_empty() {
+            return Err("No default microphone is available.".into());
+        }
+        default.clone()
+    } else {
+        wanted.to_owned()
+    };
+    preferred(&wanted, &default, &devices)
+        .map(|(device, fallback)| (device.clone(), fallback))
         .ok_or_else(|| "Selected microphone unavailable. Refresh devices.".into())
 }
 
@@ -186,6 +226,26 @@ mod tests {
         );
         assert_eq!(devices[1].name, "Built-in Audio");
         assert_eq!(requested_input("usb2", &devices).unwrap(), "usb2");
+    }
+
+    #[test]
+    fn missing_requested_microphone_falls_back_to_the_system_default() {
+        let devices = [
+            InputDevice { id: "usb".into(), name: "USB".into() },
+            InputDevice { id: "internal".into(), name: "Built-in".into() },
+        ];
+        assert_eq!(preferred("usb", "internal", &devices).unwrap().0.id, "usb");
+        assert_eq!(preferred("usb", "internal", &devices).unwrap().1, false);
+        // Unplugged headset: keep the saved preference out of the call, but
+        // capture from the current default instead of going silent.
+        let (device, fallback) = preferred("headset", "internal", &devices).unwrap();
+        assert_eq!(device.id, "internal");
+        assert!(fallback);
+        // Empty preference already means the default, so it is not a fallback.
+        let (device, fallback) = preferred("", "internal", &devices).unwrap();
+        assert_eq!(device.id, "internal");
+        assert!(!fallback);
+        assert!(preferred("headset", "missing", &devices).is_none());
     }
 
     #[test]

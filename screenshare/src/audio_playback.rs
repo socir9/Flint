@@ -16,21 +16,78 @@ pub fn scale_pcm(samples: &[i16], gain: f32, output: &mut Vec<u8>) {
 
 /// The desktop has one selected output for all incoming voice and share tracks.
 /// Existing players subscribe so a settings change also interrupts a blocked write.
-static OUTPUT: std::sync::LazyLock<tokio::sync::watch::Sender<String>> =
-    std::sync::LazyLock::new(|| tokio::sync::watch::channel(String::new()).0);
+/// The resolved sink is kept separately: "System default" must follow a new
+/// default sink (for example headphones plugged in during a call).
+#[derive(Clone, PartialEq)]
+struct Route {
+    requested: String,
+    resolved: String,
+}
+
+static OUTPUT: std::sync::LazyLock<tokio::sync::watch::Sender<Route>> =
+    std::sync::LazyLock::new(|| {
+        tokio::sync::watch::channel(Route {
+            requested: String::new(),
+            resolved: String::new(),
+        })
+        .0
+    });
+
+fn resolved(requested: &str, default: &str) -> String {
+    if requested.is_empty() {
+        default.to_owned()
+    } else {
+        requested.to_owned()
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn default_sink() -> String {
+    crate::process::command("pactl")
+        .arg("get-default-sink")
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .map(|name| name.trim().to_owned())
+        .unwrap_or_default()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn default_sink() -> String {
+    String::new()
+}
 
 pub fn set_output(id: String) {
+    let resolved = resolved(&id, &default_sink());
     OUTPUT.send_if_modified(|old| {
-        if *old == id {
+        if old.requested == id && old.resolved == resolved {
             return false;
         }
-        *old = id;
+        old.requested = id;
+        old.resolved = resolved;
+        true
+    });
+}
+
+/// Re-resolve "System default" after a hotplug. An explicitly selected device
+/// keeps its identity until the user chooses another one.
+pub fn refresh_output() {
+    if !OUTPUT.borrow().requested.is_empty() {
+        return;
+    }
+    let resolved = default_sink();
+    OUTPUT.send_if_modified(|old| {
+        if old.resolved == resolved {
+            return false;
+        }
+        old.resolved = resolved;
         true
     });
 }
 
 pub fn output() -> String {
-    OUTPUT.borrow().clone()
+    OUTPUT.borrow().requested.clone()
 }
 
 #[cfg(target_os = "linux")]
@@ -69,13 +126,16 @@ fn player_command(_: &str) -> tokio::process::Command {
 }
 
 pub fn command() -> tokio::process::Command {
-    player_command(&output())
+    player_command(&OUTPUT.borrow().resolved)
 }
 
 pub struct Player {
-    route: tokio::sync::watch::Receiver<String>,
+    route: tokio::sync::watch::Receiver<Route>,
     child: Option<tokio::process::Child>,
     retry: Option<std::time::Instant>,
+    /// The requested sink failed. Fall back to the system default instead of
+    /// retrying a disconnected headset forever.
+    fallback: bool,
 }
 
 impl Player {
@@ -84,6 +144,7 @@ impl Player {
             route: OUTPUT.subscribe(),
             child: None,
             retry: None,
+            fallback: false,
         }
     }
 
@@ -92,12 +153,14 @@ impl Player {
         if self.route.has_changed().unwrap_or(false) {
             self.child.take();
             self.retry = None;
+            self.fallback = false;
         }
         if self.retry.is_some_and(|at| std::time::Instant::now() < at) {
             return Err(std::io::ErrorKind::NotConnected.into());
         }
         if self.child.is_none() {
-            let device = self.route.borrow_and_update().clone();
+            let resolved = self.route.borrow_and_update().resolved.clone();
+            let device = if self.fallback { String::new() } else { resolved };
             self.retry = Some(std::time::Instant::now() + std::time::Duration::from_secs(2));
             self.child = Some(player_command(&device).spawn()?);
             self.retry = None;
@@ -107,6 +170,7 @@ impl Player {
             biased;
             _ = self.route.changed() => {
                 self.child.take();
+                self.fallback = false;
                 return Ok(());
             }
             result = tokio::time::timeout(std::time::Duration::from_secs(2), input.write_all(pcm)) =>
@@ -115,6 +179,7 @@ impl Player {
         if result.is_err() {
             self.child.take();
             self.retry = Some(std::time::Instant::now() + std::time::Duration::from_secs(2));
+            self.fallback = true;
         }
         result
     }
@@ -251,6 +316,14 @@ mod tests {
             String::from_utf8_lossy(&output.stderr)
         );
     }
+    #[test]
+    fn system_default_follows_a_new_sink_while_an_explicit_device_wins() {
+        assert_eq!(resolved("", "speakers"), "speakers");
+        // A hotplug changes the default sink; the empty preference follows it.
+        assert_eq!(resolved("", "headphones"), "headphones");
+        assert_eq!(resolved("usb-dac", "headphones"), "usb-dac");
+    }
+
     #[test]
     fn gain_is_continuous_and_clamped() {
         let mut output = Vec::new();
