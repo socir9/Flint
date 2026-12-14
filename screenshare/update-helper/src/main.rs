@@ -55,7 +55,11 @@ async fn run(mut args: Vec<String>) -> Result<()> {
         orbitchat_update_core::download::enable_installer_fixture_transport()?;
     }
     let action = argument(&args, 0)?;
-    if controlled_handoff != matches!(action, "handoff-prepared-windows" | "handoff-prepared-arch")
+    if controlled_handoff
+        != matches!(
+            action,
+            "handoff-staged-windows" | "handoff-prepared-windows" | "handoff-prepared-arch"
+        )
         || (await_commit && !matches!(action, "apply-windows" | "finish-arch"))
     {
         return Err(Error::new(
@@ -166,6 +170,9 @@ async fn run(mut args: Vec<String>) -> Result<()> {
                     )
                     .await?;
                 progress.phase("verifying");
+                // Windows scans the full ZIP inside verify_windows_download,
+                // using one pinned handle for inventory and signer checks.
+                #[cfg(not(windows))]
                 orbitchat_update_core::archive::inspect(
                     staged.open_verified_package()?,
                     distribution,
@@ -500,7 +507,10 @@ async fn run(mut args: Vec<String>) -> Result<()> {
                     .map_err(|e| Error::new("json", e.to_string()))?
             );
         }
-        "prepare-windows" | "handoff-windows" | "handoff-prepared-windows" => {
+        "prepare-windows"
+        | "handoff-windows"
+        | "handoff-staged-windows"
+        | "handoff-prepared-windows" => {
             progress.phase("preparing");
             let store = Store::open(store_path)?;
             let install = Path::new(argument(&args, 3)?);
@@ -520,22 +530,25 @@ async fn run(mut args: Vec<String>) -> Result<()> {
                 let id = argument(&args, 2)?
                     .parse()
                     .map_err(|_| Error::new("stage", "Invalid stage identifier"))?;
-                let staged = store.staged(id, &trust, chrono_now())?;
-                PortableTransaction::recover_for_install(install, &trust)?;
-                PortableTransaction::prepare(&staged, install, &trust)?
+                PortableTransaction::prepare_from_store(&store, id, install, &trust)?
             };
             let transaction_path = transaction.path().to_path_buf();
             let version = transaction.release_version(&trust)?;
             #[cfg(windows)]
             {
                 progress.phase("verifying");
-                orbitchat_update_core::authority::verify_windows_package(
-                    &transaction.install_path(),
-                )?;
-                orbitchat_update_core::authority::verify_windows_package(
-                    &transaction.path().join("new"),
-                )?;
-                process::package_health(&transaction.path().join("new"), &version)?;
+                let installed = transaction.install_path();
+                let candidate = transaction.path().join("new");
+                std::thread::scope(|scope| -> Result<()> {
+                    use orbitchat_update_core::authority::verify_windows_package;
+                    let old = std::thread::Builder::new()
+                        .spawn_scoped(scope, || verify_windows_package(&installed))?;
+                    let new = verify_windows_package(&candidate);
+                    old.join()
+                        .map_err(|_| Error::new("authority", "Installed verifier failed"))??;
+                    new
+                })?;
+                process::package_health(&candidate, &version)?;
             }
             if action != "prepare-windows" {
                 #[cfg(windows)]
@@ -797,4 +810,24 @@ async fn run(mut args: Vec<String>) -> Result<()> {
 }
 fn chrono_now() -> chrono::DateTime<chrono::Utc> {
     chrono::Utc::now()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn staged_windows_handoff_requires_the_explicit_restart_channel() {
+        let action = "handoff-staged-windows";
+        for args in [
+            vec![action],
+            vec![action, "--await-commit"],
+            vec![action, "--controlled-handoff", "--await-commit"],
+        ] {
+            let error = run(args.into_iter().map(String::from).collect())
+                .await
+                .unwrap_err();
+            assert_eq!(error.code, "handoff");
+        }
+    }
 }

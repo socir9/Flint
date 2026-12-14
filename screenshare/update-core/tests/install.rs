@@ -38,6 +38,35 @@ fn package(path: &Path) -> Vec<u8> {
     zip.finish().unwrap().into_inner()
 }
 #[tokio::test]
+async fn preparation_from_store_checks_floor_and_bytes_before_creating_a_transaction() {
+    let temp = tempfile::tempdir().unwrap();
+    let old = installation(temp.path(), "app", "0.1.0");
+    let new = installation(temp.path(), "release", "0.2.0");
+    let bytes = package(&new);
+    let (store, staged, trust) = common::staged(temp.path(), bytes.clone()).await;
+    let path = temp
+        .path()
+        .join("updates")
+        .join(staged.id.to_string())
+        .join("package");
+    let mut bad = bytes.clone();
+    bad[0] ^= 1;
+    std::fs::write(&path, bad).unwrap();
+    let prepare = || PortableTransaction::prepare_from_store(&store, staged.id, &old, &trust);
+    assert_eq!(prepare().err().unwrap().code, "hash");
+    std::fs::write(path, bytes).unwrap();
+    let transaction = prepare().unwrap();
+    assert_eq!(transaction.state(), Phase::Prepared);
+    drop(transaction);
+    store.raise_floor(&"0.3.0".parse().unwrap()).unwrap();
+    assert_eq!(prepare().err().unwrap().code, "downgrade");
+    assert_eq!(
+        std::fs::read(old.join("orbitchat.exe")).unwrap(),
+        b"native fixture 0.1.0"
+    );
+}
+
+#[tokio::test]
 async fn verified_package_replaces_complete_tree_and_preserves_previous() {
     let temp = tempfile::tempdir().unwrap();
     let old = installation(temp.path(), "app", "0.1.0");

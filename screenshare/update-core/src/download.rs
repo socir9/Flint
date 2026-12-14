@@ -324,6 +324,59 @@ impl Store {
         )
         .await
     }
+    // The freshly verified feed and version policy authorize reuse, never the
+    // local manifest alone. Do not hash historical packages on every scan.
+    fn cached_package(
+        &self,
+        release: &VerifiedRelease,
+        distribution: Distribution,
+    ) -> Option<Staged> {
+        let mut attempts = 0;
+        for entry in self.dir.entries().ok()?.take(256).flatten() {
+            let name = entry.file_name();
+            let Some(id) = name.to_str().and_then(|s| Uuid::parse_str(s).ok()) else {
+                continue;
+            };
+            if name != id.to_string().as_str() || fs::check_entry(&self.dir, &name, true).is_err() {
+                continue;
+            }
+            let Ok(dir) = self.dir.open_dir_nofollow(&name) else {
+                continue;
+            };
+            if fs::read_file(&dir, "manifest.json", manifest::MAX_MANIFEST as u64)
+                .as_deref()
+                .ok()
+                != Some(release.envelope())
+            {
+                continue;
+            }
+            let Ok(bytes) = fs::read_file(&dir, "stage.json", 1024) else {
+                continue;
+            };
+            let Ok(meta) = serde_json::from_slice::<StageMetadata>(&bytes) else {
+                continue;
+            };
+            if meta.schema != 1 || meta.distribution != distribution {
+                continue;
+            }
+            let staged = Staged {
+                id,
+                release: release.clone(),
+                distribution,
+                dir,
+            };
+            if staged.open_verified_package().is_ok() {
+                return Some(staged);
+            }
+            // Corrupt local copies must not amplify a scan without bound.
+            attempts += 1;
+            if attempts == 2 {
+                break;
+            }
+        }
+        None
+    }
+
     async fn download_intent(
         &self,
         intent: Intent<'_>,
@@ -357,6 +410,14 @@ impl Store {
             .artifacts
             .get(&distribution)
             .ok_or_else(|| Error::new("distribution", "No package for this platform"))?;
+        if !cancel.is_cancelled()
+            && let Some(staged) = self.cached_package(&release, distribution)
+        {
+            if cancel.is_cancelled() {
+                return Err(Error::new("cancelled", "Update cancelled"));
+            }
+            return Ok(staged);
+        }
         let id = Uuid::new_v4();
         let dir = fs::create_dir(&self.dir, &id.to_string())?;
         fs::atomic_write(&dir, "manifest.json", release.envelope())?;
@@ -424,6 +485,7 @@ impl Store {
         now: chrono::DateTime<chrono::Utc>,
     ) -> Result<Staged> {
         self.staged_inner(id, trust, now, true)
+            .map(|(stage, _)| stage)
     }
     /// A below-floor package is usable only as the exact installed Linux
     /// rollback version, never as a new candidate or to lower the floor.
@@ -434,7 +496,7 @@ impl Store {
         now: chrono::DateTime<chrono::Utc>,
         installed: &semver::Version,
     ) -> Result<Staged> {
-        let staged = self.staged_inner(id, trust, now, false)?;
+        let (staged, _) = self.staged_inner(id, trust, now, false)?;
         if staged.distribution != Distribution::LinuxPacman
             || &staged.release.payload().release_version != installed
         {
@@ -445,13 +507,13 @@ impl Store {
         }
         Ok(staged)
     }
-    fn staged_inner(
+    pub(crate) fn staged_inner(
         &self,
         id: Uuid,
         trust: &Trust,
         now: chrono::DateTime<chrono::Utc>,
         enforce_floor: bool,
-    ) -> Result<Staged> {
+    ) -> Result<(Staged, std::fs::File)> {
         fs::check_entry(&self.dir, id.to_string(), true)?;
         let dir = self.dir.open_dir_nofollow(id.to_string())?;
         let release = manifest::verify(
@@ -484,8 +546,8 @@ impl Store {
             distribution: meta.distribution,
             dir,
         };
-        staged.open_verified_package()?;
-        Ok(staged)
+        let file = staged.open_verified_package()?;
+        Ok((staged, file))
     }
     /// Interrupted/corrupt staging is never executable. Keep its evidence and
     /// retry in a fresh UUID directory; do not recursively delete unknown data.

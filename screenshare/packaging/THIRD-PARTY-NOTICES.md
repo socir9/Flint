@@ -3,6 +3,9 @@
 Flint uses Rust, Slint and the dependencies resolved by the packaged
 Cargo.lock. The packaging tool copies available upstream license/notice files
 and records each resolved package's declared license in licenses/inventory.json.
+Windows includes those dependency notices in licenses/dependencies.zip,
+organized by package name and version. Arch keeps the same directories
+under licenses/.
 The repository LICENSE applies to the OrbitChat-derived backend transport and
 audited updater components. The package's ScreenShare and orbitchat entrypoints
 contain identical bytes; the latter preserves the existing signed update protocol.
