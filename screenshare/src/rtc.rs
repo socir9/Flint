@@ -969,17 +969,8 @@ impl Rtc {
         let geometry = if !synthetic && !settings.camera && !wayland && !settings.device.starts_with("window:")
         {
             let monitors = crate::capture_sources::monitors();
-            Some(if settings.device.is_empty() {
-                crate::capture_sources::union(&monitors).ok_or(
-                    "No active monitor geometry available. Check permissions and refresh sources.",
-                )?
-            } else {
-                monitors
-                    .iter()
-                    .find(|s| s.id == settings.device)
-                    .ok_or("Selected monitor disconnected. Refresh sources.")?
-                    .rect
-            })
+            Some(crate::capture_sources::monitor_rect(&monitors, &settings.device)
+                .ok_or("Selected monitor unavailable. Check permissions and refresh sources.")?)
         } else {
             None
         };
@@ -1222,8 +1213,7 @@ impl Rtc {
                             _=monitor_stop.cancelled()=>break,
                             r=tokio::task::spawn_blocking(move || {
                                 let monitors = crate::capture_sources::monitors();
-                                if selected.is_empty() { crate::capture_sources::union(&monitors) }
-                                else { monitors.iter().find(|s| s.id == selected).map(|s| s.rect) }
+                                crate::capture_sources::monitor_rect(&monitors, &selected)
                             })=>r.ok().flatten()
                         };
                         if current != Some(original) {

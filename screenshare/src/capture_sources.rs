@@ -13,6 +13,22 @@ pub struct Rect {
     pub width: u32,
     pub height: u32,
 }
+pub const ALL_MONITORS: &str = "all-monitors";
+
+pub fn default_monitor(sources: &[Source]) -> Option<&Source> {
+    sources.iter().min_by_key(|s| {
+        let r = s.rect;
+        ((r.x, r.y) != (0, 0), r.x, r.y, &s.id)
+    })
+}
+
+pub fn monitor_rect(sources: &[Source], selector: &str) -> Option<Rect> {
+    match selector {
+        "" if cfg!(target_os = "linux") => default_monitor(sources).map(|s| s.rect),
+        "" | ALL_MONITORS => union(sources),
+        id => sources.iter().find(|s| s.id == id).map(|s| s.rect),
+    }
+}
 pub fn xrandr(text: &str) -> Vec<Source> {
     text.lines()
         .filter_map(|line| {
@@ -91,7 +107,7 @@ fn hyprland_outputs(value: &serde_json::Value) -> Vec<Source> {
 }
 #[cfg(target_os = "linux")]
 #[path = "wayland_outputs.rs"]
-mod wayland_outputs;
+pub(crate) mod wayland_outputs;
 
 pub fn monitors() -> Vec<Source> {
     #[cfg(target_os = "linux")]
@@ -225,6 +241,17 @@ mod tests {
         assert!(window_id("window:0x120003").is_ok());
         assert!(window_id("window:0x1; rm").is_err());
     }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn default_is_one_output_even_with_a_monitor_to_the_left() {
+        let sources = xrandr("HDMI-1 connected 1920x1080-1920+0\nDP-1 connected 2560x1440+0+0");
+        assert_eq!(monitor_rect(&sources, ""), Some(sources[1].rect));
+        assert_eq!(monitor_rect(&sources, ALL_MONITORS), union(&sources));
+        assert_eq!(monitor_rect(&sources, "monitor:HDMI-1"), Some(sources[0].rect));
+        assert_eq!(monitor_rect(&sources, "monitor:missing"), None);
+        assert_eq!(monitor_rect(&[], ""), None);
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn wayland_parsers_keep_only_active_named_outputs() {

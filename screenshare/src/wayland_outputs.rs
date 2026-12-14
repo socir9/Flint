@@ -1,4 +1,4 @@
-//! Fallback for Wayland sessions without compositor-specific IPC.
+//! Named outputs for direct Wayland capture and fallback discovery.
 //! List only named outputs usable by the direct screen recorder, never XWayland.
 use super::{Rect, Source};
 use std::collections::BTreeMap;
@@ -7,8 +7,13 @@ use wayland_client::{
     Connection, Dispatch, QueueHandle, WEnum,
 };
 
+#[path = "wayland_paced.rs"]
+pub(crate) mod paced;
+
 #[derive(Default)]
 struct Output {
+    proxy: Option<wl_output::WlOutput>,
+    normal: bool,
     name: String,
     x: i32,
     y: i32,
@@ -41,6 +46,8 @@ impl Output {
 #[derive(Default)]
 struct Displays {
     screencopy: Option<u32>,
+    shm: Option<u32>,
+    frame: paced::Frame,
     outputs: BTreeMap<u32, Output>,
 }
 
@@ -60,9 +67,18 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Displays {
                 interface,
                 version,
             } if interface == "wl_output" && version >= 4 => {
-                state.outputs.insert(name, Output::default());
-                registry.bind::<wl_output::WlOutput, _, _>(name, 4, qh, name);
+                let proxy = registry.bind::<wl_output::WlOutput, _, _>(name, 4, qh, name);
+                state.outputs.insert(
+                    name,
+                    Output {
+                        proxy: Some(proxy),
+                        ..Default::default()
+                    },
+                );
             }
+            Global {
+                name, interface, ..
+            } if interface == "wl_shm" => state.shm = Some(name),
             Global {
                 name, interface, ..
             } if interface == "zwlr_screencopy_manager_v1" => {
@@ -70,6 +86,9 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Displays {
             }
             GlobalRemove { name } => {
                 state.outputs.remove(&name);
+                if state.shm == Some(name) {
+                    state.shm = None;
+                }
                 if state.screencopy == Some(name) {
                     state.screencopy = None;
                 }
@@ -99,6 +118,7 @@ impl Dispatch<wl_output::WlOutput, u32> for Displays {
             } => {
                 output.x = x;
                 output.y = y;
+                output.normal = matches!(transform, WEnum::Value(Normal));
                 output.rotated =
                     matches!(transform, WEnum::Value(_90 | _270 | Flipped90 | Flipped270));
             }
@@ -115,21 +135,27 @@ impl Dispatch<wl_output::WlOutput, u32> for Displays {
     }
 }
 
-pub(super) fn discover() -> Vec<Source> {
-    let Ok(connection) = Connection::connect_to_env() else {
-        return vec![];
-    };
+fn connect() -> Option<(
+    wayland_client::EventQueue<Displays>,
+    Displays,
+    wl_registry::WlRegistry,
+)> {
+    let connection = Connection::connect_to_env().ok()?;
     let mut queue = connection.new_event_queue::<Displays>();
     let mut displays = Displays::default();
-    let _registry = connection.display().get_registry(&queue.handle(), ());
+    let registry = connection.display().get_registry(&queue.handle(), ());
     // One round trip for globals, then one for the newly bound outputs.
-    if queue.roundtrip(&mut displays).is_err()
-        || displays.screencopy.is_none()
-        || queue.roundtrip(&mut displays).is_err()
-        || displays.screencopy.is_none()
-    {
+    queue.roundtrip(&mut displays).ok()?;
+    displays.screencopy?;
+    queue.roundtrip(&mut displays).ok()?;
+    displays.screencopy?;
+    Some((queue, displays, registry))
+}
+
+pub(super) fn discover() -> Vec<Source> {
+    let Some((_, displays, _)) = connect() else {
         return vec![];
-    }
+    };
     displays
         .outputs
         .into_values()
@@ -156,6 +182,7 @@ mod tests {
             rotated: true,
             x: -1440,
             y: 0,
+            ..Default::default()
         };
         let source = output.source().unwrap();
         assert_eq!(source.id, "monitor:DP-4");
