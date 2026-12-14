@@ -10,7 +10,7 @@ TLS reverse proxy, S3 public endpoint, and required LiveKit WebSocket/UDP/TURN p
 ## Start, migrate, health, and stop
 
 ```powershell
-Set-Location "I:\orbi chat"
+Set-Location <repository-root>
 Copy-Item .env.example .env
 # Replace all placeholders. The populated .env is ignored and must not be committed.
 docker compose config --quiet

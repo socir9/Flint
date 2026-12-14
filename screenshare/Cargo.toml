@@ -4,6 +4,7 @@ version = "0.2.48"
 edition = "2021"
 build = "build.rs"
 publish = false
+license-file = "../LICENSE"
 
 [workspace]
 members = ["update-core", "update-helper", "release-tool"]

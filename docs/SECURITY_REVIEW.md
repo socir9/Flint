@@ -5,8 +5,8 @@
 
 Review date: 2026-07-13. Candidate branches remain private and unmerged to `main`. Result:
 **FAIL / release blocked** because container critical/high findings, MinIO/Redis legal decisions,
-production Authenticode signing, and physical/manual gates remain unresolved. OrbitChat itself
-remains proprietary — all rights reserved.
+production Authenticode signing, and physical/manual gates remain unresolved. Flint itself is
+licensed under the GNU Affero General Public License v3 (see the repository `LICENSE`).
 
 ## Verified controls
 

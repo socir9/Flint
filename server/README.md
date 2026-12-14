@@ -5,8 +5,8 @@ direct S3 multipart, durable asynchronous SHA-256 verification, seven-day resume
 retention, shared resource leases, and `not_scanned` with the scanner disabled.
 Legacy POST/complete remains available for existing clients.
 
-**License:** Proprietary — All Rights Reserved. See [LICENSE](LICENSE). Third-party dependencies
-retain their own licenses as documented in the repository root `THIRD_PARTY_NOTICES.md`.
+**License:** GNU Affero General Public License v3 (AGPL-3.0). See [LICENSE](LICENSE). Third-party
+dependencies retain their own licenses as documented in the repository root `THIRD_PARTY_NOTICES.md`.
 
 Production-oriented FastAPI modular monolith for OrbitChat. The runtime owns REST and WebSocket
 authorization, durable chat state, realtime synchronization, S3-compatible upload policy, and
