@@ -1683,12 +1683,6 @@ impl ChatController {
                     #[cfg(not(target_os = "android"))]
                     reply_key: reply_key.into(),
                     reply_label: reply_label.into(),
-                    #[cfg(not(target_os = "android"))]
-                    read_label: if last_read_outgoing == Some(m.id) {
-                        self.backend.peer_read_at(&self.active)
-                            .map(|at| at.with_timezone(&chrono::Local).format("Read · %d %b %H:%M").to_string())
-                            .unwrap_or_else(|| "Read".to_owned()).into()
-                    } else { Default::default() },
                     receipt: if last_read_outgoing == Some(m.id) {
                         "Read"
                     } else if latest_outgoing == Some(m.id) {

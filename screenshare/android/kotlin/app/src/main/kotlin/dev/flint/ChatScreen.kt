@@ -248,7 +248,7 @@ private fun ConversationView(state: FlintState, model: FlintModel, palette: Chat
                     groupedBelow = sameMessageGroup(message, reversed.getOrNull(index - 1)),
                     selected = state.draft.quote?.id == message.id, highlighted = highlight?.id == message.id,
                     bubbleWidth, palette, model, audio, viewerId = state.user?.id, original = original,
-                    receipt = receipts[message.id], peer = state.active?.person, readAt = state.peerRead?.at,
+                    receipt = receipts[message.id], peer = state.active?.person,
                     clearHighlight = { if (highlight?.id == message.id) highlight = null })
             }
             if (state.older.isNotBlank()) item(key = "older") {
@@ -284,7 +284,7 @@ private fun MessageRow(
     message: ChatMessage, mine: Boolean,
     groupedAbove: Boolean, groupedBelow: Boolean, selected: Boolean, highlighted: Boolean,
     bubbleWidth: Dp, palette: ChatPalette, model: FlintModel, audio: ChatAudioPlayer, viewerId: String?, original: ChatMessage?,
-    receipt: MessageReceipt?, peer: Person?, readAt: java.time.Instant?, clearHighlight: () -> Unit
+    receipt: MessageReceipt?, peer: Person?, clearHighlight: () -> Unit
 ) {
     val accent = MaterialTheme.colorScheme.primary
     if (message.deleted) {
@@ -395,27 +395,21 @@ private fun MessageRow(
                     onReact = { model.react(message, it) }, onChooseReaction = chooseReaction)
             }
             if (receipt != null) {
-                val readLabel = readAt?.atZone(java.time.ZoneId.systemDefault())
-                    ?.format(DateTimeFormatter.ofPattern("dd MMM HH:mm"))?.let { "Read · $it" } ?: "Read"
                 val status = when (receipt) {
-                    MessageReceipt.Read -> "$readLabel · ${peer?.name.orEmpty()}"
+                    MessageReceipt.Read -> peer?.let { "Read by ${it.name}" } ?: "Read"
                     MessageReceipt.Delivered -> "Message delivered"
                     MessageReceipt.Sent -> "Message sent"
                 }
-                Row(Modifier.padding(top = 5.dp, end = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (receipt == MessageReceipt.Read) {
-                        Text(readLabel, fontSize = 11.sp, color = palette.muted, modifier = Modifier.padding(end = 5.dp))
-                    }
-                    Box(Modifier.size(16.dp)
-                        .semantics { contentDescription = status }, contentAlignment = Alignment.Center) {
-                        if (receipt == MessageReceipt.Read && peer != null) {
-                            Avatar(peer, size = 16, showPresence = false)
-                        } else {
-                            Box(Modifier.fillMaxSize().border(1.5.dp, palette.muted, CircleShape),
-                                contentAlignment = Alignment.Center) {
-                                if (receipt != MessageReceipt.Sent)
-                                    FlintIcon(R.drawable.flint_check, modifier = Modifier.size(11.dp), tint = palette.muted)
-                            }
+                Box(Modifier.padding(top = 5.dp, end = 5.dp).size(16.dp)
+                    .semantics { contentDescription = status }, contentAlignment = Alignment.Center) {
+                    if (receipt == MessageReceipt.Read && peer != null) {
+                        Avatar(peer, size = 16, showPresence = false)
+                    } else {
+                        val tint = if (receipt == MessageReceipt.Read) MaterialTheme.colorScheme.primary else palette.muted
+                        Box(Modifier.fillMaxSize().border(1.5.dp, tint, CircleShape),
+                            contentAlignment = Alignment.Center) {
+                            if (receipt != MessageReceipt.Sent)
+                                FlintIcon(R.drawable.flint_check, modifier = Modifier.size(11.dp), tint = tint)
                         }
                     }
                 }

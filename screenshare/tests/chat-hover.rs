@@ -196,7 +196,7 @@ fn receipt_sits_beside_the_bubble() {
         app.global::<CustomTheme>().set_message_alignment(alignment);
         app.set_chat_messages(ModelRc::new(VecModel::from(vec![ChatMessage {
             id: 1, outgoing: true, body: "Hi".into(), receipt: "Read".into(),
-            read_label: "Read · 12 Dec 20:35".into(), ..Default::default()
+            ..Default::default()
         }])));
         for _ in 0..3 {
             row_background(&window);
@@ -215,7 +215,12 @@ fn receipt_sits_beside_the_bubble() {
         assert!((150..185).contains(&y), "receipt below body at ({x}, {y})");
         assert!(if alignment == 1 { x > 970 } else { x > 410 && x < 475 },
             "receipt should follow the bubble on its right at ({x}, {y})");
-        if alignment == 1 {
+        if alignment == 0 {
+            let inline_text = (y - 8..y + 8)
+                .flat_map(|row| (x + 15..x + 125).map(move |col| row * 1100 + col))
+                .any(|i| pixels[i].r > 140);
+            assert!(!inline_text, "read avatar should have no adjacent text");
+        } else {
             app.window().dispatch_event(WindowEvent::PointerMoved {
                 position: slint::LogicalPosition::new(x as f32, y as f32),
             });
@@ -226,7 +231,7 @@ fn receipt_sits_beside_the_bubble() {
                 .flat_map(|row| (x - 85..x - 20).map(move |col| row * 1100 + col))
                 .filter(|&i| pixels[i].r > 140)
                 .count();
-            assert!(label_pixels > 30, "hovering the receipt should reveal the read time");
+            assert!(label_pixels <= 30, "hovering the receipt should not reveal a timestamp");
         }
     }
 }
