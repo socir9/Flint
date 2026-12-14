@@ -1,5 +1,5 @@
 pkgname=flint-chat
-pkgver=0.2.48
+pkgver=0.2.49
 pkgrel=1
 provides=("orbitchat-rust=$pkgver")
 conflicts=('orbitchat-rust')

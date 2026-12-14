@@ -1,14 +1,18 @@
 //! Picker-free capture for compositors with wlr-screencopy (including Niri).
 //! A recorder is bound to each named output; FFmpeg combines them into the
 //! fixed-size I420 stream consumed by the call and local preview.
-use crate::capture_sources::Source;
+use crate::capture_sources::{default_monitor, wayland_outputs::paced, Source, ALL_MONITORS};
 use std::{os::fd::{AsRawFd, FromRawFd, OwnedFd}, os::unix::process::CommandExt, process::{Child, Command, Stdio}};
 
-pub struct Recorders(Vec<Child>);
+#[derive(Default)]
+pub struct Recorders {
+    children: Vec<Child>,
+    workers: Vec<paced::Worker>,
+}
 impl Drop for Recorders {
     fn drop(&mut self) {
-        for recorder in &mut self.0 { let _ = recorder.kill(); }
-        for recorder in &mut self.0 { let _ = recorder.wait(); }
+        for recorder in &mut self.children { let _ = recorder.kill(); }
+        for recorder in &mut self.children { let _ = recorder.wait(); }
     }
 }
 
@@ -17,6 +21,9 @@ pub fn selected<'a>(sources: &'a [Source], selector: &str) -> Result<Vec<&'a Sou
         return Err("No active Wayland monitors found. Check the compositor and refresh sources.".into());
     }
     if selector.is_empty() {
+        return Ok(default_monitor(sources).into_iter().collect());
+    }
+    if selector == ALL_MONITORS {
         let mut chosen: Vec<_> = sources.iter().collect();
         chosen.sort_by_key(|source| (source.rect.x, source.rect.y));
         return Ok(chosen);
@@ -33,7 +40,12 @@ pub fn command(sources: &[&Source], width: u32, height: u32, fps: u64) -> Result
 fn command_with_recorder(sources: &[&Source], width: u32, height: u32, fps: u64, recorder_program: &str) -> Result<(Command, Recorders), String> {
     if sources.is_empty() { return Err("Choose a monitor before sharing.".into()); }
     if sources.len() > 16 { return Err("Too many monitors to combine in one stream.".into()); }
-    let mut recorders = Recorders(Vec::with_capacity(sources.len()));
+    let fps = fps.clamp(1, 120);
+    let mut recorders = Recorders::default();
+    let mut command = crate::process::command("ffmpeg");
+    command.args(["-nostdin", "-hide_banner", "-loglevel", "error",
+        "-filter_threads", "2", "-filter_complex_threads", "2"]);
+    let mut pass_fds = Vec::with_capacity(sources.len());
     // Sample the compositor's timestamps before pixel conversion. wf-recorder's
     // --framerate uses the fps filter, which fills a stall with duplicate frames.
     // Count time slots rather than waiting 1/fps after each frame (144 -> 60).
@@ -51,8 +63,17 @@ fn command_with_recorder(sources: &[&Source], width: u32, height: u32, fps: u64,
         let edge = width.max(height);
         filter.push_str(&format!(",scale='min(iw,{edge})':'min(ih,{edge})':force_original_aspect_ratio=decrease:force_divisible_by=2:flags=fast_bilinear"));
     }
-    for source in sources {
+    for (index, source) in sources.iter().enumerate() {
         let name = source.id.strip_prefix("monitor:").ok_or("Invalid monitor selection.")?;
+        let input = format!("pipe:{}", 3 + index);
+        if recorder_program == "wf-recorder" {
+            if let Some((reader, worker)) = paced::start(name, fps, &mut command) {
+                pass_fds.push(capture_fd(reader.as_raw_fd())?);
+                recorders.workers.push(worker);
+                command.args(["-i", &input]);
+                continue;
+            }
+        }
         let mut recorder = if recorder_program == "wf-recorder" { crate::process::command(recorder_program) } else { Command::new(recorder_program) };
         // Yield CPU to the compositor and game under load. Only the child
         // changes priority, and failure to lower priority is harmless.
@@ -67,33 +88,21 @@ fn command_with_recorder(sources: &[&Source], width: u32, height: u32, fps: u64,
             .args(["--file", "pipe:1"])
             .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null())
             .spawn().map_err(|_| "Could not start Wayland recorder. Install wf-recorder and check compositor capture support.")?;
-        recorders.0.push(recorder);
+        recorders.children.push(recorder);
+        let stdout = recorders.children.last().unwrap().stdout.as_ref().unwrap();
+        pass_fds.push(capture_fd(stdout.as_raw_fd())?);
+        command.args(["-probesize", "32768", "-analyzeduration", "1", "-f", "nut", "-i", &input]);
     }
-    let pass_fds: Vec<OwnedFd> = recorders.0.iter().map(|r| {
-        let source = r.stdout.as_ref().unwrap().as_raw_fd();
-        let fd = unsafe { libc::fcntl(source, libc::F_DUPFD_CLOEXEC, 256) };
-        if fd < 0 { Err("Could not prepare Wayland capture pipes.".to_string()) }
-        else { Ok(unsafe { OwnedFd::from_raw_fd(fd) }) }
-    }).collect::<Result<_, _>>()?;
-    let mut command = crate::process::command("ffmpeg");
-    command.args(["-nostdin", "-hide_banner", "-loglevel", "error",
-        "-filter_threads", "2", "-filter_complex_threads", "2"]);
-    // Read frame dimensions from the recorder, including output rotation and
-    // scaling. Assuming compositor mode dimensions corrupts raw frame boundaries.
-    for index in 0..sources.len() {
-        command.args(["-probesize", "32768", "-analyzeduration", "1", "-f", "nut", "-i"])
-            .arg(format!("pipe:{}", 3 + index));
-    }
-    let scale = format!("scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2");
+    let scale = format!("scale={width}:{height}:force_original_aspect_ratio=decrease:flags=fast_bilinear,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2");
     if sources.len() == 1 {
         command.args(["-vf", &scale]);
     } else {
         let resized = (0..sources.len())
-            .map(|i| format!("[{i}:v]scale=-2:{height},setsar=1[t{i}];"))
+            .map(|i| format!("[{i}:v]scale=-2:{height}:flags=fast_bilinear,format=yuv420p,setsar=1[t{i}];"))
             .collect::<String>();
         let inputs = (0..sources.len()).map(|i| format!("[t{i}]")).collect::<String>();
         command.args(["-filter_complex"])
-            .arg(format!("{resized}{inputs}hstack=inputs={},{}[out]", sources.len(), scale))
+            .arg(format!("{resized}{inputs}hstack=inputs={}:shortest=1,{}[out]", sources.len(), scale))
             .args(["-map", "[out]"]);
     }
     // The recorder already sets cadence. Do not synthesize duplicate frames
@@ -114,6 +123,12 @@ fn command_with_recorder(sources: &[&Source], width: u32, height: u32, fps: u64,
     Ok((command, recorders))
 }
 
+fn capture_fd(source: i32) -> Result<OwnedFd, String> {
+    let fd = unsafe { libc::fcntl(source, libc::F_DUPFD_CLOEXEC, 256) };
+    if fd < 0 { Err("Could not prepare Wayland capture pipes.".to_string()) }
+    else { Ok(unsafe { OwnedFd::from_raw_fd(fd) }) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,7 +139,10 @@ mod tests {
             Source { id:"monitor:DP-2".into(), name:"right".into(), rect:Rect{x:1920,y:0,width:1920,height:1080} },
             Source { id:"monitor:DP-1".into(), name:"left".into(), rect:Rect{x:0,y:0,width:1920,height:1080} },
         ];
-        let both = selected(&sources, "").unwrap();
+        let default = selected(&sources, "").unwrap();
+        assert_eq!(default.len(), 1);
+        assert_eq!(default[0].id, "monitor:DP-1");
+        let both = selected(&sources, ALL_MONITORS).unwrap();
         assert_eq!(both.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), vec!["monitor:DP-1", "monitor:DP-2"]);
         assert_eq!(selected(&sources, "monitor:DP-2").unwrap().len(), 1);
         assert!(selected(&sources, "monitor:missing").is_err());

@@ -60,8 +60,10 @@ See [backend acceptance](tests/BACKEND_LIVE.md),
 Windows/X11 source selectors and SDK microphone device IDs are retained.
 Outgoing H.264/HEVC/AV1 selection is checked against sender/receiver capabilities;
 the currently pinned runtime supports H.264 and AV1 and falls back to H.264 for
-HEVC. Wayland named-output capture uses wf-recorder and FFmpeg, including the
-Both setting. A complete capture frame is required before publishing. Physical
+HEVC. Linux shares one monitor by default. Choose All monitors to combine outputs.
+On Wayland, Flint paces wlr-screencopy requests at the stream rate and uses
+FFmpeg to process frames. Rotated outputs and unsupported buffer layouts fall
+back to wf-recorder. A complete capture frame is required before publishing. Physical
 media acceptance is NOT RUN. Communities, links, blocks,
 recovery, avatar upload, account deletion and voice recordings are absent from
 this supplied UI; their backend contracts remain available.
