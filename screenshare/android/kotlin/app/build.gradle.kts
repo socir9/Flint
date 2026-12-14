@@ -21,8 +21,8 @@ android {
         applicationId = "dev.flint"
         minSdk = 28
         targetSdk = 35
-        versionCode = 20245
-        versionName = "0.2.45"
+        versionCode = 20248
+        versionName = "0.2.48"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["usesCleartextTraffic"] = "false"
     }

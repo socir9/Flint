@@ -160,7 +160,6 @@ fn sidebar_input_settings_and_message_shapes_use_the_actual_ui() {
                 outgoing: true,
                 body: "Reply".into(),
                 receipt: "Read".into(),
-                read_label: "Read · 12 Dec 20:35".into(),
                 ..Default::default()
             },
         ])));
