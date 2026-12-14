@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal, Self
 
 from pydantic import AnyHttpUrl, AnyUrl, Field, SecretStr, model_validator
@@ -40,6 +41,11 @@ class Settings(BaseSettings):
 
     auth_rate_limit_attempts: int = Field(default=10, ge=1, le=100)
     auth_rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
+    auth_ip_rate_limit_attempts: int = Field(default=100, ge=1, le=10000)
+    registration_global_rate_limit_attempts: int = Field(default=100, ge=1, le=10000)
+    message_budget_mode: Literal["off", "observe", "enforce"] = "off"
+    message_budget_attempts: int = Field(default=60, ge=1, le=100_000)
+    message_budget_window_seconds: int = Field(default=60, ge=1, le=3600)
     invite_rate_limit_attempts: int = Field(default=20, ge=1, le=100)
     invite_rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
 
@@ -52,15 +58,33 @@ class Settings(BaseSettings):
     minio_bucket: str = "orbitchat"
     minio_region: str = "us-east-1"
     upload_url_ttl_seconds: int = Field(default=900, ge=60, le=3600)
-    upload_max_bytes: int = Field(default=25 * 1024 * 1024, ge=1, le=100 * 1024 * 1024)
-    voice_max_bytes: int = Field(default=15 * 1024 * 1024, ge=1, le=100 * 1024 * 1024)
+    upload_completion_grace_seconds: int = Field(default=86_400, ge=0)
+    upload_spool_directory: Path | None = None
+    upload_spool_max_concurrent: int = Field(default=4, ge=1, le=128)
+    upload_spool_max_bytes: int = Field(default=0, ge=0)
+    upload_spool_min_free_bytes: int = Field(default=64 * 1024 * 1024, ge=0)
+    multipart_part_size: int = Field(
+        default=64 * 1024 * 1024, ge=5 * 1024 * 1024, le=128 * 1024 * 1024
+    )
+    multipart_retention_seconds: int = Field(default=7 * 86400, ge=86400, le=30 * 86400)
+    multipart_verification_concurrency: int = Field(default=4, ge=1, le=32)
+    multipart_worker_enabled: bool = True
+    # Legacy limits apply only to avatar/voice purposes, never ordinary attachments.
+    upload_max_bytes: int = Field(default=0, ge=0)
+    voice_max_bytes: int = Field(default=0, ge=0)
     voice_max_duration_ms: int = Field(default=10 * 60 * 1000, ge=1000, le=3_600_000)
-    user_storage_quota_bytes: int = Field(default=1024 * 1024 * 1024, ge=1)
-    server_storage_quota_bytes: int = Field(default=10 * 1024 * 1024 * 1024, ge=1)
-    malware_scanner_mode: Literal["development_allow", "clamav"] = "development_allow"
+    user_storage_quota_bytes: int = Field(default=0, ge=0)
+    server_storage_quota_bytes: int = Field(default=0, ge=0)
+    malware_scanner_mode: Literal["disabled", "development_allow", "clamav"] = "disabled"
     clamav_host: str = "clamav"
     clamav_port: int = Field(default=3310, ge=1, le=65535)
     clamav_timeout_seconds: float = Field(default=15.0, gt=0, le=120)
+    # Scanner capabilities, not upload ceilings. Keep these aligned with clamd.conf.
+    clamav_stream_max_bytes: int = Field(default=100 * 1024 * 1024, ge=0)
+    clamav_max_file_bytes: int = Field(default=100 * 1024 * 1024, ge=0)
+    clamav_max_scan_bytes: int = Field(default=400 * 1024 * 1024, ge=0)
+    clamav_limits_verified: bool = False
+    allow_unscanned_large_uploads: bool = False
 
     livekit_url: AnyHttpUrl = AnyHttpUrl("http://livekit:7880")
     livekit_public_url: AnyUrl = AnyUrl("ws://localhost:7880")
@@ -75,11 +99,15 @@ class Settings(BaseSettings):
 
     realtime_heartbeat_seconds: int = Field(default=25, ge=5, le=120)
     realtime_idle_timeout_seconds: int = Field(default=75, ge=15, le=300)
+    realtime_session_check_seconds: float = Field(default=2.0, ge=0.05, le=10)
     realtime_queue_size: int = Field(default=128, ge=8, le=2048)
     realtime_replay_limit: int = Field(default=500, ge=1, le=5000)
     realtime_event_retention_days: int = Field(default=7, ge=1, le=90)
     realtime_publisher_enabled: bool = True
     realtime_outbox_poll_seconds: float = Field(default=0.1, ge=0.01, le=5)
+    voice_eviction_poll_seconds: float = Field(default=5, ge=0.5, le=300)
+    voice_eviction_worker_enabled: bool = True
+    voice_reconcile_seconds: float = Field(default=60, ge=5, le=3600)
     presence_ttl_seconds: int = Field(default=90, ge=30, le=600)
     typing_throttle_seconds: int = Field(default=3, ge=1, le=30)
     typing_timeout_seconds: int = Field(default=8, ge=3, le=30)
@@ -111,14 +139,24 @@ class Settings(BaseSettings):
             raise ValueError("production credentials must be supplied through the environment")
         if any(len(value) < 32 for value in secrets):
             raise ValueError("production secrets must contain at least 32 characters")
-        if not self.minio_secure:
-            raise ValueError("production object storage must use TLS")
+        if not self.minio_secure and self.minio_endpoint != "minio:9000":
+            raise ValueError(
+                "production object storage must use TLS unless endpoint is the private "
+                "minio:9000 service"
+            )
         if not self.minio_public_secure:
             raise ValueError("production public object storage must use TLS")
-        if self.malware_scanner_mode != "clamav":
-            raise ValueError("production uploads require the ClamAV scanner")
-        if self.livekit_url.scheme != "https":
-            raise ValueError("production LiveKit URL must use HTTPS")
+        if self.malware_scanner_mode == "development_allow":
+            raise ValueError("production uploads require disabled or ClamAV scanner policy")
+        private_livekit_http = (
+            self.livekit_url.scheme == "http"
+            and self.livekit_url.host == "livekit"
+            and self.livekit_url.port == 7880
+        )
+        if self.livekit_url.scheme != "https" and not private_livekit_http:
+            raise ValueError(
+                "production LiveKit URL must use HTTPS or the private livekit:7880 service"
+            )
         if self.livekit_public_url.scheme not in {"wss", "https"}:
             raise ValueError("production public LiveKit URL must use TLS")
         metrics_token = self.metrics_token.get_secret_value()
@@ -128,6 +166,12 @@ class Settings(BaseSettings):
             or len(metrics_token) < 32
         ):
             raise ValueError("production metrics require a strong authentication token")
+        if self.allowed_hosts != ["ghostdrive.zapto.org"]:
+            raise ValueError('production allowed hosts must be exactly ["ghostdrive.zapto.org"]')
+        if self.allowed_origins != ["orbitchat://app"]:
+            raise ValueError('production allowed origins must be exactly ["orbitchat://app"]')
+        if self.livekit_public_url.host != "ghostdrive.zapto.org":
+            raise ValueError("production public LiveKit URL must use ghostdrive.zapto.org DDNS")
         return self
 
 

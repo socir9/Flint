@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x64",
+  "command": "[\"python\",\"screenshare/scripts/package-runtime.py\",\"stage-arch\",\"--binary\",\"/build/release/screenshare\",\"--helper\",\"/build/release/orbitchat-update\",\"--output\",\"screenshare/artifacts/release-0.2.1/arch-runtime\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-11T14:00:40.118Z",
+  "finished": "2026-10-11T14:01:13.944Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"docker\", \"exec\", \"orbitchat-stage-d-rust\", \"rustfmt\", \"--check\", \"--edition\", \"2021\", \"--config\", \"skip_children=true\", \"screenshare/src/backend.rs\", \"screenshare/src/chat.rs\"]",
+  "started": "2026-10-17T10:49:49.262292+00:00",
+  "finished": "2026-10-17T10:49:49.678108+00:00",
+  "duration_seconds": 0.415205,
+  "exitCode": 1,
+  "result": "FAIL",
+  "container_cpu": {
+    "limit": "400000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 408728,
+    "nr_periods_delta": 4,
+    "nr_throttled_delta": 0,
+    "throttled_usec_delta": 0
+  }
+}

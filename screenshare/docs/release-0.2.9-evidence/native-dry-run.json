@@ -1,0 +1,15 @@
+{
+  "name": "native-dry-run",
+  "command": [
+    "python3",
+    "/home/scr/flint-audio-0.2.9-20261012/protected-publish.py",
+    "dry-run"
+  ],
+  "platform": "Linux",
+  "source": "local-process",
+  "exit_code": 1,
+  "result": "FAIL",
+  "started_at": "2026-10-12T15:50:02.013344+00:00",
+  "duration_seconds": 2.285,
+  "log": "native-dry-run.log"
+}

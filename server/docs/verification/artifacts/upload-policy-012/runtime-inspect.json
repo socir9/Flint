@@ -1,0 +1,16 @@
+{
+  "source": "local-process",
+  "host_platform": "nt",
+  "execution_platform": "Linux/Docker",
+  "command": [
+    "docker",
+    "inspect",
+    "--format",
+    "{{.Image}} {{.Config.User}} read_only={{.HostConfig.ReadonlyRootfs}} status={{.State.Status}}",
+    "orbitchat-upload012-api"
+  ],
+  "started_at": "2026-10-09T10:11:47.577377+00:00",
+  "completed_at": "2026-10-09T10:11:47.630395+00:00",
+  "exit_code": 0,
+  "log": "runtime-inspect.log"
+}

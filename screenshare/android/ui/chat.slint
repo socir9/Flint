@@ -1,0 +1,821 @@
+import { CustomTheme } from "theme-data.slint";
+import { Theme, Action, ThemedScroll, UnreadBadge } from "widgets.slint";
+import { EmojiPicker, EmojiPanel, EmojiEntry, EmojiIcon } from "emoji.slint";
+import { ChatAudio, InlineAudio, InlineVideo } from "media.slint";
+
+export struct ChatContact {
+    id: string,
+    name: string,
+    presence: string,
+    avatar: image,
+    unread: int,
+}
+export struct ChatReaction { emoji:string,count:int,own:bool }
+export struct ChatAttachment {index:int,name:string,size:string,path:string,kind:string,preview:image}
+export struct ChatMessage {
+    reply-label: string,
+    date-label: string,
+    receipt: string,
+    extra-attachments: [ChatAttachment],
+    reactions: [ChatReaction],
+    emoji-images: [EmojiEntry],
+    id: int,
+    author: string,
+    body: string,
+    emoji-only: bool,
+    emoji-font: bool,
+    time: string,
+    outgoing: bool,
+    edited: bool,
+    grouped: bool,
+    attachment: string,
+    attachment-size: string,
+    attachment-path: string,
+    attachment-kind: string,
+    attachment-preview: image,
+}
+
+component ChatInput inherits TextInput {
+    color: Theme.text;
+    selection-background-color: Theme.accent;
+    selection-foreground-color: Theme.on-accent;
+    text-cursor-width: 1.5px;
+}
+
+component IconButton inherits Action {
+    in property <image> icon;
+    in property <color> tint: Theme.muted;
+    width: 44px; height: 44px;
+    background: self.down ? Theme.selected : self.hovered ? Theme.text.with-alpha(0.07) : transparent;
+    Image { x: (parent.width - 22px) / 2; y: (parent.height - 22px) / 2; width: 22px; height: 22px; source: root.icon; colorize: root.tint; }
+}
+
+component Avatar inherits Rectangle {
+    in property <image> image;
+    in property <string> initial;
+    in property <string> presence;
+    in property <bool> show-presence: false;
+    width: 36px; height: 36px;
+    Image { width: parent.width; height: parent.height; source: root.image; image-fit: contain; image-rendering: smooth; visible: root.image.width > 0; }
+    if root.image.width == 0: Rectangle { width: parent.width; height: parent.height; border-radius: self.width / 2; background: Theme.selected;
+        Text { width: parent.width; height: parent.height; text: root.initial; color: Theme.text; font-size: 18px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+    }
+    if root.show-presence: Rectangle {
+        x: parent.width - 14px; y: parent.height - 14px; width: 15px; height: 15px;
+        border-radius: 8px; border-width: 3px; border-color: Theme.surface;
+        background: root.presence == "online" ? #20cc9a : root.presence == "busy" ? #f35a72 : Theme.muted;
+    }
+}
+
+component ContactChip inherits Action {
+    in property <ChatContact> contact;
+    in property <bool> selected;
+    callback view-profile();
+    width: selected ? 150px : 126px; height: 64px;
+    border-radius: 32px; border-width: 1px;
+    border-color: selected ? Theme.accent.with-alpha(0.55) : Theme.line;
+    background: selected ? Theme.selected : self.hovered ? Theme.text.with-alpha(0.06) : Theme.surface.with-alpha(0.6);
+    Avatar { x: 12px; y: 10px; image: root.contact.avatar; presence: root.contact.presence; show-presence: true; }
+    TouchArea { x: 12px; y: 10px; width: 44px; height: 44px; mouse-cursor: pointer; clicked => { root.view-profile(); } }
+    Text { x: 68px; width: parent.width - 80px; height: parent.height; text: root.contact.name; color: root.selected ? Theme.text : Theme.muted; font-size: 16px; vertical-alignment: center; overflow: elide; }
+    if root.contact.unread > 0: UnreadBadge { x: parent.width - self.width - 4px; y: 2px; count: root.contact.unread; }
+}
+
+component AttachmentCard inherits Rectangle {
+    in property <ChatAttachment> file;
+    in property <string> media-conversation;
+    in property <length> media-viewport-top;
+    in property <length> media-viewport-bottom;
+    in property <length> media-prefetch;
+    callback interest(int);
+    property <int> interest-priority: self.absolute-position.y + self.height >= root.media-viewport-top && self.absolute-position.y <= root.media-viewport-bottom ? 0 : self.absolute-position.y + self.height >= root.media-viewport-top - root.media-prefetch && self.absolute-position.y <= root.media-viewport-bottom + root.media-prefetch ? 1 : 2;
+    init => { root.interest(root.interest-priority); }
+    changed interest-priority => { root.interest(root.interest-priority); }
+    changed media-conversation => { root.interest(root.interest-priority); }
+    callback preview();
+    callback download();
+    callback open-media(string);
+    private property <float> ratio: 1;
+    changed file => {
+        if root.file.preview.height > 0 { root.ratio = root.file.preview.width / root.file.preview.height; }
+        root.interest(root.interest-priority);
+    }
+    height: content.height + (root.file.kind == "file" ? 0px : 44px);
+    content := Rectangle {
+        width: parent.width;
+        height: root.file.kind == "file" ? 60px : root.file.path == "" ? 44px : root.file.kind == "image" ? min(320px, self.width / root.ratio) : root.file.kind == "video" ? 198px : ChatAudio.path == root.file.path && ChatAudio.error != "" ? 142px : 106px;
+        border-radius: 8px; background: Theme.text.with-alpha(0.04);
+        if root.file.kind == "file" || root.file.path == "" || root.file.kind == "image": Action {
+            width: parent.width; height: parent.height;
+            label: (root.file.kind == "file" ? "Download " : root.file.path == "" ? "Load preview " : "Preview ") + root.file.name;
+            clicked => {
+                if root.file.kind == "file" { root.download(); }
+                else if root.file.path == "" { root.preview(); }
+                else { root.open-media(root.file.path); }
+            }
+            if root.file.kind == "image" && root.file.path != "": Image {
+                width: parent.width; height: parent.height; source: root.file.preview; image-fit: contain;
+            }
+            if root.file.kind != "image" || root.file.path == "": Text {
+                x: 10px; width: parent.width - 20px; height: parent.height;
+                text: (root.file.kind == "file" ? root.file.name + " · " + root.file.size : "Load preview · " + root.file.name);
+                color: Theme.text; font-size: 13px; overflow: elide; vertical-alignment: center;
+            }
+        }
+        if root.file.kind == "audio" && root.file.path != "": InlineAudio {
+            width: parent.width; path: root.file.path; filename: root.file.name;
+        }
+        if root.file.kind == "video" && root.file.path != "": InlineVideo {
+            width: parent.width; path: root.file.path; preview: root.file.preview;
+        }
+    }
+    if root.file.kind != "file": Action {
+        y: content.height; width: parent.width; height: 44px; label: "Download " + root.file.name;
+        Text { width: parent.width; height: parent.height; text: "Download · " + root.file.name; color: Theme.accent; font-size: 12px; overflow: elide; vertical-alignment: center; }
+        clicked => { root.download(); }
+    }
+}
+
+export component MessageRow inherits Rectangle {
+    in property <string> media-conversation;
+    in property <length> media-viewport-top;
+    in property <length> media-viewport-bottom;
+    in property <length> media-prefetch;
+    callback attachment-interest(int,int,int);
+    in property <ChatMessage> message;
+    in property <image> avatar;
+    in property <bool> avatar-has-picture: true;
+    in property <string> avatar-initial;
+    in property <string> self-name;
+    callback reply(int);
+    callback swipe-reply(int);
+    callback edit(int);
+    callback copy(string);
+    callback delete(int);
+    callback hide(int);
+    callback open-media(string);
+    callback preview-attachment(int);
+    callback download-attachment(int);
+    callback preview-attachment-at(int, int);
+    callback download-attachment-at(int, int);
+    private property <bool> align-right: CustomTheme.message-alignment == 2 || (CustomTheme.message-alignment == 1 && root.message.outgoing);
+    private property <bool> plain-message: CustomTheme.borderless-messages && root.message.attachment == "";
+    // Retain geometry when pixel ownership is evicted outside the viewport.
+    private property <float> picture-ratio: 1;
+    changed message => { if root.message.attachment-preview.height > 0 { root.picture-ratio = root.message.attachment-preview.width / root.message.attachment-preview.height; } }
+    private property <length> picture-width: min(288px, min(max(1px, root.width - 116px), 320px * root.picture-ratio));
+    private property <bool> compact-grouped: root.message.grouped && root.message.attachment == "";
+    private property <bool> visual-media: root.message.attachment-kind == "image" || root.message.attachment-kind == "video";
+    private property <length> bubble-width: min(root.width - 92px, max(root.message.attachment-kind == "image" ? root.picture-width + 12px : root.message.attachment != "" ? 260px : root.message.emoji-only ? 0px : 88px, max(measure.preferred-width, root.message.emoji-images.length > 0 ? root.message.emoji-images.length * 40px - 8px : 0px) + 24px));
+    private property <length> bubble-x: root.align-right ? root.width - root.bubble-width - 46px : 46px;
+    private property <length> bubble-top: (root.compact-grouped ? 0px : 24px) + (root.message.reply-label != "" ? 34px : 0px);
+    private property <length> reply-distance: 30px;
+    private property <length> drag-offset;
+    private property <float> drag-progress: reply-swipe.swiping ? 1 : 0;
+    animate drag-progress { duration: reply-swipe.swiping ? 0ms : 100ms; easing: ease-out; }
+    private property <length> reply-offset: root.drag-offset * root.drag-progress;
+    height: max(root.plain-message ? 24px : 44px, bubble.height + root.bubble-top) + (root.message.extra-attachments.length > 0 ? extras.height + 8px : 0px) + (root.plain-message ? 2px : 6px) + (root.message.receipt != "" ? 18px : 0px);
+    measure := Text { color: Theme.text; visible: false; text: root.message.body; font-size: root.message.emoji-only ? 32px : 14px; font-family: "Flint Chat Emoji"; }
+    if !root.compact-grouped: Avatar { x: root.align-right ? parent.width - 42px : 6px; y: 0px; width: 36px; height: 36px; image: root.avatar; initial: root.avatar-initial; }
+
+    message-header := HorizontalLayout {
+        visible: !root.compact-grouped;
+        x: root.align-right ? parent.width - self.width - 46px : 46px; y: 0px;
+        width: min(208px, parent.width - 92px); height: 22px; spacing: 8px; alignment: root.align-right ? end : start;
+        if !root.message.outgoing: Text { text: root.message.author; color: Theme.text; font-size: 14px; font-weight: 600; vertical-alignment: center; }
+        Text { text: root.message.time; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
+        if root.message.outgoing: Text { text: root.self-name; color: Theme.text; font-size: 14px; font-weight: 600; vertical-alignment: center; }
+    }
+    row-menu := IconButton {
+        x: parent.width - 28px; y: root.bubble-top + 2px; width: 28px; height: 24px;
+        label: "Message options"; icon: @image-url("icons/more.svg");
+        clicked => { options.show(); }
+    }
+    if root.message.reply-label != "": Rectangle {
+        x: root.bubble-x; y: root.bubble-top - 32px; width: root.bubble-width; height: 28px; border-radius: 5px; background: Theme.accent.with-alpha(0.08);
+        Rectangle { width: 3px; height: parent.height; background: Theme.accent; }
+        Text { x: 10px; width: parent.width - 18px; height: parent.height; text: root.message.reply-label; color: Theme.muted; font-size: 12px; overflow: elide; vertical-alignment: center; }
+    }
+    if root.message.receipt != "": Text {
+        x: root.bubble-x; y: root.bubble-top + bubble.height + (root.message.extra-attachments.length > 0 ? extras.height + 8px : 0px) + 3px; width: bubble.width; height: 15px; text: root.message.receipt;
+        color: Theme.muted; font-size: 10px; horizontal-alignment: root.align-right ? right : left;
+    }
+    Image {
+        visible: root.reply-offset != 0px;
+        x: root.reply-offset > 0px ? max(0px, root.bubble-x + root.reply-offset - 22px) :
+            min(parent.width - 18px, root.bubble-x + root.bubble-width + root.reply-offset + 4px);
+        y: root.bubble-top + min(12px, bubble.height / 2);
+        width: 18px; height: 18px; source: @image-url("icons/reply.svg");
+        colorize: (reply-swipe.can-reply ? Theme.accent : Theme.muted).with-alpha(min(1, abs(root.reply-offset) / 22px));
+    }
+    reply-swipe := SwipeGestureHandler {
+        x: 0px; y: 0px; width: parent.width - 28px; height: root.bubble-top + bubble.height;
+        private property <length> horizontal-distance: self.current-position.x - self.pressed-position.x;
+        private property <bool> can-reply: abs(self.horizontal-distance) >= root.reply-distance
+            && abs(self.horizontal-distance) >= 1.15 * abs(self.current-position.y - self.pressed-position.y);
+        // A swipe on the message header or beside media can reply without taking over playback controls.
+        private property <bool> allows-reply: (root.message.attachment-kind != "audio" && root.message.attachment-kind != "video")
+            || self.pressed-position.y < root.bubble-top + (root.message.body == "" ? 6px : body.y + body.height)
+            || self.pressed-position.x < root.bubble-x + 6px
+            || self.pressed-position.x > root.bubble-x + root.bubble-width - 6px;
+        handle-swipe-left: self.allows-reply;
+        handle-swipe-right: self.allows-reply;
+        moved => {
+            if self.swiping {
+                root.drag-offset = clamp(self.horizontal-distance * 0.72, -38px, 38px);
+            }
+        }
+        swiped => {
+            if self.can-reply { root.swipe-reply(root.message.id); }
+        }
+        bubble := Rectangle {
+            x: root.bubble-x + root.reply-offset; y: root.bubble-top; width: root.bubble-width;
+            height: (root.visual-media ? body.height + (root.message.body == "" ? 12px : 24px) + (root.message.attachment-kind == "video" ? 198px : root.picture-width / root.picture-ratio) : max(root.plain-message ? 22px : 38px, body.height + (root.plain-message ? 4px : 20px)) + (root.message.attachment != "" ? (root.message.attachment-kind == "audio" ? (ChatAudio.path == root.message.attachment-path && ChatAudio.error != "" ? 142px : 106px) : 60px) : 0px)) + (root.message.edited ? 16px : 0px);
+            background: root.message.emoji-only || CustomTheme.borderless-messages ? transparent : root.message.outgoing ? Theme.accent.with-alpha(0.38) : Theme.surface;
+            border-radius: 12px; border-width: root.message.emoji-only || CustomTheme.borderless-messages ? 0px : root.visual-media ? 0.5px : 1px;
+            border-color: root.message.outgoing ? Theme.accent.with-alpha(0.65) : Theme.line;
+            TouchArea {
+                pointer-event(event) => {
+                    if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down) { options.show(); }
+                    EventResult.reject
+                }
+            }
+            body := Text {
+                x: root.plain-message ? 0px : 12px; y: root.plain-message ? 2px : 9px; width: parent.width - (root.plain-message ? 0px : 24px); height: root.message.body == "" ? 0px : max(self.preferred-height, root.message.emoji-images.length > 0 ? ceil(root.message.emoji-images.length / max(1, floor(self.width / 40px))) * 40px : 0px);
+                text: root.message.body; color: root.message.emoji-only && root.message.emoji-images.length > 0 ? transparent : Theme.text; font-size: root.message.emoji-only ? 32px : 14px; wrap: word-wrap; font-family: EmojiPicker.image-rendering ? "Flint Text Emoji" : "Flint Chat Emoji";
+            }
+            if root.message.emoji-only && root.message.emoji-images.length > 0: Rectangle {
+                x: body.x; y: body.y; width: body.width; height: body.height;
+                for item[index] in root.message.emoji-images: EmojiIcon {
+                    x: mod(index, max(1, floor(parent.width / 40px))) * 40px;
+                    y: floor(index / max(1, floor(parent.width / 40px))) * 40px;
+                    width: 40px; height: 40px; entry: item; glyph-size: 32px;
+                }
+            }
+            // The primary card has independent geometry even when a long message
+            // body fills the viewport above it. Extra cards report their own geometry.
+            if root.message.attachment != "": Rectangle {
+                x: 6px; y: root.message.body == "" ? 6px : body.y + body.height + 8px;
+                width: 0px; height: max(1px, parent.height - self.y);
+                property <string> interest-conversation: root.media-conversation;
+                changed interest-conversation => { root.attachment-interest(root.message.id,0,self.interest); }
+                property <int> interest: self.absolute-position.y + self.height >= root.media-viewport-top && self.absolute-position.y <= root.media-viewport-bottom ? 0 : self.absolute-position.y + self.height >= root.media-viewport-top - root.media-prefetch && self.absolute-position.y <= root.media-viewport-bottom + root.media-prefetch ? 1 : 2;
+                init => { root.attachment-interest(root.message.id,0,self.interest); }
+                changed interest => { root.attachment-interest(root.message.id,0,self.interest); }
+            }
+            if root.message.attachment != "" && root.message.attachment-path == "" && root.message.attachment-kind != "file": Action {
+                x: 12px; y: body.y + body.height + 10px; width: parent.width - 24px; height: 40px;
+                background: Theme.surface; border-radius: 8px; label: "Load preview " + root.message.attachment;
+                Text { width: parent.width; height: parent.height; text: "Load preview · " + root.message.attachment; color: Theme.accent; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                clicked => { root.preview-attachment(root.message.id); }
+            }
+            if root.message.attachment-kind == "audio" && root.message.attachment-path != "": InlineAudio {
+                x: 12px; y: body.y + body.height + 10px; width: parent.width - 24px;
+                path: root.message.attachment-path; filename: root.message.attachment;
+            }
+            if root.message.attachment-kind == "video" && root.message.attachment-path != "": InlineVideo {
+                x: 6px; y: root.message.body == "" ? 6px : body.y + body.height + 8px; width: parent.width - 12px;
+                path: root.message.attachment-path; preview: root.message.attachment-preview;
+            }
+            if root.message.attachment != "" && root.message.attachment-kind != "audio" && root.message.attachment-kind != "video" && (root.message.attachment-kind == "file" || root.message.attachment-path != ""): Action {
+                x: root.visual-media ? 6px : 12px; y: root.visual-media && root.message.body == "" ? 6px : body.y + body.height + 8px; width: root.visual-media ? min(parent.width - 12px, root.picture-width) : parent.width - 24px; height: root.visual-media ? self.width / root.picture-ratio : 50px;
+                label: root.message.attachment-kind == "file" ? root.message.attachment : "Preview " + root.message.attachment;
+                clicked => {
+                    if root.message.attachment-kind == "file" { root.download-attachment(root.message.id); }
+                    else { root.open-media(root.message.attachment-path); }
+                }
+                border-radius: 8px; background: Theme.text.with-alpha(0.04);
+                if root.message.attachment-kind == "image": Rectangle {
+                    x: 0px; y: 0px; width: parent.width; height: parent.height; background: transparent; clip: true; border-radius: 8px;
+                    Image { width: parent.width; height: parent.height; source: root.message.attachment-preview; image-fit: contain; image-rendering: smooth; }
+
+                }
+                if root.message.attachment-kind == "file": Image { x: 10px; y: parent.height - 38px; width: 24px; height: 24px; source: root.message.attachment-kind == "audio" ? @image-url("icons/play.svg") : @image-url("icons/file.svg"); colorize: Theme.accent; }
+                if root.message.attachment-kind == "file": Text { x: 44px; y: parent.height - 43px; width: parent.width - 54px; text: root.message.attachment; color: Theme.text; font-size: 13px; overflow: elide; }
+                if root.message.attachment-kind == "file": Text { x: 44px; y: parent.height - 23px; text: root.message.attachment-kind == "audio" ? "Play audio · " + root.message.attachment-size : root.message.attachment-size; color: Theme.muted; font-size: 11px; }
+            }
+            if root.message.edited: Text { x: 16px; y: parent.height - 19px; text: "edited"; color: Theme.muted; font-size: 10px; }
+        }
+    }
+    extras := VerticalLayout {
+        x: root.bubble-x; y: root.bubble-top + bubble.height + 8px; width: bubble.width;
+        height: self.preferred-height;
+        spacing: 6px;
+        for file in root.message.extra-attachments: AttachmentCard {
+            file: file;
+            media-conversation: root.media-conversation;
+            media-viewport-top: root.media-viewport-top;
+            media-viewport-bottom: root.media-viewport-bottom;
+            media-prefetch: root.media-prefetch;
+            interest(priority) => { root.attachment-interest(root.message.id,file.index,priority); }
+            preview => { root.preview-attachment-at(root.message.id, file.index); }
+            download => { root.download-attachment-at(root.message.id, file.index); }
+            open-media(path) => { root.open-media(path); }
+        }
+    }
+    options := PopupWindow {
+        x: max(0px, root.width - self.width);
+        y: row-menu.y + row-menu.height + 4px; width: 212px;
+        height: (root.message.outgoing ? 190px : 144px) + (root.message.attachment != "" ? 44px : 0px) + 8px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            x: 0px; y: 8px; width: parent.width; height: parent.height - 8px;
+            background: Theme.surface; border-radius: 12px; border-width: 1px; border-color: Theme.line;
+            VerticalLayout {
+                padding: 7px; spacing: 0px;
+                if root.message.outgoing: Action {
+                    label: "Edit message"; height: 44px;
+                    background: self.hovered ? Theme.selected : transparent;
+                    Image { x: 12px; y: 12px; width: 20px; height: 20px; source: @image-url("icons/edit.svg"); colorize: Theme.muted; }
+                    Text { x: 48px; height: parent.height; text: "Edit message"; color: Theme.text; font-size: 14px; vertical-alignment: center; }
+                    clicked => { root.edit(root.message.id); options.close(); }
+                }
+                Action { label: "Reply"; height: 44px; background: self.hovered ? Theme.selected : transparent;
+                    Image { x: 12px; y: 12px; width: 20px; height: 20px; source: @image-url("icons/reply.svg"); colorize: Theme.muted; }
+                    Text { x: 48px; height: parent.height; text: "Reply"; color: Theme.text; font-size: 14px; vertical-alignment: center; }
+                    clicked => { let id = root.message.id; options.close(); root.reply(id); }
+                }
+                Action {
+                    label: "Copy text"; height: 44px; enabled: root.message.body != "";
+                    background: self.hovered ? Theme.selected : transparent;
+                    Image { x: 12px; y: 12px; width: 20px; height: 20px; source: @image-url("icons/copy.svg"); colorize: Theme.muted; }
+                    Text { x: 48px; height: parent.height; text: "Copy text"; color: Theme.text; font-size: 14px; vertical-alignment: center; }
+                    clicked => { root.copy(root.message.body); options.close(); }
+                }
+                if root.message.attachment != "": Action {
+                    label: "Download"; height: 44px;
+                    background: self.hovered ? Theme.selected : transparent;
+                    Image { x: 12px; y: 12px; width: 20px; height: 20px; source: @image-url("icons/download.svg"); colorize: Theme.muted; }
+                    Text { x: 48px; height: parent.height; text: "Download"; color: Theme.text; font-size: 14px; vertical-alignment: center; }
+                    clicked => { root.download-attachment(root.message.id); options.close(); }
+                }
+                if !root.message.outgoing: Action {
+                    label: "Delete for me"; height: 44px;
+                    background: self.hovered ? #f35a72.with-alpha(0.10) : transparent;
+                    Image { x: 12px; y: 12px; width: 20px; height: 20px; source: @image-url("icons/delete.svg"); colorize: #f35a72; }
+                    Text { x: 48px; height: parent.height; text: "Delete for me"; color: #f35a72; font-size: 14px; vertical-alignment: center; }
+                    clicked => { root.hide(root.message.id); options.close(); }
+                }
+                if root.message.outgoing: Action {
+                    label: "Delete message"; height: 44px;
+                    background: self.hovered ? #f35a72.with-alpha(0.10) : transparent;
+                    Image { x: 12px; y: 12px; width: 20px; height: 20px; source: @image-url("icons/delete.svg"); colorize: #f35a72; }
+                    Text { x: 48px; height: parent.height; text: "Delete message"; color: #f35a72; font-size: 14px; vertical-alignment: center; }
+                    clicked => { root.delete(root.message.id); options.close(); }
+                }
+            }
+        }
+        Path {
+            x: root.align-right ? parent.width - 36px : 20px; y: 0px; width: 16px; height: 9px;
+            viewbox-width: 16; viewbox-height: 9; fill: Theme.surface; stroke: Theme.line; stroke-width: 1px;
+            MoveTo { x: 0; y: 9; }
+            LineTo { x: 8; y: 1; }
+            LineTo { x: 16; y: 9; }
+        }
+    }
+}
+
+export component ChatPanel inherits Rectangle {
+    callback media-interest(string,int,int);
+    callback media-attachment-interest(string,int,int,int);
+    in property <[ChatContact]> contacts;
+    in property <[ChatMessage]> messages;
+    in property <string> active-id;
+    in property <string> active-name;
+    in property <image> active-avatar;
+    in property <image> self-avatar;
+    in property <string> self-name;
+    in property <string> reply-label;
+    in property <string> self-initial;
+    in property <string> typing-name;
+    callback reply-message(int);
+    callback cancel-reply();
+    in-out property <string> draft;
+    in property <bool> editing;
+    in property <bool> sending;
+    in property <int> prepend-revision;
+    private property <length> previous-height: 0px;
+    private property <bool> preserve-anchor;
+    private property <bool> follow-tail: true;
+    changed prepend-revision => { root.preserve-anchor = true; }
+    in property <bool> has-older;
+    callback load-older();
+    callback load-latest();
+    callback scroll-range-changed(length);
+    out property <length> scroll-range: history.max-scroll;
+    changed scroll-range => {
+        if root.follow-tail && !root.preserve-anchor { root.scroll-position = -history.max-scroll; }
+        root.scroll-range-changed(root.scroll-range);
+    }
+    in property <int> focus-revision;
+    in property <bool> select-edit-text;
+    in property <int> cursor-offset;
+    changed focus-revision => { composer.focus(); if root.select-edit-text { composer.select-all(); } else { composer.set-selection-offsets(root.cursor-offset, root.cursor-offset); } }
+    in property <string> pending-attachment;
+    in property <bool> picking-attachment;
+    in-out property <string> status;
+    in property <int> scroll-revision;
+    in-out property <bool> at-bottom: history.content-y <= -history.max-scroll + 2px;
+    callback select-contact(string);
+    callback view-profile(string);
+    callback request-add-friend();
+    callback send-message(string);
+    callback draft-updated(string);
+    callback insert-emoji(string, int, int);
+    private property <bool> keyboard-compact: self.height < 400px;
+    private property <bool> reply-active: root.reply-label != "" && !root.editing;
+    private property <float> reply-progress: root.reply-active ? 1 : 0;
+    private property <string> visible-reply-label;
+    changed reply-label => {
+        if root.reply-label != "" { root.visible-reply-label = root.reply-label; }
+    }
+    animate reply-progress { duration: 135ms; easing: ease-out; }
+    in-out property <bool> emoji-open;
+    private property <bool> contacts-open: false;
+    changed active-id => { root.emoji-open = false; root.contacts-open = false; }
+    callback edit-message(int);
+    callback delete-message(int);
+    callback hide-message(int);
+    callback open-media(string);
+    callback preview-attachment(int);
+    callback download-attachment(int);
+    callback preview-attachment-at(int, int);
+    callback download-attachment-at(int, int);
+    callback cancel-edit();
+    callback pick-attachment();
+    callback pick-media();
+    callback remove-attachment();
+    in-out property <length> scroll-position: 0px;
+    changed scroll-position => {
+        root.follow-tail = root.scroll-position <= -history.max-scroll + 2px;
+        root.at-bottom = root.follow-tail;
+        if root.has-older && root.scroll-position >= -24px { root.load-older(); }
+    }
+    changed scroll-revision => { root.follow-tail = true; root.scroll-position = -history.max-scroll; }
+    public function focus-composer() { composer.focus(); }
+    function send() {
+        if !root.sending && (root.editing || root.draft != "" || root.pending-attachment != "") { root.send-message(root.draft); composer.focus(); }
+    }
+    function copy-text(value: string) {
+        clipboard.text = value; clipboard.select-all(); clipboard.copy(); root.status = "Text copied.";
+    }
+    clipboard := ChatInput { width: 0px; height: 0px; visible: false; }
+    // Pull the slim handle down to reveal conversations; push it up to reclaim space.
+    Rectangle {
+        x: 0px; y: root.contacts-open ? 98px : 0px; width: parent.width; height: 32px;
+        background: Theme.background;
+        TouchArea {
+            private property <length> start-y;
+            private property <bool> dragged;
+            pointer-event(event) => { if event.kind == PointerEventKind.down { self.start-y = self.mouse-y + parent.y; self.dragged = false; } EventResult.accept }
+            moved => {
+                if self.pressed && self.mouse-y + parent.y - self.start-y > 30px { self.dragged = true; root.contacts-open = true; }
+                if self.pressed && self.start-y - self.mouse-y - parent.y > 30px { self.dragged = true; root.contacts-open = false; }
+            }
+            clicked => { if !self.dragged { root.contacts-open = !root.contacts-open; } }
+        }
+        Text {
+            width: parent.width; height: parent.height;
+            text: root.contacts-open ? "Hide conversations" : "Conversations";
+            color: Theme.muted; font-size: 13px;
+            horizontal-alignment: center; vertical-alignment: center;
+        }
+    }
+    contact-scroller := Flickable {
+        visible: root.contacts-open && !root.keyboard-compact;
+        x: 12px; y: 28px; width: min(parent.width - 114px, contact-list.preferred-width); height: 70px;
+        mouse-drag-pan-enabled: true;
+        content-width: contact-list.preferred-width; content-height: self.height;
+        contact-list := HorizontalLayout {
+            spacing: 10px; alignment: start;
+            for contact in root.contacts: ContactChip {
+                contact: contact; selected: root.active-id == contact.id;
+                label: "Chat with " + contact.name + ", " + contact.presence;
+                clicked => { root.select-contact(contact.id); }
+                view-profile => { root.view-profile(contact.id); }
+            }
+        }
+    }
+    Action {
+        x: 30px + contact-scroller.width; y: 28px;
+        width: 64px; height: 64px; label: "Add friend"; visible: root.contacts-open && !root.keyboard-compact;
+        border-radius: 32px; border-width: 1px; border-color: Theme.muted.with-alpha(0.4);
+        background: self.hovered ? Theme.text.with-alpha(0.05) : transparent;
+        Image { x: 20px; y: 20px; width: 24px; height: 24px; source: @image-url("icons/plus.svg"); colorize: Theme.muted; }
+        clicked => { root.request-add-friend(); }
+    }
+    HorizontalLayout {
+        visible: root.contacts-open && !root.keyboard-compact; x: 24px; y: 124px; width: parent.width - 48px; height: 20px; spacing: 14px;
+        Rectangle { height: 1px; background: Theme.line; vertical-stretch: 0; }
+        Text { text: "Today"; color: Theme.muted; font-size: 12px; horizontal-stretch: 0; vertical-alignment: center; }
+        Rectangle { height: 1px; background: Theme.line; vertical-stretch: 0; }
+    }
+    history := ThemedScroll {
+        changed content-height => {
+            if root.preserve-anchor { root.scroll-position = root.scroll-position - (self.content-height - root.previous-height); root.preserve-anchor = false; }
+            else if root.follow-tail { root.scroll-position = -self.max-scroll; }
+            root.previous-height = self.content-height;
+        }
+        x: 8px; y: root.keyboard-compact ? 8px : root.contacts-open ? 148px : 32px; width: parent.width - 16px;
+        height: max(0px, parent.height - self.y - 42px * root.reply-progress - 22px - (root.editing || root.pending-attachment != "" ? 150px : 112px));
+        content-height: message-list.preferred-height;
+        content-y <=> root.scroll-position;
+        message-list := VerticalLayout {
+            width: parent.width; spacing: 6px; padding-bottom: 12px;
+            for message in root.messages: Rectangle {
+                height: row.height + row.y;
+                if message.date-label != "": Text {
+                    width: parent.width; height: 24px; text: message.date-label;
+                    color: Theme.muted; font-size: 12px; horizontal-alignment: center; vertical-alignment: center;
+                }
+                row := MessageRow {
+                    width: parent.width; y: message.date-label == "" ? 0px : 24px;
+                    media-conversation: root.active-id;
+                    changed media-conversation => { root.media-interest(root.active-id, self.message.id, self.media-priority); }
+                    property <int> media-priority: self.y + self.height >= -history.content-y && self.y <= -history.content-y + history.height ? 0 : self.y + self.height >= -history.content-y - history.height / 2 && self.y <= -history.content-y + history.height * 1.5 ? 1 : 2;
+                    init => { root.media-interest(root.active-id, self.message.id, self.media-priority); }
+                    changed media-priority => { root.media-interest(root.active-id, self.message.id, self.media-priority); }
+                    changed message => { root.media-interest(root.active-id, self.message.id, self.media-priority); }
+                    media-viewport-top: history.absolute-position.y;
+                    media-viewport-bottom: history.absolute-position.y + history.height;
+                    media-prefetch: history.height / 2;
+                    attachment-interest(id,index,priority) => { root.media-attachment-interest(root.active-id,id,index,priority); }
+                    message: message; avatar: message.outgoing ? root.self-avatar : root.active-avatar; self-name: root.self-name; avatar-initial: root.self-initial;
+                    reply(id) => { root.reply-message(id); composer.focus(); }
+                    swipe-reply(id) => { root.reply-message(id); }
+                    edit(id) => { root.edit-message(id); composer.focus(); }
+                    copy(value) => { root.copy-text(value); }
+                    delete(id) => { root.delete-message(id); }
+                    hide(id) => { root.hide-message(id); }
+                    open-media(path) => { root.open-media(path); }
+                    preview-attachment(id) => { root.preview-attachment(id); }
+                    download-attachment(id) => { root.download-attachment(id); }
+                }
+            }
+        }
+    }
+    if root.scroll-position > -history.max-scroll + 80px && history.height >= 56px: Action {
+        x: history.x + history.width - self.width - 18px;
+        y: history.y + history.height - self.height - 8px;
+        width: 116px; height: 44px; border-radius: 22px;
+        label: "Jump to latest";
+        focus-on-click: false;
+        background: self.down ? Theme.accent.darker(12%) : Theme.accent;
+        animate background { duration: 100ms; }
+        Text {
+            text: parent.label;
+            color: Theme.on-accent; font-size: 13px;
+            width: parent.width; height: parent.height;
+            horizontal-alignment: center; vertical-alignment: center;
+        }
+        clicked => {
+            root.follow-tail = true;
+            root.preserve-anchor = false;
+            root.scroll-position = -history.max-scroll;
+            root.load-latest();
+        }
+    }
+    if root.messages.length == 0 && history.height >= 160px: Rectangle {
+        x: 24px; y: min(220px, history.y + max(0px, history.height - 130px)); width: parent.width - 48px; height: 130px;
+        Image { x: (parent.width - 40px) / 2; y: 0px; width: 40px; height: 40px; source: @image-url("icons/meetings.svg"); colorize: Theme.accent; }
+        Text { y: 60px; width: parent.width; height: 28px; overflow: elide; text: "Say hello to " + root.active-name; color: Theme.text; font-size: 20px; horizontal-alignment: center; }
+        Text { y: 95px; width: parent.width; height: 22px; overflow: elide; text: "This is the start of your conversation."; color: Theme.muted; font-size: 13px; horizontal-alignment: center; }
+    }
+    Text { x: 26px; y: history.y + history.height; width: parent.width - 52px; height: 20px; text: root.typing-name != "" ? root.typing-name + " is typing…" : ""; color: Theme.muted; font-size: 12px; }
+    if root.reply-active || root.reply-progress > 0: Rectangle {
+        x: 16px; y: parent.height - 154px + (1 - root.reply-progress) * 14px;
+        width: parent.width - 32px; height: 36px; opacity: root.reply-progress;
+        background: Theme.accent.with-alpha(0.08); border-radius: 8px;
+        Text { x: 14px; width: parent.width - 60px; height: parent.height; text: "Replying to " + root.visible-reply-label; color: Theme.muted; font-size: 12px; overflow: elide; vertical-alignment: center; }
+        IconButton { x: parent.width - 38px; width: 36px; height: 36px; icon: @image-url("icons/close.svg"); label: "Cancel reply"; enabled: root.reply-active; clicked => { root.cancel-reply(); composer.focus(); } }
+    }
+    Text { x: 26px; y: parent.height - (root.editing || root.pending-attachment != "" ? 146px : 110px); width: parent.width - 52px; height: 18px; text: root.status; color: Theme.muted; font-size: 11px; overflow: elide; }
+    if root.editing || root.pending-attachment != "": Rectangle {
+        x: 16px; y: parent.height - 126px; width: parent.width - 32px; height: 36px;
+        background: Theme.selected.with-alpha(0.12); border-radius: 8px;
+        Image { x: 14px; y: 9px; width: 18px; height: 18px; source: root.editing ? @image-url("icons/edit.svg") : @image-url("icons/file.svg"); colorize: Theme.accent; }
+        Text { x: 42px; height: parent.height; width: parent.width - 88px; text: root.editing ? "Editing message" : root.pending-attachment; color: Theme.text; font-size: 12px; overflow: elide; vertical-alignment: center; }
+        IconButton { x: parent.width - 38px; width: 36px; height: 36px; icon: @image-url("icons/close.svg"); label: root.editing ? "Cancel editing" : "Remove attachment"; clicked => { if root.editing { root.cancel-edit(); } else { root.remove-attachment(); } composer.focus(); } }
+    }
+    Rectangle {
+        x: 16px; y: parent.height - 84px; width: parent.width - 32px; height: 70px;
+        border-radius: 13px; border-width: 1px; border-color: Theme.line;
+        IconButton { x: 10px; y: 17px; icon: @image-url("icons/paperclip.svg"); label: "Choose a photo, video, or file"; enabled: !root.editing && !root.picking-attachment; clicked => { attach-options.show(); } }
+        Rectangle {
+            x: 58px; y: 11px; width: parent.width - 138px; height: 48px;
+            border-radius: 12px; border-width: 1px; border-color: composer.has-focus ? Theme.accent.with-alpha(0.5) : Theme.line;
+            background: Theme.surface;
+            Text { x: 16px; height: parent.height; width: parent.width - 64px; text: "Message " + root.active-name + "…"; color: Theme.muted; font-size: 15px; vertical-alignment: center; visible: root.draft == ""; }
+            Rectangle {
+                x: 16px; width: parent.width - 64px; height: parent.height; clip: true;
+                composer := ChatInput {
+                    private property <length> computed-x: 0px;
+                    width: max(parent.width, self.preferred-width); height: parent.height;
+                    x: min(0px, max(parent.width - self.width - self.text-cursor-width, self.computed-x));
+                    cursor-position-changed(position) => {
+                        if position.x + self.computed-x < 0px { self.computed-x = -position.x; }
+                        else if position.x + self.computed-x > parent.width - self.text-cursor-width { self.computed-x = parent.width - position.x - self.text-cursor-width; }
+                    }
+                    text <=> root.draft; single-line: true; color: Theme.text; font-size: 15px; vertical-alignment: center; font-family: "Flint Chat Emoji";
+                    selection-background-color: Theme.accent; selection-foreground-color: Theme.on-accent;
+                    accessible-label: "Message " + root.active-name;
+                    accepted => { root.send(); }
+                    edited => { root.draft-updated(self.text); }
+                    key-pressed(event) => { if event.text == Key.Escape { if root.editing { root.cancel-edit(); return accept; } if root.reply-label != "" { root.cancel-reply(); return accept; } } reject }
+                }
+            }
+            IconButton {
+                x: parent.width - 42px; y: 6px; icon: @image-url("icons/smile.svg"); label: "Choose an emoji";
+                clicked => { EmojiPicker.query = ""; root.emoji-open = !root.emoji-open; }
+
+            }
+        }
+        Action {
+            x: parent.width - 64px; y: 11px; width: 48px; height: 48px; border-radius: 24px;
+            label: root.editing ? "Save message" : "Send message";
+            enabled: root.editing || root.draft != "" || root.pending-attachment != "";
+            background: !self.enabled ? Theme.accent.with-alpha(0.45) : self.down ? Theme.accent.darker(12%) : self.hovered ? Theme.accent.brighter(12%) : Theme.accent;
+            animate background { duration: 100ms; }
+            Image { x: 12px; y: 12px; width: 24px; height: 24px; source: @image-url("icons/send.svg"); colorize: Theme.on-accent; }
+            clicked => { root.send(); }
+        }
+    }
+    attach-options := PopupWindow {
+        x: 16px; y: max(0px, root.height - 194px); width: 210px; height: 100px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Theme.surface; border-radius: 10px; border-width: 1px; border-color: Theme.line;
+            VerticalLayout { padding: 4px; spacing: 0px;
+                Action { height: 44px; label: "Photo or video"; background: self.hovered ? Theme.selected : transparent;
+                    Text { x: 14px; height: parent.height; text: "Photo or video"; color: Theme.text; font-size: 14px; vertical-alignment: center; }
+                    clicked => { attach-options.close(); root.pick-media(); }
+                }
+                Action { height: 44px; label: "Other file"; background: self.hovered ? Theme.selected : transparent;
+                    Text { x: 14px; height: parent.height; text: "Other file"; color: Theme.text; font-size: 14px; vertical-alignment: center; }
+                    clicked => { attach-options.close(); root.pick-attachment(); }
+                }
+            }
+        }
+    }
+    if root.emoji-open: Rectangle {
+        width: parent.width; height: parent.height;
+        TouchArea { clicked => { root.emoji-open = false; composer.focus(); } }
+        EmojiPanel {
+            x: max(16px, parent.width - self.width - 24px); y: parent.height - self.height - 94px;
+            width: min(400px, parent.width - 32px); height: min(430px, parent.height - 122px);
+            chosen(value) => { root.insert-emoji(value, composer.anchor-position-byte-offset, composer.cursor-position-byte-offset); root.emoji-open = false; EmojiPicker.used(value); }
+            dismissed => { root.emoji-open = false; composer.focus(); }
+        }
+    }
+}
+
+export component AddFriendDialog inherits Rectangle {
+    in property <string> error;
+    callback submit(string, bool);
+    callback dismissed();
+    callback clear-error();
+    private property <bool> by-link: false;
+    private property <string> username: "";
+    private property <string> link: "";
+    private property <string> value: "";
+    background: #00000080;
+    // Cover the whole app, including the sidebar, while the dialog is open.
+    TouchArea { clicked => { root.dismissed(); } }
+    forward-focus: field;
+    init => { field.focus(); }
+    function send() { if root.value != "" { root.submit(root.value, root.by-link); } }
+    function select-tab(link-mode: bool) {
+        if root.by-link { root.link = root.value; } else { root.username = root.value; }
+        root.by-link = link-mode; root.value = link-mode ? root.link : root.username; root.clear-error(); field.focus();
+    }
+    function cycle-focus(backwards: bool) {
+        let current = close-button.focused ? 0 : username-tab.focused ? 1 : link-tab.focused ? 2 : cancel-button.focused ? 4 : confirm-button.focused ? 5 : 3;
+        let next = backwards ? (current == 0 ? 5 : current - 1) : (current == 5 ? 0 : current + 1);
+        let slot = next == 5 && root.value == "" ? (backwards ? 4 : 0) : next;
+        if slot == 0 { close-button.focus(); }
+        else if slot == 1 { username-tab.focus(); }
+        else if slot == 2 { link-tab.focus(); }
+        else if slot == 3 { field.focus(); }
+        else if slot == 4 { cancel-button.focus(); }
+        else { confirm-button.focus(); }
+    }
+    FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Tab { root.cycle-focus(event.modifiers.shift); return accept; }
+            if event.text == Key.Escape { root.dismissed(); return accept; }
+            reject
+        }
+        dialog := Rectangle {
+            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+            width: min(520px, parent.width - 40px); height: min(392px, parent.height - 24px);
+            background: Theme.surface; border-radius: 14px; border-width: 1px; border-color: Theme.line;
+            Flickable {
+                width: parent.width; height: parent.height; content-width: self.width;
+                content-height: 392px; mouse-drag-pan-enabled: true;
+                Rectangle { width: parent.width; height: 392px;
+            TouchArea { } // Prevent clicks inside the panel from dismissing it.
+            Text { x: 24px; y: 22px; text: "Add friend"; color: Theme.text; font-size: 25px; font-weight: 600; }
+            Text { x: 24px; y: 61px; width: parent.width - 48px; text: "Add a friend to start a conversation and share your screen."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+            close-button := IconButton { x: parent.width - 48px; y: 18px; icon: @image-url("icons/close.svg"); label: "Close add friend"; clicked => { root.dismissed(); } }
+            Rectangle {
+                x: 24px; y: 108px; width: parent.width - 48px; height: 56px;
+                background: Theme.background.with-alpha(0.35); border-radius: 12px; border-width: 1px; border-color: Theme.line;
+                username-tab := Action {
+                    x: 0px; y: 0px; width: parent.width / 2; height: parent.height; label: "By username"; border-radius: 12px;
+                    background: !root.by-link ? Theme.selected : self.hovered ? Theme.text.with-alpha(0.04) : transparent;
+                    Image { x: (parent.width - 132px) / 2; y: 17px; width: 22px; height: 22px; source: @image-url("icons/user.svg"); colorize: !root.by-link ? Theme.text : Theme.muted; }
+                    Text { x: (parent.width - 132px) / 2 + 32px; width: 100px; height: parent.height; text: "By username"; color: !root.by-link ? Theme.text : Theme.muted; font-size: 14px; vertical-alignment: center; }
+                    clicked => { root.select-tab(false); }
+                }
+                link-tab := Action {
+                    y: 0px; x: parent.width / 2; width: parent.width / 2; height: parent.height; label: "By link"; border-radius: 12px;
+                    background: root.by-link ? Theme.selected : self.hovered ? Theme.text.with-alpha(0.04) : transparent;
+                    Image { x: (parent.width - 86px) / 2; y: 17px; width: 22px; height: 22px; source: @image-url("icons/link.svg"); colorize: root.by-link ? Theme.text : Theme.muted; }
+                    Text { x: (parent.width - 86px) / 2 + 32px; width: 54px; height: parent.height; text: "By link"; color: root.by-link ? Theme.text : Theme.muted; font-size: 14px; vertical-alignment: center; }
+                    clicked => { root.select-tab(true); }
+                }
+            }
+            Text { x: 24px; y: 192px; text: root.by-link ? "Friend link" : "Username"; color: Theme.text; font-size: 15px; }
+            Rectangle {
+                x: 24px; y: 218px; width: parent.width - 48px; height: 48px;
+                border-radius: 9px; border-width: 1px;
+                border-color: root.error != "" ? #f35a72 : field.has-focus ? Theme.accent.with-alpha(0.65) : Theme.line;
+                background: Theme.background.with-alpha(0.3);
+                Image { x: 16px; y: 13px; width: 22px; height: 22px; source: root.by-link ? @image-url("icons/link.svg") : @image-url("icons/user.svg"); colorize: Theme.muted; }
+                Text { x: 50px; width: parent.width - 66px; height: parent.height; text: root.by-link ? "flint://friend/username" : "Enter a username…"; visible: root.value == ""; color: Theme.muted; font-size: 15px; vertical-alignment: center; }
+                Rectangle {
+                    x: 50px; width: parent.width - 66px; height: parent.height; clip: true;
+                    field := ChatInput {
+                        text <=> root.value; single-line: true; font-size: 15px; vertical-alignment: center;
+                        width: max(parent.width, self.preferred-width); height: parent.height;
+                        private property <length> computed-x: 0px;
+                        x: min(0px, max(parent.width - self.width - self.text-cursor-width, self.computed-x));
+                        accessible-label: root.by-link ? "Friend link" : "Username";
+                        cursor-position-changed(position) => {
+                            if position.x + self.computed-x < 0px { self.computed-x = -position.x; }
+                            else if position.x + self.computed-x > parent.width - self.text-cursor-width { self.computed-x = parent.width - position.x - self.text-cursor-width; }
+                        }
+                        edited => { root.clear-error(); }
+                        accepted => { root.send(); }
+                        key-pressed(event) => { if event.text == Key.Escape { root.dismissed(); return accept; } reject }
+                    }
+                }
+            }
+            Text { x: 24px; y: 272px; width: parent.width - 48px; height: 28px; text: root.error; color: #f35a72; font-size: 12px; wrap: word-wrap; }
+            Rectangle { x: 24px; y: 306px; width: parent.width - 48px; height: 1px; background: Theme.line; }
+            cancel-button := Action {
+                x: parent.width - 252px; y: 326px; width: 110px; height: 44px; label: "Cancel";
+                border-width: 1px; border-color: Theme.line; background: self.hovered ? Theme.text.with-alpha(0.07) : Theme.background.with-alpha(0.3);
+                Text { width: parent.width; height: parent.height; text: "Cancel"; color: Theme.text; font-size: 15px; horizontal-alignment: center; vertical-alignment: center; }
+                clicked => { root.dismissed(); }
+            }
+            confirm-button := Action {
+                x: parent.width - 130px; y: 326px; width: 106px; height: 44px; label: "Add friend"; enabled: root.value != "";
+                border-width: 1px; border-color: Theme.accent.with-alpha(0.65);
+                background: !self.enabled ? Theme.selected : self.down ? Theme.accent.darker(12%) : self.hovered ? Theme.accent.brighter(10%) : Theme.accent;
+                Text { width: parent.width; height: parent.height; text: "Add friend"; color: parent.enabled ? Theme.on-accent : Theme.muted; font-size: 15px; horizontal-alignment: center; vertical-alignment: center; }
+                clicked => { root.send(); }
+            }
+                }
+            }
+        }
+    }
+}
+
+export component FriendRequestsDialog inherits Rectangle {
+    in property <[ChatContact]> requests;
+    callback respond(string, bool);
+    callback add();
+    callback dismissed();
+    background: #000000.with-alpha(0.65);
+    TouchArea { clicked => { root.dismissed(); } }
+    panel := Rectangle {
+        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+        width: min(560px, parent.width - 24px); height: min(480px, parent.height - 24px);
+        background: Theme.surface; border-radius: 12px;
+        TouchArea { }
+        Text { x: 16px; y: 16px; text: "Friend requests"; color: Theme.text; font-size: 22px; }
+        Action { x: parent.width - 110px; y: 12px; width: 94px; height: 36px; label: "Add friend"; background: Theme.accent;
+            Text { text: "Add friend"; color: Theme.on-accent; horizontal-alignment: center; vertical-alignment: center; }
+            clicked => { root.add(); }
+        }
+        ThemedScroll { x: 12px; y: 62px; width: parent.width - 24px; height: parent.height - 118px; content-height: max(self.height, root.requests.length * 64px);
+            for request[index] in root.requests: Rectangle { y: index * 64px; width: parent.width; height: 60px;
+                Text { x: 4px; width: parent.width - (request.unread == 1 ? 162px : 8px); height: 60px; text: request.name; color: Theme.text; wrap: word-wrap; vertical-alignment: center; }
+                if request.unread == 1: Action { x: parent.width - 152px; y: 12px; width: 70px; height: 36px; label: "Accept"; background: Theme.accent;
+                    Text { text: "Accept"; color: Theme.on-accent; horizontal-alignment: center; vertical-alignment: center; }
+                    clicked => { root.respond(request.id, true); }
+                }
+                if request.unread == 1: Action { x: parent.width - 76px; y: 12px; width: 70px; height: 36px; label: "Reject"; background: Theme.selected;
+                    Text { text: "Reject"; color: Theme.text; horizontal-alignment: center; vertical-alignment: center; }
+                    clicked => { root.respond(request.id, false); }
+                }
+            }
+            if root.requests.length == 0: Text { width: parent.width; height: 60px; text: "No pending requests"; color: Theme.muted; horizontal-alignment: center; vertical-alignment: center; }
+        }
+        Action { x: parent.width - 96px; y: parent.height - 48px; width: 80px; height: 34px; label: "Close"; background: Theme.selected;
+            Text { text: "Close"; color: Theme.text; horizontal-alignment: center; vertical-alignment: center; }
+            clicked => { root.dismissed(); }
+        }
+    }
+}

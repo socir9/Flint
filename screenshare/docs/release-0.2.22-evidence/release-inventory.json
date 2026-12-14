@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"python\", \".tmp/release-0.2.22/make-bundle.py\"]",
+  "started": "2026-10-14T15:11:24.929583+00:00",
+  "finished": "2026-10-14T15:11:28.108110+00:00",
+  "duration_seconds": 3.125,
+  "exitCode": 0,
+  "result": "PASS"
+}

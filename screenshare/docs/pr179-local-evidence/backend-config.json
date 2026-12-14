@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"docker\", \"run\", \"--rm\", \"--network\", \"none\", \"--label\", \"orbitchat.task=pr179-local-20261013\", \"-e\", \"DISABLE_TELEMETRY=1\", \"-e\", \"PYTHONPATH=/app/src\", \"-v\", \"I:/orbi chat/.codex/worktrees/pr179-local-verification/server:/app:ro\", \"orbitchat-issue167-backend:local\", \"python\", \"-m\", \"pytest\", \"-q\", \"-o\", \"addopts=\", \"tests/unit/test_config.py\"]",
+  "started": "2026-10-13T09:31:18.763165+00:00",
+  "finished": "2026-10-13T09:31:26.125953+00:00",
+  "duration_seconds": 7.328,
+  "exitCode": 1,
+  "result": "FAIL"
+}

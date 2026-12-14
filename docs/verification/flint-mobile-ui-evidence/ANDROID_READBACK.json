@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "result": "PASS",
+  "release": "0.2.2",
+  "package": "dev.flint",
+  "version_code": 20202,
+  "public_manifest_sha256": "45f81cda95870ddd3f4235be9777f3021a94e8500f3924c659cf8dc1aae5561a",
+  "public_apk_bytes": 59339466,
+  "public_apk_sha256": "b83161025076b565256fb0b65c8551466dc6b1a4816ae1d2ab9232b8cb29f9ca",
+  "installed_apk_matches_public_release": true,
+  "readback_environment": "Windows LAN HTTPS and USB-connected Samsung Android17/API37 ARM64",
+  "source_pr": 159
+}

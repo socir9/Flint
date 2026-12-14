@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Self
+from typing import Literal, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from orbitchat.uploads.schemas import MessageAttachmentResponse
+from orbitchat.users.schemas import UserResponse
 
 
 class MessageCreate(BaseModel):
@@ -57,7 +58,15 @@ class MessageUpdate(BaseModel):
 class ReactionCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    emoji: str = Field(min_length=1, max_length=64)
+    emoji: str = Field(
+        min_length=1,
+        max_length=64,
+        examples=["👍"],
+        description=(
+            "Unicode palette: ✨ 🌿 💫 👍 ❤️ 🎉 😺 🚀 👋 🔥 😂 👎. "
+            "Whitespace is stripped and ❤ is normalized to ❤️."
+        ),
+    )
 
     @field_validator("emoji")
     @classmethod
@@ -65,6 +74,11 @@ class ReactionCreate(BaseModel):
         cleaned = value.strip()
         if not cleaned:
             raise ValueError("emoji cannot be blank")
+        # A deliberately bounded Unicode palette; markup/custom uploads are not reactions.
+        if cleaned == "❤":
+            cleaned = "❤️"
+        if cleaned not in {"✨", "🌿", "💫", "👍", "❤️", "🎉", "😺", "🚀", "👋", "🔥", "😂", "👎"}:
+            raise ValueError("Choose a supported Unicode emoji")
         return cleaned
 
 
@@ -72,6 +86,24 @@ class ReactionResponse(BaseModel):
     user_id: UUID
     emoji: str
     created_at: datetime
+
+
+class ReplyPreview(BaseModel):
+    id: UUID
+    author_id: UUID | None = None
+    author_name: str = "Unavailable user"
+    excerpt: str = ""
+    unavailable: bool = False
+
+
+class ReactionUserResponse(BaseModel):
+    user_id: UUID
+    user: UserResponse | None
+
+
+class ReactionUsersResponse(BaseModel):
+    items: list[ReactionUserResponse]
+    next_cursor: str | None = None
 
 
 class MessageResponse(BaseModel):
@@ -86,12 +118,69 @@ class MessageResponse(BaseModel):
     deleted_at: datetime | None
     idempotency_key: str
     client_nonce: str | None
+    reply: ReplyPreview | None = None
+    reactions_revision: int = 0
+    is_pinned: bool = False
     reactions: list[ReactionResponse]
     attachments: list[MessageAttachmentResponse]
 
 
 class MessagesResponse(BaseModel):
     items: list[MessageResponse]
+    next_cursor: str | None
+
+
+class MessagePinResponse(BaseModel):
+    message_id: UUID
+    is_pinned: bool
+    pinned_at: datetime | None
+
+
+class PinnedMessageResult(BaseModel):
+    message_id: UUID
+    scope_id: UUID
+    scope_kind: Literal["channel", "conversation"]
+    scope_name: str
+    server_id: UUID | None
+    server_name: str | None
+    author_id: UUID | None
+    author: UserResponse | None
+    created_at: datetime
+    content: str | None
+    deleted_at: datetime | None
+    pinned_at: datetime
+
+
+class PinnedMessagesResponse(BaseModel):
+    items: list[PinnedMessageResult]
+    next_cursor: str | None = None
+
+
+class MessageSearchAttachmentSummary(BaseModel):
+    filename: str
+    kind: Literal["image", "audio", "video", "file"]
+
+
+class MessageSearchResult(BaseModel):
+    message_id: UUID
+    channel_id: UUID | None
+    direct_conversation_id: UUID | None
+    server_id: UUID | None = Field(description="Community server of a channel result")
+    server_name: str | None = None
+    scope_name: str = Field(description="Channel name or the other conversation participants")
+    author_id: UUID | None
+    author: UserResponse | None = Field(description="Null for deleted, inactive or blocked authors")
+    created_at: datetime
+    edited_at: datetime | None
+    excerpt: str = Field(description="Plain-text window around the first match, max 200 chars")
+    attachment_count: int = 0
+    attachment_summaries: list[MessageSearchAttachmentSummary] = Field(
+        default_factory=list[MessageSearchAttachmentSummary]
+    )
+
+
+class MessageSearchResponse(BaseModel):
+    items: list[MessageSearchResult]
     next_cursor: str | None
 
 

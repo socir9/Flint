@@ -1,0 +1,21 @@
+[package]
+name = "flint-mobile-layout-check"
+version = "0.2.2"
+edition = "2021"
+default-run = "flint-mobile-layout-check"
+build = "build.rs"
+[workspace]
+[[bin]]
+name = "settings-layout"
+path = "src/settings_layout.rs"
+[dependencies]
+slint = { version = "=1.18.1", default-features = false, features = ["std", "compat-1-18", "renderer-software", "backend-winit", "image-default-formats"] }
+[build-dependencies]
+slint-build = "=1.18.1"
+
+[dev-dependencies]
+tempfile = "3"
+image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
+jni = "0.21"
+serde_json = "1"
+reqwest = { version = "=0.12.28", default-features = false, features = ["blocking", "json"] }

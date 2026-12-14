@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Flint
+Keywords=Flint;chat;messenger;
+Comment=Desktop chat and screen sharing
+Exec=/usr/bin/flint
+TryExec=/usr/bin/flint
+Icon=flint
+Terminal=false
+Categories=Network;InstantMessaging;
+StartupWMClass=Flint

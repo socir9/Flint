@@ -32,6 +32,7 @@ from orbitchat.db.models import (
     User,
     UserProfile,
 )
+from orbitchat.moderation.evictions import schedule_user_media_evictions
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,13 +70,15 @@ class AuthService:
         self.settings = settings
         self.passwords = password_manager or PasswordManager()
 
-    async def _rate_limit(self, category: str, identifier: str) -> None:
+    async def _rate_limit(
+        self, category: str, identifier: str, *, limit: int | None = None
+    ) -> None:
         digest = privacy_hash(identifier, self.settings).hex()
         key = f"rate:{category}:{digest}"
         try:
             allowed, retry_after = await self.redis.rate_limit(
                 key,
-                self.settings.auth_rate_limit_attempts,
+                limit if limit is not None else self.settings.auth_rate_limit_attempts,
                 self.settings.auth_rate_limit_window_seconds,
             )
         except (RedisError, OSError, ConnectionError, TimeoutError) as exc:
@@ -131,7 +134,13 @@ class AuthService:
         metadata: ClientMetadata,
     ) -> AuthResult:
         normalized_display, normalized = normalize_username(username)
-        await self._rate_limit("register", f"{metadata.ip_address}:{normalized}")
+        await self._rate_limit(
+            "register_ip", metadata.ip_address, limit=self.settings.auth_ip_rate_limit_attempts
+        )
+        await self._rate_limit(
+            "register_global", "global", limit=self.settings.registration_global_rate_limit_attempts
+        )
+        await self._rate_limit("register", normalized)
         try:
             self.passwords.validate_password(password, normalized)
         except ValueError as exc:
@@ -200,13 +209,34 @@ class AuthService:
             _, normalized = normalize_username(username)
         except ValueError:
             normalized = username.strip().casefold()[:64]
-        await self._rate_limit("login", f"{metadata.ip_address}:{normalized}")
+        await self._rate_limit(
+            "login_ip", metadata.ip_address, limit=self.settings.auth_ip_rate_limit_attempts
+        )
+        await self._rate_limit("login", normalized)
 
         user = await self.session.scalar(select(User).where(User.normalized_username == normalized))
-        password_matches = await self.passwords.verify(
-            user.password_hash if user is not None else None, password
-        )
+        verified_hash = user.password_hash if user is not None else None
+        password_matches = await self.passwords.verify(verified_hash, password)
         if user is None or not password_matches or user.state is not AccountState.ACTIVE:
+            raise ApiError(401, "invalid_credentials", "Invalid username or password")
+
+        # Password verification runs outside the row lock. Refresh the ORM
+        # identity before minting a session or rehashing credentials so a
+        # concurrent password change/account disable cannot be overwritten.
+        user = await self.session.scalar(
+            select(User)
+            .where(User.id == user.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if (
+            user is None
+            or user.state is not AccountState.ACTIVE
+            or (
+                user.password_hash != verified_hash
+                and not await self.passwords.verify(user.password_hash, password)
+            )
+        ):
             raise ApiError(401, "invalid_credentials", "Invalid username or password")
 
         now = datetime.now(UTC)
@@ -233,8 +263,14 @@ class AuthService:
         )
 
     async def refresh(self, refresh_token: str, *, ip_address: str, request_id: str) -> AuthResult:
-        token_hash = hash_refresh_token(refresh_token)
-        await self._rate_limit("refresh", f"{ip_address}:{token_hash.hex()}")
+        try:
+            token_hash = hash_refresh_token(refresh_token)
+        except UnicodeEncodeError as exc:
+            raise ApiError(401, "invalid_refresh_token", "Refresh token is invalid") from exc
+        await self._rate_limit(
+            "refresh_ip", ip_address, limit=self.settings.auth_ip_rate_limit_attempts
+        )
+        await self._rate_limit("refresh", token_hash.hex())
         statement = (
             select(RefreshToken, DeviceSession, User)
             .join(DeviceSession, DeviceSession.id == RefreshToken.session_id)
@@ -247,10 +283,14 @@ class AuthService:
             raise ApiError(401, "invalid_refresh_token", "Refresh token is invalid")
 
         stored, device_session, user = row
+        await self._rate_limit("refresh_session", str(device_session.id))
         now = datetime.now(UTC)
         if stored.used_at is not None or stored.revoked_at is not None:
             device_session.suspicious_reuse = True
             device_session.revoked_at = device_session.revoked_at or now
+            await schedule_user_media_evictions(
+                self.session, user_id=user.id, session_id=device_session.id, now=now
+            )
             await self.session.execute(
                 update(RefreshToken)
                 .where(RefreshToken.session_id == device_session.id)
@@ -280,6 +320,9 @@ class AuthService:
             or user.state is not AccountState.ACTIVE
         ):
             stored.revoked_at = stored.revoked_at or now
+            await schedule_user_media_evictions(
+                self.session, user_id=user.id, session_id=device_session.id, now=now
+            )
             await self.session.commit()
             raise ApiError(401, "invalid_refresh_token", "Refresh token is invalid")
 
@@ -322,6 +365,9 @@ class AuthService:
         if device_session is None or device_session.user_id != context.user.id:
             raise ApiError(401, "invalid_access_token", "Authentication is required")
         device_session.revoked_at = device_session.revoked_at or now
+        await schedule_user_media_evictions(
+            self.session, user_id=context.user.id, session_id=device_session.id, now=now
+        )
         await self.session.execute(
             update(RefreshToken)
             .where(RefreshToken.session_id == device_session.id, RefreshToken.revoked_at.is_(None))
@@ -341,6 +387,7 @@ class AuthService:
 
     async def logout_all(self, context: AuthContext, request_id: str) -> None:
         now = datetime.now(UTC)
+        await schedule_user_media_evictions(self.session, user_id=context.user.id, now=now)
         session_ids = select(DeviceSession.id).where(DeviceSession.user_id == context.user.id)
         await self.session.execute(
             update(DeviceSession)
@@ -389,6 +436,9 @@ class AuthService:
             raise ApiError(404, "session_not_found", "Session not found")
         now = datetime.now(UTC)
         device_session.revoked_at = device_session.revoked_at or now
+        await schedule_user_media_evictions(
+            self.session, user_id=context.user.id, session_id=device_session.id, now=now
+        )
         await self.session.execute(
             update(RefreshToken)
             .where(RefreshToken.session_id == device_session.id, RefreshToken.revoked_at.is_(None))
@@ -414,7 +464,8 @@ class AuthService:
         new_password: str,
         request_id: str,
     ) -> None:
-        if not await self.passwords.verify(context.user.password_hash, current_password):
+        verified_hash = context.user.password_hash
+        if not await self.passwords.verify(verified_hash, current_password):
             raise ApiError(401, "invalid_credentials", "Current password is invalid")
         try:
             self.passwords.validate_password(new_password, context.user.normalized_username)
@@ -425,13 +476,23 @@ class AuthService:
                 "Password does not meet the security policy",
                 {"reason": str(exc)},
             ) from exc
-        now = datetime.now(UTC)
         user = await self.session.scalar(
-            select(User).where(User.id == context.user.id).with_for_update()
+            select(User)
+            .where(User.id == context.user.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
-        if user is None:
+        if user is None or user.state is not AccountState.ACTIVE:
             raise ApiError(401, "invalid_access_token", "Authentication is required")
+        if user.password_hash != verified_hash and not await self.passwords.verify(
+            user.password_hash, current_password
+        ):
+            raise ApiError(401, "invalid_credentials", "Current password is invalid")
+        now = datetime.now(UTC)
         user.password_hash = await self.passwords.hash(new_password)
+        await schedule_user_media_evictions(
+            self.session, user_id=user.id, exclude_session_id=context.session.id, now=now
+        )
         user.password_changed_at = now
         user.updated_at = now
         other_sessions = select(DeviceSession.id).where(

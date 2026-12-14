@@ -1,0 +1,22 @@
+{
+  "name": "windows-probe-publication-state",
+  "command": [
+    "cargo",
+    "build",
+    "--offline",
+    "--locked",
+    "--manifest-path",
+    "screenshare/Cargo.toml",
+    "--features",
+    "synthetic-media-tests",
+    "--example",
+    "cross-platform-audio"
+  ],
+  "platform": "Windows",
+  "source": "local-process",
+  "exit_code": 101,
+  "result": "FAIL",
+  "started_at": "2026-10-12T14:45:19.098033+00:00",
+  "duration_seconds": 2.859,
+  "log": "windows-probe-publication-state.log"
+}

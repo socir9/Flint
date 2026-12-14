@@ -1,0 +1,36 @@
+{
+  "version": "0.2.23",
+  "source_commit": "83fbfd86de47009dcd0504d1ccbebd6147e23d1f",
+  "merged_ui_commit": "866f98261ec3c4a52a52b4c74e904793a2f832df",
+  "platforms": [
+    "Windows x86_64",
+    "Linux x86_64"
+  ],
+  "android": "unchanged 0.2.22",
+  "files": {
+    "native-update-manifest.json": {
+      "bytes": 993,
+      "sha256": "834d7bf75691e2fac6b3183c19fb53b46453b4bf0bb5292d9083dc0d1b468671"
+    },
+    "OrbitChat-Rust-0.2.23-native-runtime-windows-x86_64.zip": {
+      "bytes": 206133847,
+      "sha256": "c00640561981b3bc35930fea1c7059ce599a1e492ed8f23fd58e2966e0dec29c"
+    },
+    "orbitchat-rust-0.2.23-1-x86_64.pkg.tar.zst": {
+      "bytes": 37503380,
+      "sha256": "de0d16a226548a2067aeeecc1700f9c40ee0230e26115f24906f98fd1bf9946b"
+    },
+    "flint-chat-0.2.23-1-x86_64.pkg.tar.zst": {
+      "bytes": 74805806,
+      "sha256": "d1519a4203f8a2e0e2482be5b391914f7f29cb4d0939d3f1229379581c62e020"
+    },
+    "Flint-0.2.23-linux-x86_64.tar.gz": {
+      "bytes": 39812301,
+      "sha256": "b3420058ef5b5c2d34b5e302855c898ecafe16435cd46e35e8bfb08b46a05a0a"
+    },
+    "OrbitChat-Setup-0.2.23-x86_64.exe": {
+      "bytes": 177491696,
+      "sha256": "645edb0b17569feddf1e0ef94d9181eb210e56424feac46ac99d758a2de3371c"
+    }
+  }
+}

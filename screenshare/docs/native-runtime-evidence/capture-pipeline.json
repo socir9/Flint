@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"cargo\", \"test\", \"--locked\", \"--offline\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--lib\", \"wayland_direct::tests::\"]",
+  "started": "2026-10-15T21:41:54.006260+00:00",
+  "finished": "2026-10-15T21:41:55.272362+00:00",
+  "duration_seconds": 1.265696,
+  "exitCode": 0,
+  "result": "PASS"
+}

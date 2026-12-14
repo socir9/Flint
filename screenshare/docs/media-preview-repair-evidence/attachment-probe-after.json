@@ -1,0 +1,26 @@
+{
+  "name": "attachment-probe-after",
+  "command": [
+    "cargo",
+    "test",
+    "--offline",
+    "--locked",
+    "--manifest-path",
+    "screenshare/Cargo.toml",
+    "--features",
+    "synthetic-media-tests",
+    "--bin",
+    "screenshare",
+    "cached_image_video_and_audio_decode_from_owned_fixtures",
+    "--",
+    "--nocapture",
+    "--test-threads=1"
+  ],
+  "platform": "Windows",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-12T11:05:11.255016+00:00",
+  "duration_seconds": 30.339,
+  "log": "attachment-probe-after.log"
+}

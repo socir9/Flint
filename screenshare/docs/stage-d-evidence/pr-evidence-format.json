@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"/workspace/.orbitchat-setup/tools/node-v22.23.1-linux-x64/bin/node\", \".github/scripts/test-evidence.mjs\", \"validate\", \"work/stage-d/pr-event.json\"]",
+  "started": "2026-10-17T10:53:01.593109+00:00",
+  "finished": "2026-10-17T10:53:01.658093+00:00",
+  "duration_seconds": 0.064405,
+  "exitCode": 0,
+  "result": "PASS",
+  "container_cpu": {
+    "limit": "400000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 60508,
+    "nr_periods_delta": 1,
+    "nr_throttled_delta": 0,
+    "throttled_usec_delta": 0
+  }
+}

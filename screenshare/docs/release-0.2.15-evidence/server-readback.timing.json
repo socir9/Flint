@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-14T08:34:29.110822+00:00",
+  "finished": "2026-10-14T08:34:33.784096+00:00",
+  "child_wall_seconds": 4.671531,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "server-readback.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

@@ -1,9 +1,219 @@
-# Example only: not production-ready. Use external secrets, TLS, backups, monitoring, TURN and firewall/UDP planning.
+name: ${COMPOSE_PROJECT_NAME:-orbitchat-production}
+
 services:
-  api:
-    image: ghcr.io/example/orbitchat-api:0.0.1
-    read_only: true
+  postgres:
+    image: postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-orbitchat}
+      POSTGRES_USER: ${POSTGRES_USER:-orbitchat}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD from the secret manager}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
+    networks: [backend]
     security_opt: [no-new-privileges:true]
+
+  redis:
+    image: redis@sha256:4b830f6ad71812b89ad3b7763b41db50258020b466deed3be33cfd60b40a0180
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+    networks: [backend]
+    security_opt: [no-new-privileges:true]
+
+  minio:
+    build: {context: ./infra/minio, target: storage}
+    restart: unless-stopped
+    command: ["server", "/data"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER from the secret manager}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD from the secret manager}
+      MINIO_API_CORS_ALLOW_ORIGIN: ${MINIO_API_CORS_ALLOW_ORIGIN:-orbitchat://app}
+      MINIO_BROWSER: "off"
+      # Must exceed API multipart retention + completion grace (defaults: 7+1 days).
+      MINIO_API_STALE_UPLOADS_EXPIRY: ${MINIO_API_STALE_UPLOADS_EXPIRY:-192h}
+      MINIO_API_STALE_UPLOADS_CLEANUP_INTERVAL: ${MINIO_API_STALE_UPLOADS_CLEANUP_INTERVAL:-1h}
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/busybox", "wget", "-qO", "/dev/null", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+    networks:
+      backend: {}
+      orbitchat_proxy:
+        aliases: [orbitchat-minio]
+    security_opt: [no-new-privileges:true]
+
+  minio-init:
+    build: {context: ./infra/minio, target: bootstrap}
+    restart: "no"
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER from the secret manager}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD from the secret manager}
+      ORBITCHAT_MINIO_ACCESS_KEY: ${ORBITCHAT_MINIO_ACCESS_KEY:?set the bucket-scoped API access key}
+      ORBITCHAT_MINIO_SECRET_KEY: ${ORBITCHAT_MINIO_SECRET_KEY:?set the bucket-scoped API secret}
+    volumes:
+      - ./infra/minio/api-policy.example.json:/policy/api.json:ro
+    entrypoint: ["/usr/local/bin/busybox", "sh", "-ec"]
+    command:
+      - |
+        mc alias set local http://minio:9000 "$${MINIO_ROOT_USER}" "$${MINIO_ROOT_PASSWORD}"
+        mc mb --ignore-existing local/orbitchat
+        mc admin policy create local orbitchat-api /policy/api.json
+        mc admin user add local "$${ORBITCHAT_MINIO_ACCESS_KEY}" "$${ORBITCHAT_MINIO_SECRET_KEY}"
+        mc admin policy attach local orbitchat-api --user "$${ORBITCHAT_MINIO_ACCESS_KEY}"
+    networks: [backend]
+    security_opt: [no-new-privileges:true]
+
+  clamav:
+    profiles: [scanner]
+    image: clamav/clamav@sha256:918b668d446b43590ab99ed418b987b38dd8785a938a8d6e15f6836961458a83
+    restart: unless-stopped
+    volumes:
+      - clamav_database:/var/lib/clamav
+    healthcheck:
+      test: ["CMD", "clamdscan", "--ping=3"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 240s
+    networks: [backend]
+    security_opt: [no-new-privileges:true]
+
   livekit:
-    image: livekit/livekit-server@sha256:483b8b7b5b0654f91f1e8bdc7b46fcd37fd9911612ecf627f97e3185a89825bd
-    # Production requires public DNS/TLS plus UDP/TURN configuration per LiveKit documentation.
+    image: livekit/livekit-server@sha256:b0d5e14b41154c43a4b0128f58f82be2aa2ed1eaddbc4bb9aec2913b4fc23df2
+    restart: unless-stopped
+    command: ["--config", "/etc/livekit.yaml"]
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:?set LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET}"
+    volumes:
+      - type: bind
+        source: ./deploy/livekit.production.example.yaml
+        target: /etc/livekit.yaml
+        read_only: true
+    ports:
+      - "7883:7883/tcp"
+      - "7882:7882/udp"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:7880/"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+    networks:
+      backend: {}
+      livekit_egress: {}
+      orbitchat_proxy:
+        aliases: [orbitchat-livekit]
+    security_opt: [no-new-privileges:true]
+
+  migrate:
+    image: orbitchat-api:production-example
+    build: { context: ./server, dockerfile: Dockerfile }
+    restart: "no"
+    command: ["alembic", "upgrade", "head"]
+    env_file:
+      - ${ORBITCHAT_SERVER_ENV_FILE:-deploy/server.env.example}
+    environment:
+      ORBITCHAT_ENVIRONMENT: production
+      ORBITCHAT_DATABASE_URL: "postgresql+asyncpg://${POSTGRES_USER:-orbitchat}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-orbitchat}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [backend]
+    security_opt: [no-new-privileges:true]
+
+  api:
+    image: orbitchat-api:production-example
+    build: { context: ./server, dockerfile: Dockerfile }
+    restart: unless-stopped
+    env_file:
+      - ${ORBITCHAT_SERVER_ENV_FILE:-deploy/server.env.example}
+    environment:
+      ORBITCHAT_ENVIRONMENT: production
+      ORBITCHAT_DATABASE_URL: "postgresql+asyncpg://${POSTGRES_USER:-orbitchat}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-orbitchat}"
+      ORBITCHAT_REDIS_URL: redis://redis:6379/0
+      ORBITCHAT_MINIO_ENDPOINT: minio:9000
+      ORBITCHAT_MINIO_PUBLIC_ENDPOINT: ghostdrive.zapto.org:9443
+      ORBITCHAT_MINIO_SECURE: "false"
+      ORBITCHAT_MINIO_PUBLIC_SECURE: "true"
+      ORBITCHAT_MINIO_ACCESS_KEY: ${ORBITCHAT_MINIO_ACCESS_KEY:?set the bucket-scoped API access key}
+      ORBITCHAT_MINIO_SECRET_KEY: ${ORBITCHAT_MINIO_SECRET_KEY:?set the bucket-scoped API secret}
+      ORBITCHAT_CLAMAV_HOST: clamav
+      ORBITCHAT_CLAMAV_PORT: "3310"
+      ORBITCHAT_LIVEKIT_URL: http://livekit:7880
+      ORBITCHAT_LIVEKIT_PUBLIC_URL: wss://ghostdrive.zapto.org:9447
+      ORBITCHAT_LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?set LIVEKIT_API_KEY}
+      ORBITCHAT_LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET}
+      ORBITCHAT_ALLOWED_ORIGINS: '["orbitchat://app"]'
+      ORBITCHAT_ALLOWED_HOSTS: '["ghostdrive.zapto.org"]'
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+      livekit:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import json,urllib.request; q=urllib.request.Request('http://127.0.0.1:8000/api/v1/health/ready', headers={'Host':'ghostdrive.zapto.org'}); r=urllib.request.urlopen(q, timeout=2); assert json.load(r)['status']=='ready'",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    read_only: true
+    volumes:
+      - upload_spool:/var/lib/orbitchat/upload-spool
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks:
+      backend: {}
+      orbitchat_proxy:
+        aliases: [orbitchat-api]
+
+networks:
+  backend:
+    internal: true
+  livekit_egress:
+    internal: false
+  orbitchat_proxy:
+    external: true
+    name: orbitchat-proxy
+
+volumes:
+  postgres_data: {}
+  redis_data: {}
+  minio_data: {}
+  clamav_database: {}
+  upload_spool: {}
+# Keep named volumes persistent; remove them only for explicitly disposable test deployments.
+x-orbitchat-turn-status: TURN_TLS_BLOCKED
+secrets: {}

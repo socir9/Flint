@@ -14,7 +14,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from orbitchat.adapters.redis import RedisAdapter
 from orbitchat.adapters.storage import StorageAdapter
-from orbitchat.api.health import ready
+from orbitchat.api.health import EXPECTED_MIGRATION_HEADS, ready
 from orbitchat.config import Settings
 from orbitchat.core.errors import internal_error_handler
 from orbitchat.core.metrics import HttpMetrics
@@ -88,8 +88,8 @@ class ReadyDatabase:
     async def ping(self) -> None:
         return None
 
-    async def migration_revision(self) -> str:
-        return "outdated-revision"
+    async def migration_heads(self) -> frozenset[str]:
+        return frozenset({"outdated-revision"})
 
 
 class FailingRedis:
@@ -121,7 +121,11 @@ async def test_readiness_reports_migration_and_dependency_failures_without_leaki
             app=SimpleNamespace(
                 state=SimpleNamespace(
                     resources=resources,
-                    settings=Settings(environment="test", dependency_timeout_seconds=0.1),
+                    settings=Settings(
+                        environment="test",
+                        dependency_timeout_seconds=0.1,
+                        malware_scanner_mode="development_allow",
+                    ),
                 )
             )
         ),
@@ -132,9 +136,10 @@ async def test_readiness_reports_migration_and_dependency_failures_without_leaki
     assert response.status_code == 503
     assert result.status == "degraded"
     assert result.components is not None
+    expected = ", ".join(sorted(EXPECTED_MIGRATION_HEADS))
     assert result.components["database"].model_dump() == {
         "status": "migration_required",
-        "detail": "expected 20260905_0004, found outdated-revision",
+        "detail": f"expected {expected}, found outdated-revision",
     }
     assert result.components["redis"].model_dump() == {
         "status": "unavailable",
@@ -247,11 +252,45 @@ class MissingRevisionEngine:
         return ConnectionContext(self.connection)
 
 
-async def test_migration_revision_is_none_when_version_table_does_not_exist() -> None:
+async def test_migration_heads_is_empty_when_version_table_does_not_exist() -> None:
     connection = MissingRevisionConnection()
     database = Database.__new__(Database)
     database.engine = cast(AsyncEngine, MissingRevisionEngine(connection))
 
-    assert await database.migration_revision() is None
+    assert await database.migration_heads() == frozenset()
     assert len(connection.statements) == 1
     assert "to_regclass('public.alembic_version')" in connection.statements[0]
+
+
+async def test_body_limit_reuses_single_chunk_and_rejects_stream_without_extra_reads() -> None:
+    body = b"x" * (64 * 1024)
+    messages = [{"type": "http.request", "body": body, "more_body": False}]
+
+    async def receive() -> Message:
+        return cast(Message, messages.pop(0))
+
+    scope = cast(
+        Scope,
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/",
+            "headers": [],
+            "query_string": b"",
+            "scheme": "http",
+            "server": ("testserver", 80),
+        },
+    )
+    middleware = RequestContextMiddleware(
+        _unused_asgi_app, max_body_bytes=len(body), production=False, metrics=HttpMetrics()
+    )
+    request = Request(scope, receive)
+    assert await middleware._body_within_limit(request)
+    assert await request.body() is body
+    messages = [
+        {"type": "http.request", "body": body, "more_body": True},
+        {"type": "http.request", "body": b"x", "more_body": True},
+        {"type": "http.request", "body": b"unread", "more_body": False},
+    ]
+    assert not await middleware._body_within_limit(Request(scope, receive))
+    assert len(messages) == 1

@@ -72,12 +72,14 @@ async def list_direct_calls(
     operation_id="directCallsCommand",
 )
 async def direct_call_command(
+    request: Request,
     conversation_id: UUID,
     payload: DirectCallCommand,
     context: AuthDependency,
     session: SessionDependency,
     settings: SettingsDependency,
 ) -> DirectCallResponse:
+    request.state.operation_phase = f"call_{payload.action}"
     return await DirectCallService(session, settings).command(
         context.user.id, conversation_id, payload
     )
@@ -91,6 +93,7 @@ async def direct_call_command(
     operation_id="mediaCreateToken",
 )
 async def create_media_token(
+    request: Request,
     payload: MediaTokenRequest,
     context: AuthDependency,
     session: SessionDependency,
@@ -99,6 +102,8 @@ async def create_media_token(
     settings: SettingsDependency,
     request_id: RequestIdDependency,
 ) -> MediaTokenResponse:
+    request.state.operation_phase = "media_token"
+    request.state.publish_source_count = len(payload.publish_sources)
     return await _service(session, redis, livekit, settings).issue_token(
         context, payload, request_id
     )

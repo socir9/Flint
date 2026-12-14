@@ -1,0 +1,31 @@
+import { Theme, Action, MotionEntrance } from "widgets.slint";
+import { CustomTheme } from "theme-data.slint";
+export component MessageAlignment inherits MotionEntrance {
+    in-out property <length> scroll-position;
+    in property <length> scroll-range;
+    initial-opacity: 1;
+    private property <float> compactness: root.wide ? 0 : 1;
+    animate compactness { duration: 105ms; easing: ease-out; }
+    private property <bool> wide: self.width > 560px;
+    height: 126px; background: Theme.surface; border-width: 0.5px; border-color: Theme.line; border-radius: 12px;
+    Image { x: 20px; y: root.wide ? 49px : 24px; width: 28px; height: 28px; source: @image-url("icons/align-normal.svg"); colorize: Theme.muted; }
+    Text { x: 62px; y: root.wide ? 36px : 14px; height: 24px; text: "Message alignment"; color: Theme.text; font-size: 17px; font-weight: 600; vertical-alignment: center; }
+    Text { x: 62px; y: root.wide ? 64px : 40px; height: 18px; width: root.wide ? parent.width - 370px : parent.width - 78px; text: "Choose where messages appear."; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
+    Rectangle {
+        x: (parent.width - 302px) * (1 - root.compactness) + 16px * root.compactness; y: 31px + 25px * root.compactness;
+        width: 286px * (1 - root.compactness) + (parent.width - 32px) * root.compactness; height: 64px;
+        background: Theme.background; border-width: 1px; border-color: Theme.line; border-radius: 22px;
+        for name[index] in ["Left", "Normal", "Right"]: Action {
+            x: 3px + index * (parent.width - 6px) / 3; y: 3px; width: (parent.width - 6px) / 3; height: parent.height - 6px;
+            label: name + " message alignment"; accessible-role: checkbox; accessible-checked: CustomTheme.message-alignment == index;
+            border-radius: 19px; background: CustomTheme.message-alignment == index ? Theme.accent : self.hovered ? Theme.selected : transparent;
+            accelerate-scroll: true; scroll-position <=> root.scroll-position; scroll-range: root.scroll-range;
+            Image { x: (parent.width - 22px) / 2; y: 7px; width: 22px; height: 22px;
+                source: index == 0 ? @image-url("icons/align-left.svg") : index == 1 ? @image-url("icons/align-normal.svg") : @image-url("icons/align-right.svg");
+                colorize: CustomTheme.message-alignment == index ? Theme.on-accent : Theme.muted; animate colorize { duration: 110ms; }
+            }
+            Text { y: 33px; width: parent.width; text: name; horizontal-alignment: center; color: CustomTheme.message-alignment == index ? Theme.on-accent : Theme.text; font-size: 13px; font-weight: CustomTheme.message-alignment == index ? 600 : 400; }
+            clicked => { CustomTheme.message-alignment = index; CustomTheme.message-style-changed(); }
+        }
+    }
+}

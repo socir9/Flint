@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x64",
+  "command": "[\"docker\",\"exec\",\"-e\",\"CURL_CA_BUNDLE=/run/ca.pem\",\"-e\",\"GRADLE_USER_HOME=/workspace/work/gradle-home\",\"flint-android-check\",\"bash\",\"-c\",\"export PATH=\\\"/workspace/work/gradle-8.11.1/bin:$PATH\\\"; bash /workspace/OrbitChat/screenshare/android/scripts/build-apk.sh\"]",
+  "result": "FAIL",
+  "exitCode": 1,
+  "started": "2026-10-12T09:48:49.203Z",
+  "finished": "2026-10-12T09:50:15.324Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

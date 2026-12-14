@@ -11,15 +11,17 @@ from uuid import UUID
 from anyio import CancelScope, ClosedResourceError, EndOfStream
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import and_, select
 
 from orbitchat.api.dependencies import authenticate_access_token
 from orbitchat.auth.service import AuthContext
 from orbitchat.config import Settings
+from orbitchat.core.async_io import finish_owned_task
 from orbitchat.core.errors import ApiError
 from orbitchat.core.ids import uuid7
 from orbitchat.db.models import EventSequence, OutboxEvent
 from orbitchat.presence.service import PresenceService
+from orbitchat.realtime.authorization import project_event
 from orbitchat.realtime.publisher import outbox_event_envelope, user_event_channel
 from orbitchat.realtime.schemas import (
     ClientCommand,
@@ -50,33 +52,40 @@ async def load_replay(
     limit: int,
 ) -> ReplayBatch:
     async with resources.database.sessions() as session:
-        current = await session.scalar(
-            select(EventSequence.last_sequence).where(EventSequence.user_id == user_id)
-        )
-        current_sequence = int(current or 0)
+        # One statement sees one MVCC snapshot for high-water and retained rows,
+        # even when enqueue/retention commits during reconnect.
+        pairs = (
+            await session.execute(
+                select(EventSequence.last_sequence, OutboxEvent)
+                .outerjoin(
+                    OutboxEvent,
+                    and_(
+                        OutboxEvent.recipient_user_id == EventSequence.user_id,
+                        OutboxEvent.sequence > after,
+                        OutboxEvent.sequence <= EventSequence.last_sequence,
+                    ),
+                )
+                .where(EventSequence.user_id == user_id)
+                .order_by(OutboxEvent.sequence)
+                .limit(limit + 1)
+            )
+        ).all()
+        current_sequence = int(pairs[0][0]) if pairs else 0
         if after > current_sequence:
             return ReplayBatch([], current_sequence, "cursor_ahead_of_stream")
-        minimum = await session.scalar(
-            select(func.min(OutboxEvent.sequence)).where(OutboxEvent.recipient_user_id == user_id)
-        )
-        if current_sequence > after and (minimum is None or int(minimum) > after + 1):
-            return ReplayBatch([], current_sequence, "events_no_longer_retained")
-        rows = list(
-            (
-                await session.scalars(
-                    select(OutboxEvent)
-                    .where(
-                        OutboxEvent.recipient_user_id == user_id,
-                        OutboxEvent.sequence > after,
-                    )
-                    .order_by(OutboxEvent.sequence)
-                    .limit(limit + 1)
-                )
-            ).all()
-        )
+        rows = [row for _, row in pairs if row is not None]
         if len(rows) > limit:
             return ReplayBatch([], current_sequence, "replay_limit_exceeded")
-        return ReplayBatch([outbox_event_envelope(event) for event in rows], current_sequence)
+        if (
+            any(row.sequence != after + offset for offset, row in enumerate(rows, 1))
+            or (rows[-1].sequence if rows else after) != current_sequence
+        ):
+            return ReplayBatch([], current_sequence, "events_no_longer_retained")
+        # Fetch immutable envelopes only. Authorization belongs to _send_event,
+        # after the send lock, so replay neither holds the pool for per-event
+        # checks nor duplicates checks against an already stale access snapshot.
+        events = [outbox_event_envelope(event) for event in rows]
+        return ReplayBatch(events, current_sequence)
 
 
 class RealtimeConnection:
@@ -94,6 +103,7 @@ class RealtimeConnection:
         self.resources = resources
         self.settings = settings
         self.context = context
+        self.connection_id = uuid7()
         self.after = after
         self.subprotocol = subprotocol
         self.outgoing: asyncio.Queue[RealtimeEvent] = asyncio.Queue(
@@ -110,10 +120,16 @@ class RealtimeConnection:
         self.typing_timers: dict[str, asyncio.Task[None]] = {}
         self.typing_targets: dict[str, TypingTarget] = {}
         self.send_lock = asyncio.Lock()
+        self.transport_lock = asyncio.Lock()
+        self.closed = False
+        self.metrics = getattr(getattr(resources, "database", None), "metrics", None)
 
     async def run(self) -> None:
         await self.websocket.accept(subprotocol=self.subprotocol)
+        if self.metrics is not None:
+            self.metrics.increment("websocket_connections")
         subscriber = asyncio.create_task(self._redis_listener(), name="realtime-redis-listener")
+        tasks: set[asyncio.Task[None]] = {subscriber}
         try:
             await asyncio.wait_for(self.subscription_ready.wait(), timeout=5)
             replay = await load_replay(
@@ -123,16 +139,17 @@ class RealtimeConnection:
                 limit=self.settings.realtime_replay_limit,
             )
             if replay.resync_reason is not None:
-                await self._send_json(
-                    self._control_event(
+                await self._close(
+                    code=4409,
+                    reason="resync_required",
+                    payload=self._control_event(
                         "connection.resync_required",
                         {
                             "reason": replay.resync_reason,
                             "current_sequence": replay.current_sequence,
                         },
-                    ).model_dump(mode="json")
+                    ).model_dump(mode="json"),
                 )
-                await self.websocket.close(code=4409, reason="resync_required")
                 return
             # A ready frame is a lifecycle barrier: after clients observe it they
             # may immediately disconnect or reconnect. Finish database-backed
@@ -152,7 +169,7 @@ class RealtimeConnection:
                 ).model_dump(mode="json")
             )
             for event in replay.events:
-                await self._send_json(event.model_dump(mode="json"))
+                await self._send_event(event)
                 self.highest_queued_sequence = event.sequence
                 self.last_sent_sequence = event.sequence
             self.initial_replay_done.set()
@@ -164,6 +181,7 @@ class RealtimeConnection:
                 asyncio.create_task(self._heartbeat_sender(), name="realtime-heartbeat"),
                 asyncio.create_task(self._slow_consumer_guard(), name="realtime-backpressure"),
                 asyncio.create_task(self._token_expiry_guard(), name="realtime-token-expiry"),
+                asyncio.create_task(self._session_guard(), name="realtime-session-revocation"),
             }
             done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             for task in pending:
@@ -190,9 +208,15 @@ class RealtimeConnection:
             # their connections before the endpoint exits.
             with CancelScope(shield=True):
                 self.initial_replay_done.set()
-                subscriber.cancel()
-                await asyncio.gather(subscriber, return_exceptions=True)
+                # The transport may cancel run() as soon as a guard sends close,
+                # before asyncio.wait resumes. Always own and unwind every worker.
+                for task in tasks:
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
                 await self._cleanup()
+                if self.metrics is not None:
+                    self.metrics.increment("websocket_connections", -1)
 
     def _control_event(self, event_type: str, data: dict[str, Any]) -> RealtimeEvent:
         return RealtimeEvent(
@@ -205,7 +229,35 @@ class RealtimeConnection:
 
     async def _send_json(self, payload: dict[str, Any]) -> None:
         async with self.send_lock:
+            await self._write_frame(payload)
+
+    async def _send_event(self, event: RealtimeEvent) -> bool:
+        async with self.send_lock:
+            if self.closed:
+                return False
+            async with self.resources.database.sessions() as session:
+                projected = await project_event(session, self.context.user.id, event)
+            return await self._write_frame(projected.model_dump(mode="json"))
+
+    async def _write_frame(self, payload: dict[str, Any]) -> bool:
+        async with self.transport_lock:
+            if self.closed:
+                return False
             await self.websocket.send_json(payload)
+            return True
+
+    async def _close(
+        self, *, code: int, reason: str, payload: dict[str, Any] | None = None
+    ) -> None:
+        # Revocation must be able to close while an event is being projected in SQL.
+        # Only the actual ASGI writes share a lock with the terminal frame.
+        async with self.transport_lock:
+            if self.closed:
+                return
+            self.closed = True
+            if payload is not None:
+                await self.websocket.send_json(payload)
+            await self.websocket.close(code=code, reason=reason)
 
     async def _redis_listener(self) -> None:
         async for message in self.resources.redis.subscribe(
@@ -260,6 +312,8 @@ class RealtimeConnection:
         try:
             self.outgoing.put_nowait(event)
         except asyncio.QueueFull:
+            if self.metrics is not None:
+                self.metrics.increment("websocket_slow_consumers_total")
             self.slow_consumer.set()
             return False
         return True
@@ -267,8 +321,7 @@ class RealtimeConnection:
     async def _sender(self) -> None:
         while True:
             event = await self.outgoing.get()
-            await self._send_json(event.model_dump(mode="json"))
-            if event.sequence > 0:
+            if await self._send_event(event) and event.sequence > 0:
                 self.last_sent_sequence = event.sequence
 
     async def _receiver(self) -> None:
@@ -279,7 +332,7 @@ class RealtimeConnection:
                     timeout=self.settings.realtime_idle_timeout_seconds,
                 )
             except TimeoutError:
-                await self.websocket.close(code=4408, reason="idle_timeout")
+                await self._close(code=4408, reason="idle_timeout")
                 return
             except (WebSocketDisconnect, ClosedResourceError, EndOfStream):
                 return
@@ -292,12 +345,12 @@ class RealtimeConnection:
                 request_id: str | None = None
                 if isinstance(payload, dict):
                     candidate = cast(dict[str, object], payload).get("request_id")
-                    if isinstance(candidate, str):
+                    if isinstance(candidate, str) and len(candidate) <= 128:
                         request_id = candidate
                 await self._send_error(
                     "invalid_command",
                     "Realtime command is invalid",
-                    {"errors": exc.errors(include_input=False)},
+                    {"errors": exc.errors(include_input=False, include_context=False)},
                     request_id=request_id,
                 )
                 continue
@@ -317,9 +370,9 @@ class RealtimeConnection:
             return
         if command.op == "heartbeat":
             async with self.resources.database.sessions() as session:
-                await PresenceService(session, self.resources.redis, self.settings).heartbeat(
-                    self.context
-                )
+                await PresenceService(
+                    session, self.resources.redis, self.settings, connection_id=self.connection_id
+                ).heartbeat(self.context)
             return
         if command.op == "presence.update":
             status = cast(PresenceStatus, command.status)
@@ -331,9 +384,9 @@ class RealtimeConnection:
                 )
                 return
             async with self.resources.database.sessions() as session:
-                await PresenceService(session, self.resources.redis, self.settings).set(
-                    self.context, status
-                )
+                await PresenceService(
+                    session, self.resources.redis, self.settings, connection_id=self.connection_id
+                ).set(self.context, status)
             return
         if command.op == "typing.start":
             await self._typing_start(command)
@@ -357,6 +410,7 @@ class RealtimeConnection:
         old_timer = self.typing_timers.pop(target.key, None)
         if old_timer is not None:
             old_timer.cancel()
+            await asyncio.gather(old_timer, return_exceptions=True)
         self.typing_targets[target.key] = target
         self.typing_timers[target.key] = asyncio.create_task(
             self._typing_timeout(target.key), name=f"typing-timeout-{target.key}"
@@ -398,8 +452,9 @@ class RealtimeConnection:
                     return
                 await service.stop(self.context, refreshed)
         finally:
-            self.typing_timers.pop(target_key, None)
-            self.typing_targets.pop(target_key, None)
+            if self.typing_timers.get(target_key) is asyncio.current_task():
+                self.typing_timers.pop(target_key, None)
+                self.typing_targets.pop(target_key, None)
 
     async def _heartbeat_sender(self) -> None:
         while True:
@@ -414,24 +469,56 @@ class RealtimeConnection:
     async def _slow_consumer_guard(self) -> None:
         await self.slow_consumer.wait()
         if self.resync_reason is not None:
-            await self._send_json(
-                self._control_event(
+            if self.metrics is not None:
+                self.metrics.increment("websocket_resync_total")
+            await self._close(
+                code=4409,
+                reason="resync_required",
+                payload=self._control_event(
                     "connection.resync_required",
                     {
                         "reason": self.resync_reason,
                         "current_sequence": self.resync_current_sequence,
                     },
-                ).model_dump(mode="json")
+                ).model_dump(mode="json"),
             )
-            await self.websocket.close(code=4409, reason="resync_required")
             return
-        await self.websocket.close(code=4408, reason="slow_consumer")
+        await self._close(code=4408, reason="slow_consumer")
 
     async def _token_expiry_guard(self) -> None:
         delay = max(0.0, self.context.claims.exp - datetime.now(UTC).timestamp())
         await asyncio.sleep(delay)
-        await self._send_error("token_expired", "Access token expired")
-        await self.websocket.close(code=4401, reason="token_expired")
+        error = RealtimeError(
+            code="token_expired", message="Access token expired", request_id=str(uuid7())
+        )
+        await self._close(
+            code=4401,
+            reason="token_expired",
+            payload=error.model_dump(mode="json", exclude_none=True),
+        )
+
+    async def _session_guard(self) -> None:
+        while True:
+            await asyncio.sleep(self.settings.realtime_session_check_seconds)
+            checking = asyncio.create_task(self._check_session(), name="realtime-session-check")
+            try:
+                await asyncio.shield(checking)
+            except asyncio.CancelledError:
+                # Cancellation during pool checkout can strand a newly established
+                # asyncpg connection. Let the owned check close its session first.
+                with contextlib.suppress(Exception):
+                    await finish_owned_task(checking)
+                raise
+            except ApiError:
+                await self._close(code=4401, reason="session_revoked")
+                return
+            except Exception:
+                # Database outages must not prolong access after a possible revocation.
+                await self._close(code=1013, reason="authentication_unavailable")
+                return
+
+    async def _check_session(self) -> None:
+        await self.resources.session_checks.check(self.context.claims)
 
     async def _send_error(
         self,
@@ -451,9 +538,9 @@ class RealtimeConnection:
 
     async def _set_initial_presence(self) -> None:
         async with self.resources.database.sessions() as session:
-            await PresenceService(session, self.resources.redis, self.settings).set(
-                self.context, PresenceStatus.ONLINE
-            )
+            await PresenceService(
+                session, self.resources.redis, self.settings, connection_id=self.connection_id
+            ).set(self.context, PresenceStatus.ONLINE)
 
     async def _cleanup(self) -> None:
         targets = list(self.typing_targets.values())
@@ -472,9 +559,9 @@ class RealtimeConnection:
                     )
                     await service.stop(self.context, refreshed)
         async with self.resources.database.sessions() as session:
-            await PresenceService(session, self.resources.redis, self.settings).disconnect(
-                self.context
-            )
+            await PresenceService(
+                session, self.resources.redis, self.settings, connection_id=self.connection_id
+            ).disconnect(self.context)
 
 
 @router.websocket("/realtime", name="realtime")

@@ -1,3 +1,6 @@
+> Historical backend/shared report. Previous client references are retired;
+> see [replacement integration](NEW_CLIENT.md). No acceptance of a new client is established here.
+
 # Known limitations
 
 Status: 2026-07-13, integration release-readiness candidate.

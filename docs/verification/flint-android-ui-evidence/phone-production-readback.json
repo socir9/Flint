@@ -1,0 +1,14 @@
+{
+  "result": "PASS",
+  "model": "Samsung SM-S938B",
+  "android": "17",
+  "version": "0.2.4",
+  "version_code": 20204,
+  "production_app_running": true,
+  "fatal_errors": 0,
+  "preview_guard_absent_from_production": true,
+  "installed_with_data_preserved": true,
+  "apk_sha256": "ddfbd302568a83a5b9e7a9fff76f2546c95bb35804dd7efa22cff247335b824a",
+  "certificate_sha256": "5ab606000aa886bd4f580c0fd7f6eff53ca456d60bd77fabbbc704d542c2646e",
+  "production_authentication_tested": false
+}

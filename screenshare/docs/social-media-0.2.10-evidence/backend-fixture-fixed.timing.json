@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-12T17:46:21.077336+00:00",
+  "finished": "2026-10-12T17:46:21.494122+00:00",
+  "child_wall_seconds": 0.415043,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 1,
+  "receipt": "backend-fixture-fixed.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

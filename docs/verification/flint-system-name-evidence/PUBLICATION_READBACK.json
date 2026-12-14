@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "result": "PASS",
+  "release": "0.2.3",
+  "pr": 161,
+  "merge_commit": "95ea32228dc40056b86b7e565f104aac7c1506bb",
+  "manifest": {
+    "url": "https://ghostdrive.zapto.org/native/native-update-manifest.json",
+    "bytes": 988,
+    "sha256": "2d932b09bae4fc18e4dbd042b4ee246f6577d153fb33c048bb7b5459ed73b180",
+    "sha512": "9RzW8oW7e4eh7ScYy4FN5aiosSSXegZO7g3Lm6SfUjlRJiWWVpjj5KDMvDcqnRE8PheKQc8chOwO9gTY30WsBA=="
+  },
+  "artifacts": {
+    "linux-pacman": {
+      "url": "https://ghostdrive.zapto.org/native/releases/0.2.3/orbitchat-rust-0.2.3-1-x86_64.pkg.tar.zst",
+      "bytes": 32586848,
+      "sha256": "5854c2977cef5f5f1d932e52e282ab04d882b169e077e679a03d1146eaea82bb",
+      "sha512": "UCip2oDQrlPbLl6EIrWiBx7LbKFaMrDQIZPnRErR9yAdHQJHt+fbp9AlyAqt/gnTSOQKgbI8TqMQ8RLRH6BFjQ=="
+    },
+    "windows-zip": {
+      "url": "https://ghostdrive.zapto.org/native/releases/0.2.3/OrbitChat-Rust-0.2.3-native-runtime-windows-x86_64.zip",
+      "bytes": 192461389,
+      "sha256": "123e8c717a0d9aaa42e25871b598f0c815c1cb8589da3d58e05289280b3bad20",
+      "sha512": "UQcWGPER3N0opfYWc/zJ+zwW6Sootr5pI440NO24WZJwBk0KUHEfPWILDWzVWOcgBiqkrywmQe50mQ9Ci8v+eA=="
+    }
+  },
+  "rollback": {
+    "0.2.2": {
+      "url": "https://ghostdrive.zapto.org/native/releases/0.2.2/native-update-manifest.json",
+      "bytes": 988,
+      "sha256": "ba7da55ca7570629cffd3e8c9fd7ae3ce188eebfa77227da49b76e7ab8fac16b",
+      "sha512": "50/CAxL0ujOBJJy18a2bMSJAULbic/OyewUzvkzOC0czEioHALKqg8L16YX+Yt7S3xx06jTvXZcLiQYVxkp8SQ=="
+    },
+    "0.2.1": {
+      "url": "https://ghostdrive.zapto.org/native/releases/0.2.1/native-update-manifest.json",
+      "bytes": 988,
+      "sha256": "9e38eb297f1becb4e58121fa74e7f6a8a46073d7570771c8c358b1de764f7a42",
+      "sha512": "qoy8Wh4JlrQ6QozEbv2cqyxKxfX5pnB/CcAD7bTG/Pm25amk4EXvvP/6iYwo/AabKxUa1pdWN6WS4Ie1lkjpcA=="
+    },
+    "0.2.0": {
+      "url": "https://ghostdrive.zapto.org/native/releases/0.2.0/native-update-manifest.json",
+      "bytes": 982,
+      "sha256": "c8651e87d1e0e838cc1f87f834695c89d9557ce602b770c660a3ec42832360a0",
+      "sha512": "jy3uKoySrly81zigUtLCdbFv9sMNyUpPGA471A0ydufYSruvYRxeoTNeijgTXKKIvFlk3gjRWqhi69LXsWlybQ=="
+    },
+    "0.1.14": {
+      "url": "https://ghostdrive.zapto.org/native/releases/0.1.14/native-update-manifest.json",
+      "bytes": 986,
+      "sha256": "86bcc5d80989acf752c6a4b66403a777902569f22da2faa6d85dfdb27f7da926",
+      "sha512": "qQvVwi+Sms2aQeS3QGmbpUVbIMvJT8pE2apKheD7YH8k63Bnk6UplP70FEa7sus4QhYvS3FXW9P2IiN8AIB8XA=="
+    }
+  },
+  "backend_readiness": {
+    "status": "ready",
+    "components": {
+      "database": {
+        "status": "ready",
+        "detail": null
+      },
+      "redis": {
+        "status": "ready",
+        "detail": null
+      },
+      "storage": {
+        "status": "ready",
+        "detail": null
+      },
+      "livekit": {
+        "status": "ready",
+        "detail": null
+      }
+    }
+  },
+  "limitations": [
+    "Public HTTPS readback from Windows on local LAN, not an independent internet RTC peer or installed graphical update."
+  ]
+}

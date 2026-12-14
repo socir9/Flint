@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-17T18:07:33.541266+00:00",
+  "finished": "2026-10-17T18:07:34.312869+00:00",
+  "child_wall_seconds": 0.770505,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "reduced-load-video-clock.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

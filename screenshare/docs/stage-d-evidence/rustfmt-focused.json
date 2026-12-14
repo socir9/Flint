@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"docker\", \"exec\", \"orbitchat-stage-d-rust\", \"rustfmt\", \"--check\", \"--edition\", \"2021\", \"--config\", \"skip_children=true\", \"screenshare/android/src/rtc.rs\", \"screenshare/android/src/mobile_audio.rs\", \"screenshare/tests/android_microphone_state.rs\", \"screenshare/tests/call-feedback.rs\"]",
+  "started": "2026-10-17T10:48:16.056477+00:00",
+  "finished": "2026-10-17T10:48:16.223369+00:00",
+  "duration_seconds": 0.166399,
+  "exitCode": 0,
+  "result": "PASS",
+  "container_cpu": {
+    "limit": "400000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 616744,
+    "nr_periods_delta": 2,
+    "nr_throttled_delta": 1,
+    "throttled_usec_delta": 3028
+  }
+}

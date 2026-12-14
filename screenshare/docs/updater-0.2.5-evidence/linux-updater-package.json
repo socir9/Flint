@@ -1,0 +1,19 @@
+{
+  "name": "linux-updater-package",
+  "command": [
+    "python",
+    "screenshare/scripts/package-arch.py",
+    "--input",
+    "screenshare/artifacts/release-0.2.5/arch-runtime",
+    "--output",
+    "screenshare/artifacts/release-0.2.5/arch-updater-package",
+    "--legacy-updater"
+  ],
+  "platform": "Linux",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-11T21:23:13.919020+00:00",
+  "duration_seconds": 14.6,
+  "log": "linux-updater-package.log"
+}

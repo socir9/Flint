@@ -1,0 +1,88 @@
+[package]
+name = "screenshare"
+version = "0.2.48"
+edition = "2021"
+build = "build.rs"
+publish = false
+
+[workspace]
+members = ["update-core", "update-helper", "release-tool"]
+resolver = "2"
+
+[features]
+# Test-only synthetic input; production builds keep host capture consent paths.
+synthetic-media-tests = []
+
+[[example]]
+name = "cross-platform-audio"
+required-features = ["synthetic-media-tests"]
+
+[[example]]
+name = "device-audio-peer"
+required-features = ["synthetic-media-tests"]
+
+[[example]]
+name = "device-screen-peer"
+required-features = ["synthetic-media-tests"]
+
+[dependencies]
+base64 = { version = "=0.22.1" }
+md-5 = "=0.10.6"
+serde_json = "1"
+image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
+resvg = { version = "=0.48.1", default-features = false }
+slint = { version = "=1.18.1", default-features = false, features = ["std", "compat-1-18", "backend-winit", "renderer-femtovg", "renderer-software", "image-default-formats", "accessibility"] }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util", "net", "process"] }
+tokio-util = { version = "0.7", features = ["rt", "io"] }
+reqwest = { version = "=0.12.28", default-features = false, features = ["rustls-tls-native-roots", "cookies", "json", "multipart", "stream", "blocking"] }
+tokio-tungstenite = { version = "0.28", features = ["rustls-tls-native-roots"] }
+futures-util = { version = "0.3", features = ["sink"] }
+url = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+secrecy = { version = "0.10", features = ["serde"] }
+sha2 = "0.10"
+tempfile = "3"
+percent-encoding = "2"
+orbitchat-update-core = { path = "update-core" }
+semver = "=1.0.28"
+directories = "6"
+livekit = { version = "=0.9.3", features = ["rustls-tls-native-roots", "glib-main-loop"] }
+libwebrtc = { version = "=0.3.50" }
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
+
+[target.'cfg(windows)'.dependencies]
+slint = { version = "=1.18.1", default-features = false, features = ["unstable-winit-030"] }
+windows-core = "=0.62.2"
+clipboard-win = "=5.4.1"
+windows = { version = "=0.62.2", features = ["Win32_Media_Audio", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_System_Diagnostics_ToolHelp", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
+keyring = { version = "=3.6.3", features = ["windows-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+wayland-client = "0.31"
+# Winit 1.18 does not forward native file drops; Qt does on Wayland and X11.
+slint = { version = "=1.18.1", default-features = false, features = ["backend-qt"] }
+libc = "0.2"
+ring = "=0.17.14"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
+axum = { version = "0.8", features = ["ws"] }
+
+[build-dependencies]
+slint-build = "=1.18.1"
+
+[profile.release]
+lto = "thin"
+strip = "debuginfo"
+
+# Match the headless runner even when invoking Cargo directly. Keep development
+# artifacts bounded; production optimization remains in the release profile.
+[profile.dev]
+debug = 0
+incremental = false
+
+[profile.test]
+debug = 0
+incremental = false

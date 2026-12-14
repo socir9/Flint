@@ -4,10 +4,22 @@
   "title": "OrbitChat realtime event envelope",
   "type": "object",
   "additionalProperties": false,
-  "required": ["version", "event_id", "type", "sequence", "occurred_at", "data"],
+  "required": [
+    "version",
+    "event_id",
+    "type",
+    "sequence",
+    "occurred_at",
+    "data"
+  ],
   "properties": {
-    "version": {"const": 1},
-    "event_id": {"type": "string", "format": "uuid"},
+    "version": {
+      "const": 1
+    },
+    "event_id": {
+      "type": "string",
+      "format": "uuid"
+    },
     "type": {
       "type": "string",
       "enum": [
@@ -29,6 +41,7 @@
         "message.created",
         "message.updated",
         "message.deleted",
+        "message.pin_updated",
         "reaction.added",
         "reaction.removed",
         "read_state.updated",
@@ -49,7 +62,108 @@
       "minimum": 0,
       "description": "Per-user durable sequence; 0 identifies ephemeral or connection-control events."
     },
-    "occurred_at": {"type": "string", "format": "date-time"},
-    "data": {"type": "object"}
-  }
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "data": {
+      "type": "object"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "message.pin_updated"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "message_id",
+              "scope_id",
+              "channel_id",
+              "direct_conversation_id",
+              "is_pinned",
+              "pinned_at"
+            ],
+            "properties": {
+              "message_id": { "type": "string", "format": "uuid" },
+              "scope_id": { "type": "string", "format": "uuid" },
+              "channel_id": { "type": ["string", "null"], "format": "uuid" },
+              "direct_conversation_id": { "type": ["string", "null"], "format": "uuid" },
+              "is_pinned": { "type": "boolean" },
+              "pinned_at": { "type": ["string", "null"], "format": "date-time" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": [
+              "reaction.added",
+              "reaction.removed"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "message_id",
+              "user_id",
+              "emoji",
+              "message"
+            ],
+            "properties": {
+              "message_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "user_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "emoji": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "message": {
+                "type": "object",
+                "x-openapi-schema": "MessageResponse",
+                "required": [
+                  "id",
+                  "reactions",
+                  "reactions_revision"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "reactions_revision": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "reactions": {
+                    "type": "array"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

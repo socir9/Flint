@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from orbitchat.audit.service import add_audit_event
 from orbitchat.auth.service import AuthContext
-from orbitchat.communities.common import active_member_user_ids, channel_response
+from orbitchat.communities.common import channel_response
 from orbitchat.communities.schemas import (
     ChannelCreate,
     ChannelResponse,
@@ -25,13 +25,20 @@ from orbitchat.db.models import (
     ChannelType,
     CommunityServer,
     MembershipState,
+    Message,
     OverrideTargetType,
     Permission,
     ServerMember,
     ServerRole,
 )
-from orbitchat.permissions.service import evaluate_permissions, require_permission
+from orbitchat.permissions.service import (
+    channel_permissions,
+    evaluate_permissions,
+    require_permission,
+    users_with_permission,
+)
 from orbitchat.realtime.outbox import enqueue_events
+from orbitchat.uploads.lifecycle import retire_message_files
 
 
 class ChannelService:
@@ -41,11 +48,16 @@ class ChannelService:
     async def _channel(self, channel_id: UUID, *, lock: bool = False) -> Channel:
         statement = select(Channel).where(Channel.id == channel_id)
         if lock:
-            statement = statement.with_for_update()
+            statement = statement.with_for_update().execution_options(populate_existing=True)
         channel = await self.session.scalar(statement)
         if channel is None:
             raise ApiError(404, "channel_not_found", "Channel not found")
         return channel
+
+    async def _lock_server_order(self, server_id: UUID) -> None:
+        await self.session.scalar(
+            select(CommunityServer.id).where(CommunityServer.id == server_id).with_for_update()
+        )
 
     async def _validate_category(
         self, server_id: UUID, channel_type: ChannelType, category_id: UUID | None
@@ -65,20 +77,15 @@ class ChannelService:
             raise ApiError(422, "invalid_category", "Category must belong to this server")
 
     async def _visible_users(self, channel: Channel) -> set[UUID]:
-        visible: set[UUID] = set()
-        for user_id in await active_member_user_ids(self.session, channel.server_id):
-            permission_context = await evaluate_permissions(
-                self.session,
-                server_id=channel.server_id,
-                user_id=user_id,
-                channel=channel,
-            )
-            if permission_context.has(Permission.VIEW_CHANNEL):
-                visible.add(user_id)
-        return visible
+        return await users_with_permission(
+            self.session,
+            server_id=channel.server_id,
+            channel=channel,
+            permission=Permission.VIEW_CHANNEL,
+        )
 
     async def list(self, user_id: UUID, server_id: UUID) -> list[ChannelResponse]:
-        await evaluate_permissions(self.session, server_id=server_id, user_id=user_id)
+        context = await evaluate_permissions(self.session, server_id=server_id, user_id=user_id)
         channels = list(
             (
                 await self.session.scalars(
@@ -89,11 +96,22 @@ class ChannelService:
             ).all()
         )
         visible: list[ChannelResponse] = []
+        overrides: dict[UUID, list[ChannelPermissionOverride]] = {}
+        if channels:
+            for override in (
+                await self.session.scalars(
+                    select(ChannelPermissionOverride).where(
+                        ChannelPermissionOverride.channel_id.in_(
+                            [channel.id for channel in channels]
+                        )
+                    )
+                )
+            ).all():
+                overrides.setdefault(override.channel_id, []).append(override)
         for channel in channels:
-            permissions = await evaluate_permissions(
-                self.session, server_id=server_id, user_id=user_id, channel=channel
-            )
-            if permissions.has(Permission.VIEW_CHANNEL):
+            if channel_permissions(context, channel, overrides.get(channel.id, [])) & int(
+                Permission.VIEW_CHANNEL
+            ):
                 visible.append(channel_response(channel))
         return visible
 
@@ -119,10 +137,10 @@ class ChannelService:
             user_id=context.user.id,
             permission=Permission.MANAGE_CHANNELS,
         )
-        await self.session.scalar(
-            select(CommunityServer).where(CommunityServer.id == server_id).with_for_update()
-        )
+        await self._lock_server_order(server_id)
         await self._validate_category(server_id, payload.type, payload.category_id)
+        if payload.slowmode_seconds and payload.type is not ChannelType.TEXT:
+            raise ApiError(422, "invalid_slowmode", "Slowmode requires a text channel")
         max_position = await self.session.scalar(
             select(func.max(Channel.position)).where(Channel.server_id == server_id)
         )
@@ -136,6 +154,7 @@ class ChannelService:
             position=(max_position if max_position is not None else -1) + 1,
             is_private=payload.is_private,
             media_settings=payload.media_settings.model_dump(exclude_none=True),
+            slowmode_seconds=payload.slowmode_seconds,
             created_at=now,
             updated_at=now,
         )
@@ -208,6 +227,10 @@ class ChannelService:
         payload: ChannelUpdate,
         request_id: str,
     ) -> ChannelResponse:
+        fields = payload.model_fields_set - {"reason"}
+        if fields & {"category_id", "position"}:
+            candidate = await self._channel(channel_id)
+            await self._lock_server_order(candidate.server_id)
         channel = await self._channel(channel_id, lock=True)
         await require_permission(
             self.session,
@@ -216,7 +239,10 @@ class ChannelService:
             permission=Permission.MANAGE_CHANNELS,
             channel=channel,
         )
-        fields = payload.model_fields_set
+        previous_slowmode_seconds = (
+            channel.slowmode_seconds if "slowmode_seconds" in fields else None
+        )
+        previous_viewers = await self._visible_users(channel)
         category_id = payload.category_id if "category_id" in fields else channel.category_id
         await self._validate_category(channel.server_id, channel.type, category_id)
         if "name" in fields:
@@ -235,18 +261,36 @@ class ChannelService:
             if payload.media_settings is None:
                 raise ApiError(422, "validation_failed", "Media settings cannot be null")
             channel.media_settings = payload.media_settings.model_dump(exclude_none=True)
+        if "slowmode_seconds" in fields:
+            if payload.slowmode_seconds is None:
+                raise ApiError(422, "validation_failed", "Slowmode cannot be null")
+            if channel.type is not ChannelType.TEXT and payload.slowmode_seconds:
+                raise ApiError(422, "invalid_slowmode", "Slowmode requires a text channel")
+            channel.slowmode_seconds = payload.slowmode_seconds
         if "position" in fields:
             if payload.position is None:
                 raise ApiError(422, "validation_failed", "Channel position cannot be null")
             await self._move_channel(channel, payload.position)
         now = datetime.now(UTC)
         channel.updated_at = now
-        await self._event_and_audit(context, channel, "channel.updated", request_id, now, fields)
+        await self._event_and_audit(
+            context,
+            channel,
+            "channel.updated",
+            request_id,
+            now,
+            fields,
+            reason=payload.reason,
+            previous_slowmode_seconds=previous_slowmode_seconds,
+            previous_viewers=previous_viewers,
+        )
         await self.session.commit()
         await self.session.refresh(channel)
         return channel_response(channel)
 
     async def delete(self, context: AuthContext, channel_id: UUID, request_id: str) -> None:
+        candidate = await self._channel(channel_id)
+        await self._lock_server_order(candidate.server_id)
         channel = await self._channel(channel_id, lock=True)
         await require_permission(
             self.session,
@@ -256,6 +300,9 @@ class ChannelService:
             channel=channel,
         )
         now = datetime.now(UTC)
+        await retire_message_files(
+            self.session, select(Message.id).where(Message.channel_id == channel.id)
+        )
         await self._event_and_audit(context, channel, "channel.deleted", request_id, now)
         server_id = channel.server_id
         removed_position = channel.position
@@ -299,6 +346,7 @@ class ChannelService:
             channel=channel,
         )
         await self._validate_override_target(channel.server_id, target_type, target_id)
+        previous_viewers = await self._visible_users(channel)
         override_id = uuid7()
         row = (
             await self.session.execute(
@@ -322,7 +370,14 @@ class ChannelService:
             )
         ).scalar_one()
         now = datetime.now(UTC)
-        await self._event_and_audit(context, channel, "channel.override_updated", request_id, now)
+        await self._event_and_audit(
+            context,
+            channel,
+            "channel.override_updated",
+            request_id,
+            now,
+            previous_viewers=previous_viewers,
+        )
         await self.session.commit()
         return PermissionOverrideResponse(
             id=row.id,
@@ -349,6 +404,7 @@ class ChannelService:
             permission=Permission.MANAGE_CHANNELS,
             channel=channel,
         )
+        previous_viewers = await self._visible_users(channel)
         await self.session.execute(
             delete(ChannelPermissionOverride).where(
                 ChannelPermissionOverride.channel_id == channel_id,
@@ -357,7 +413,14 @@ class ChannelService:
             )
         )
         now = datetime.now(UTC)
-        await self._event_and_audit(context, channel, "channel.override_deleted", request_id, now)
+        await self._event_and_audit(
+            context,
+            channel,
+            "channel.override_deleted",
+            request_id,
+            now,
+            previous_viewers=previous_viewers,
+        )
         await self.session.commit()
 
     async def _validate_override_target(
@@ -388,29 +451,64 @@ class ChannelService:
         request_id: str,
         now: datetime,
         fields: set[str] | None = None,
+        *,
+        reason: str | None = None,
+        previous_slowmode_seconds: int | None = None,
+        previous_viewers: set[UUID] | None = None,
     ) -> None:
         event_type = "channel.deleted" if action == "channel.deleted" else "channel.updated"
         if action == "channel.created":
             event_type = "channel.created"
+        # Flush only before calculating the post-mutation view. Refreshes must
+        # not restore an identity-map snapshot of the previous override.
+        await self.session.flush()
+        viewers = await users_with_permission(
+            self.session,
+            server_id=channel.server_id,
+            channel=channel,
+            permission=Permission.VIEW_CHANNEL,
+            fresh=True,
+        )
+        lost = (previous_viewers or set()) - viewers
+        # Allocate every stream in one global order, including invalidations.
+        # Separate lost/current fanouts could acquire overlapping streams in
+        # opposite orders during mutations in different channels.
         await enqueue_events(
             self.session,
-            recipient_user_ids=await self._visible_users(channel),
+            recipient_user_ids=viewers | lost,
             event_type=event_type,
             occurred_at=now,
             data={
                 "server_id": str(channel.server_id),
                 "channel_id": str(channel.id),
                 "action": action,
+                "slowmode_seconds": channel.slowmode_seconds,
+            },
+            recipient_overrides={
+                user_id: (
+                    "channel.deleted",
+                    {"server_id": str(channel.server_id), "channel_id": str(channel.id)},
+                )
+                for user_id in lost
             },
         )
+        metadata: dict[str, object] = {"fields": sorted(fields)} if fields is not None else {}
+        if previous_slowmode_seconds is not None:
+            metadata["previous_slowmode_seconds"] = previous_slowmode_seconds
+            metadata["slowmode_seconds"] = channel.slowmode_seconds
+        elif action == "channel.created" and channel.slowmode_seconds:
+            metadata["slowmode_seconds"] = channel.slowmode_seconds
+        if reason is not None:
+            metadata["reason"] = reason
         add_audit_event(
             self.session,
             action=action,
             request_id=request_id,
             occurred_at=now,
+            server_id=channel.server_id,
             actor_id=context.user.id,
             session_id=context.session.id,
             target_type="channel",
             target_id=channel.id,
-            metadata_safe={"fields": sorted(fields)} if fields is not None else {},
+            metadata_safe=metadata,
         )

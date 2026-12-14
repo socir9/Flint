@@ -1,3 +1,10 @@
 # Media architecture
 
-LiveKit Server is the only SFU/media plane. API authorizes membership and issues time/room/scoped tokens. Client detects system-audio capability at runtime; it never assumes support. Screen share uses browser/Electron capture APIs and validates color pipeline on supported platforms. Device selection, quality, reconnect and room conventions live behind client media adapters. No custom SFU, TURN, or Python media server.
+LiveKit Server remains the SFU/media plane. Existing API authorizes access and
+issues time-, room- and scope-limited tokens. This backend boundary is unchanged.
+The replacement client consumes those grants and implements media lifecycle with
+its selected technology. Previous client media implementations were removed.
+
+Use owned synthetic PCM/video and actual transport/frame assertions for tests.
+Physical devices, GPU drivers and host consent need separate authorized acceptance.
+See [new client integration](NEW_CLIENT.md).

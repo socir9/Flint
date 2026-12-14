@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Self
+from typing import Literal, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -34,6 +34,12 @@ class MediaTokenRequest(BaseModel):
         description="Exact LiveKit track sources requested; empty creates a subscribe-only token",
     )
 
+    video_receive_codecs: list[Literal["h264", "h265", "av1", "vp8", "vp9"]] | None = Field(
+        default=None,
+        max_length=5,
+        description="Optional native decoder capabilities, relayed in scoped LiveKit attributes",
+    )
+
     @model_validator(mode="after")
     def validate_sources(self) -> Self:
         if len(set(self.publish_sources)) != len(self.publish_sources):
@@ -43,6 +49,10 @@ class MediaTokenRequest(BaseModel):
             and MediaPublishSource.SCREEN_SHARE not in self.publish_sources
         ):
             raise ValueError("screen_share_audio requires screen_share")
+        if self.video_receive_codecs is not None and len(set(self.video_receive_codecs)) != len(
+            self.video_receive_codecs
+        ):
+            raise ValueError("video receive codecs must be unique")
         return self
 
 

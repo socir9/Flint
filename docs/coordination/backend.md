@@ -1,6 +1,130 @@
 # Backend coordination
 
+## 2026-10-14 — owner-requested eight-character passwords
+
+Registration and password changes now accept eight Unicode characters, retaining
+the 1024-byte transport/hash limit and username-in-password rejection. Login
+continues to accept existing credentials without applying new-password policy.
+Pydantic schemas, PasswordManager, OpenAPI and shared native validation agree.
+No database migration or session protocol change. Deploy only these auth changes
+onto the inspected running backend image; preserve the previous image for rollback.
+See [release and test evidence](../../screenshare/docs/RELEASE_0.2.22.md).
+
+## 2026-10-13 — large-file transfer protocol 2
+
+Adds owner/target-authorized multipart preparation, part URL renewal/status,
+idempotent 202 finalization and cancellation. MinIO parts are completed before a
+durable leased worker verifies exact size and whole SHA-256 over frozen bytes;
+there is no API file spool/re-upload and no scanner call. Status is `not_scanned`.
+Migration dependencies: **20261013_0015**, then **20261013_0016**. Old states,
+small/legacy upload routes and realtime-v1 shapes remain compatible. Download
+adds SHA-256 ETag/If-Range. Shared leases protect old spool admission as well.
+
+WebSocket checks group current DB rows over 10 ms without authorization caching.
+Outbox uses the compatible per-recipient session advisory lock and short SQL
+transactions around a bounded Redis call; retry/replay remain at-least-once.
+Use direct PostgreSQL/session pooling. See [operator/protocol guide](../LARGE_FILE_TRANSFERS.md)
+and [verification](../verification/large-file-transfers-2026-10-13.md).
+
 Record backend changes affecting client contracts, migration dependencies, readiness and test results here.
+
+## 2026-10-09 — default unscanned attachments, 0.1.12
+
+Ordinary attachments accept every type (unsupported/invalid media becomes opaque)
+and ignore application per-file/aggregate ceilings, including empty files. New
+default and production-valid scanner policy is `disabled`: no scanner calls or
+scanner readiness component; completions/messages/realtime report `not_scanned`.
+Explicit ClamAV remains optional. Auth, SHA-256/exact size, immutable promotion,
+disk streaming/cancellation and avatar/voice validation remain. Previously
+quarantined attempts can retry; rejected/expired history is unchanged.
+
+Migration **20261009_0013** changes three size CHECKs to nonnegative; required by
+readiness before API activation. It preserves rows; downgrade refuses atomically
+if empty files exist. OpenAPI changes minimum size to zero and updates descriptions;
+no endpoint or response-field addition. Clients keep returned POST fields unchanged.
+
+Local Linux/Docker **338 PASS, 0 FAIL/ERROR/SKIP**, **97.80%** combined coverage;
+Ruff/format/Pyright/Alembic parity PASS. Actual UID10001/read-only runtime passed
+empty and 105906193-byte HTTP recipient-hash roundtrips with caps set to one byte
+and no scanner. Native Windows backend/hosted CI/production activation NOT RUN.
+The initial red cases, fixture/export failures and exact commands are retained in
+[the structured evidence](../../server/docs/verification/upload-policy-012.md).
+[Deployment recipe](../../server/docs/verification/upload-policy-012-deployment.md)
+requires migration before API activation, then scanner stop after readiness/probe;
+the 0.1.10 API-only updater cannot be reused unchanged.
+
+## 2026-10-08 — opaque attachments
+
+`UploadPurpose.ATTACHMENT` accepts `application/octet-stream` with any sanitized
+filename. The body stays opaque/download-only; existing authorization, size/hash,
+quarantine, scanner policy and immutable promotion remain in force. Known media
+validation and strict avatar/voice purposes are retained. No schema shape, endpoint
+or migration change; the generated OpenAPI MIME description documents this fallback.
+Client coordination: CR-018.
+
+Linux/Docker full source suite: **318 PASS, 0 FAIL/SKIP/ERROR**, combined coverage
+**97.97409924349276%** against the unchanged 90% gate; Ruff/format/Pyright and
+contract parity PASS. Initial 317/1 result is retained: the concurrently running
+owned fixture API published outbox events before the existing test could observe
+them. Pausing only that fixture API resolved the conflict; it was restored afterward.
+Native Windows Python and hosted CI NOT RUN. API deployment is separate from these
+local results. [Exact evidence and limits](../../server/docs/verification/opaque-attachments.md).
+
+## 2026-10-08 — large-file transfer and scan provenance (local validation complete)
+
+- Wire addition: `scan_status` on UploadResponse and MessageAttachmentResponse, also carried by
+  realtime message snapshots: `clean`, `not_scanned_size`, `not_scanned`, `pending`. Omitted/unknown
+  legacy values must never be treated as clean. The client displays an explicit warning for the
+  user-approved known scanner-size exception. No DB migration or HTTP endpoint change.
+- Application upload/voice caps and aggregate quota defaults are zero/disabled; positive operator
+  values still apply. Avatar byte cap removed while pixel/decode/MIME validation remains. Complete
+  uses a disk spool, incremental hash and bounded parser/scanner reads. The same verified spool is
+  published under a new private key immune to replay of the original signed POST. Claim tokens
+  fence concurrent/retried completion; no SQL connection is held during spooling/scanning/download.
+- `ORBITCHAT_ALLOW_UNSCANNED_LARGE_UPLOADS=true` is explicit opt-in. Known ClamAV size incapacity may
+  publish with `not_scanned_size`; malware, transport failures, timeouts and non-size/unknown
+  scanner failures do not use that exception. ClamAV capacity settings and AlertExceedsMax must be
+  verified; `ORBITCHAT_CLAMAV_LIMITS_VERIFIED` defaults false and prevents an unchecked silent OK.
+- Completion retention grace defaults to 86400 seconds without extending signed POST authority.
+  Temporary disk capacity and provider/protocol limits remain real constraints. README records
+  crash-orphan/reference-aware janitor needs; no historical/user data was removed.
+- Media diagnostics add safe error codes, request IDs, fixed operation phases and source counts;
+  raw SDK failure strings are excluded. No RTC protocol or production services changed.
+- Before the final avatar review, local Linux/Docker evidence: 284 full-suite tests PASS,
+  63 focused regressions PASS,
+  97.9747% combined coverage against the unchanged 90% gate; format/lint/strict types/contracts/
+  migration checks PASS. Actual non-root/read-only runtime with a dedicated disk spool passed
+  >101 MiB HTTP upload, completion and recipient streaming SHA verification. Earlier formatting,
+  typing and three fixture-expiry failures remain recorded. Native Windows Python backend NOT RUN;
+  hosted CI NOT USED. [Structured report](../../server/docs/verification/native-file-transfer-019.md).
+- Unscanned-size exception excludes avatars until profile UI can carry a recipient warning.
+  Runtime images use a UID10001-owned `/var/lib/orbitchat/upload-spool`; production needs a dedicated
+  disk volume and verified ClamAV capability settings before setting the verification flag.
+  Production services were not modified by this validation.
+
+- Final avatar review: mandatory scanning now precedes image decoding; bounded decoder reads and
+  header/decoder dimension parity prevent hostile metadata allocation. Originals are preserved.
+  Final rerun: **290 full-suite PASS**, **69 focused PASS**, **97.9838%** combined
+  coverage, Ruff/format/Pyright PASS. Sparse >2 GiB avatar and >5 MiB original-avatar regressions
+  passed. The rebuilt isolated runtime again passed >101 MiB real HTTP recipient hash verification.
+  Earlier a4/a5 evidence and source binding remain in the report; production remains unchanged.
+
+- Final dependency audit found 23 advisories in five prior lock entries. Targeted compatible
+  httpx2/httpcore2 2.12.0, multidict 6.9.1, PyJWT 2.15.1 and urllib3 2.8.0 updates now pass strict
+  unfiltered pip-audit (102 requirements, zero findings/skips/ignores). Security floors are retained.
+  Baked lock hashes match source. Final dependencies: **296 full-suite PASS**, **28 contract/auth PASS**,
+  **97.9838%** combined coverage, static checks and actual runtime large-file/source/version
+  verification PASS. Six JWT regressions cover claim-policy reuse and malformed signed inputs.
+  Prior a8/a9 evidence remains bound to its earlier lock; no production auth implementation changed.
+
+## 2026-09-29 — Issues #64-#67
+
+- Channel category/order behavior reuses `Channel.type`, `category_id`, and the existing global `position` unique constraint; no migration was needed. Category deletion relies on `ON DELETE SET NULL` and preserves children.
+- Ordering mutations now lock the parent `CommunityServer` before row-level channel locks. Locked channel reads use `populate_existing=True` so concurrent requests do not reorder from stale ORM state. Category membership plus global position remains one transaction/PATCH.
+- `ServerCapabilities` now projects `manage_roles` from the existing `Permission.MANAGE_ROLES` evaluator. Role edit/create authorization, role hierarchy, managed-role protection, grant-subset checks, and `role.updated` outbox fanout are unchanged.
+- OpenAPI is regenerated as version `0.8.0`; client bindings include `manage_roles`, and no new role endpoint or realtime event was added.
+- `contracts/permissions.json` is the shared permission-bit registry; backend contract tests assert exact enum parity, unique bits, and `ALL_PERMISSIONS`. Attachments remain gated by `SEND_MESSAGES`; camera/voice publishing by `SPEAK`; connection by `CONNECT`; screen share by `STREAM`.
+- No realtime event name or migration changed. Docker evidence and remaining platform/CI limits are in [the #64-#67 milestone report](../../client/docs/verification/issues-64-67.md).
 
 ## 2026-07-13 — Initial backend assessment
 
@@ -1085,3 +1209,125 @@ healthcheck, and requires `LIVEKIT_API_SECRET` from the environment instead of a
 secret. Client contract-request coordination remains empty of pending requests; CR-001–CR-009 are
 answered by OpenAPI 0.7.0 and realtime v1. Remaining production deployment requirements (TLS/public
 networking/TURN, ClamAV scheduling, external cleanup/metrics aggregation) are unchanged.
+
+## 2026-09-09 — Issues #37–#41
+
+The dedicated `feat/issues-37-41` task branch extends the existing message and
+media paths. Owner worktrees are unchanged. See [the task evidence report](issues-37-41.md)
+for commands, acceptance status, platform coverage and remaining limitations.
+
+## 2026-09-28 — Issues #68–#71
+
+Server moderation (kick, ban, timeout, moderator message deletion) extends the permission
+evaluator, membership and message paths; see [the task evidence report](issues-68-71.md) and CR-013.
+
+## 2026-09-28 — Issues #72–#75
+
+Channel slowmode (#72) is a database-clock, channel-row-serialized send limit with
+`MANAGE_MESSAGES` bypass and 429 retry metadata. Audit listing (#73) requires
+`VIEW_AUDIT_LOG` and filters server-scoped entries with signed cursors and
+allowlisted metadata. Active ban listing/unban (#74) requires `BAN_MEMBERS` and
+preserves role-hierarchy checks at both ban and unban time; validated reasons
+(#75) stay in protected audit/moderation records. Migrations 0008–0011 advance
+the readiness head; OpenAPI and generated client types are synchronized. See
+[task evidence](issues-72-75.md) and CR-014 for contract and verification details.
+PR #89 review closed a legacy member `PATCH` bypass: unban there also checks
+the ban-time hierarchy, and attempts to reactivate a banned or still-active-ban
+account return 409 until it is unbanned and rejoins through a valid invitation.
+
+## 2026-09-28 — Message search and pins (#47, #76)
+
+`GET /messages/search` now supports attachment-only filtering and bounded attachment filename/kind
+summaries while retaining visible-scope checks and signed filter-bound cursors. Persistent message
+pins are stored by migration `20260928_0012`; channel mutations recheck `MANAGE_MESSAGES`, direct
+conversation mutations require participant access, and list cursors are scope-bound. Tombstoned
+pin results redact message content and author details. Pin/unpin transitions commit transactional
+`message.pin_updated` outbox events, and search/pin author projection hides identity for either
+direction of a user block. OpenAPI and generated client bindings are synchronized. See the
+[issues #42/#47/#76/#77 acceptance evidence](../../client/docs/verification/issues-42-47-76-77.md)
+for exact local tests and platform limitations.
+
+
+## 2026-10-09 - Native test suite audit
+
+Current integration base 1c256583f3c42f19f41f18e06b89e10ae3aae307 was audited in an isolated chore/native-test-suite-audit branch. See [complete inventory, performance and structured evidence](../../docs/verification/test-suite-audit.md). Retired metadata/docs were removed after caller inspection; historical evidence remains. Full backend pytest retains every unit/integration/contract case. The redundant standalone contract invocation was removed; OpenAPI export/diff remains. Static network tests now run with the locked test image. Per-test PostgreSQL truncation and Redis cleanup are unchanged. Cancelled fixture gates and pin geometry/history oracles have regressions. The canonical schema is unchanged; stale generated OpenAPI client types were refreshed. Backend coverage remains 97.76614756% with the 90% gate. CI/production/hardware/signing acceptance is not inferred from local tests.
+
+## 2026-10-11 — optional native decoder capability declaration
+
+The user authorized a documented backend extension needed for native codec
+negotiation. `/media/token` accepts optional `video_receive_codecs` and signs the
+bounded declaration into participant attributes. Existing requests and media
+permissions are preserved; `canPublishData` remains false. No migrations or
+production data changes. The exported OpenAPI is updated and the isolated scoped
+token integration asserts unchanged grants. See the [contract rationale](client-contract-requests.md)
+and [test evidence](../verification/native-codecs-p1-2026-10-11.md).
+
+## 2026-10-12 — issue 167: direct-call room lifecycle
+
+Accepted direct calls now use invitation-scoped opaque media room names. The
+webhook closes only the matching accepted call, under the same conversation lock
+as signaling, and emits the existing structured terminal call envelope. Replayed
+old-room events cannot close a newer call. Legacy room grants remain supported
+with an acceptance-time guard. No migration or permission relaxation. Targeted
+Docker tests cover finish/restart/stale webhook and least-privilege voice grants.
+[Structured evidence](../../screenshare/docs/ISSUE_167.md).
+
+
+## 2026-10-12 — public profile appearance
+
+Added authorized public profile endpoint, two nullable appearance columns and guarded banner assignment/download/deletion. Existing minimal user routes remain compatible. See [evidence](../verification/public-profile-sharing.md).
+
+
+## 2026-10-13 — DDNS/media/Android/profile persistence candidate
+
+Prepared on `fix/ddns-media-android-profiles` from `integration`; see [candidate behavior and Test Evidence](../verification/ddns-media-android-profiles-2026-10-13.md). Public LiveKit production configuration rejects fixed-IP signaling endpoints. Client changes retain own profile images in the account data directory, improve chat image previews, and continue Android calls after microphone consent with low-latency WebRTC audio. No HTTP/realtime schema, authorization, storage data or migration changes. Executor startup failed; compilation, local tests, physical acceptance and production deployment are **NOT RUN**. Merge/release remains pending verification.
+
+
+### Follow-up: explicit merge without GitHub CI
+
+User authorized merge to `integration` and requested no GitHub CI. Follow-up fixes cover native Android original-image decoding, actual microphone input selection, mute before initial publication, and ordered/cancelled avatar changes with stale-download rejection. Internal own-profile events now include image-intent revisions; no HTTP/realtime contract or migration changes. All intended local checks remain **NOT RUN** because the managed executor failed before exposing a shell. See the same verification report. Subsequent commits and the merge use `[skip ci]`; no runtime success or release acceptance is claimed.
+
+## 2026-10-13 — backend optimization, reliability and resource remediation
+
+Current integration base `5d4f510` verified before changes. Operation-local batched
+permissions preserve private channels, overrides, bans and timeouts. Channel sends
+share a settings/deletion lock; slowmode serializes only a channel/author pair.
+Single and bulk outbox allocation use the same atomic DB counter semantics;
+Redis pipeline publication retains durable replay, bounded retry and fair recipients.
+Active WebSockets revalidate device/account state every two seconds, with owned
+cancellation-safe checks. Presence renews device TTL without identical status fanout
+on every heartbeat, while refreshing wire expires_at before expiry.
+
+Uploads retain unrestricted ordinary attachment size semantics. Resource budgets
+cover spool concurrency, aggregate reservations and free space. Optional single HTTP
+Range adds 206/416 without changing response object shapes or realtime v1; full 200
+transfers remain. A bounded orphan sweep defaults to dry-run and retains current
+quarantine/reference keys. Production **examples** now have writable UID10001 spool,
+explicit scanner policy and bucket-scoped MinIO identity. No production changes.
+
+Linux/Docker final suite: **373 PASS, 0 FAIL**, **97.12%** combined coverage against
+90% gate; Ruff/format/Pyright PASS. UID10001/read-only uploads: 9 PASS; service-identity
+transfer/denial checks: 8 PASS. Native Windows/Android/physical client acceptance,
+running ClamAV attestation and hosted CI NOT RUN. Known failed attempts, review fixes,
+exact commands, measurements and limits: [structured evidence](../verification/backend-remediation-2026-10-13.md).
+
+## 2026-10-15 — audit remediation: realtime authorization and replay
+
+OC-01/03/08 preserve realtime v1. Denied durable resource events become existing
+`connection.heartbeat` envelopes with the original sequence and empty data; current
+access is checked after the send lock and before transport I/O. Loss of channel
+visibility emits the existing `channel.deleted` with IDs only. Replay validates
+all rows against a single-snapshot high-water; retention deletes contiguous
+published prefixes. No migration or new client event type. Evidence and rollout
+limits: [realtime remediation](../audits/backend-remediation-realtime.md).
+
+## RAM playback and large transfers (implementation for review)
+
+Branch `feat/ram-video-streaming`, based on integration `f783730`.
+New authenticated `/uploads/{id}/playback`, `/playback/content` and
+`/playback/transcode` contracts provide RAM-only original-range/virtual-faststart
+playback plus a bounded compatible fragmented-MP4 fallback. Backend images now
+include FFmpeg/FFprobe. Original object bytes, original SHA-256 and explicit
+Download semantics are preserved. Deploy the backend capability together with
+clients consuming it; no production deployment has been performed. Validation
+and limitations: `docs/verification/ram-playback-test-evidence.json`.

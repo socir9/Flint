@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "kind": "installer-source",
+  "source": "local-process",
+  "source_sha": "361b08d9c9e4f12e8aca6a4fdbc7f45a998a5550",
+  "clean": true,
+  "preparation_only": false,
+  "inputs": {
+    "screenshare/packaging/windows-installer.iss": "d464c27ea163f1f4a7a527cee17077658120f7339c92cfd342a89c093397396e",
+    "screenshare/scripts/build-windows-installer.py": "9af0844dd03581a2409bb94dd1ed99fc94da866d5e0d9ca1e9a319ef0a0e43ea",
+    "screenshare/scripts/installer-sign-callback.py": "fa0e2cd8f9d2559809992cfdb6249055a131b690c28ea630a95f7df7b86756b4",
+    "screenshare/scripts/windows-authenticode-sign.ps1": "f91d7be81c4c731868fff6906fa9fafb747981b8dc76eed9de52df19d4964e21",
+    "screenshare/scripts/repack-signed-windows.py": "33408f577ee675b81341359663d06f16b53de2b740be2b9c174a0f00bf40260d",
+    "screenshare/assets/flint-installer.png": "0db283c1b130024457bfeac1a20cd525cc7daf95f9a3eff711d80bd38745baa3"
+  }
+}

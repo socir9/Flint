@@ -1,0 +1,1 @@
+{"result": "PASS", "older_client": {"status": "available", "version": "0.2.5"}, "verified_download": {"rollback": null, "rollback_error": null, "stage": "306b51b4-0794-4865-bcb6-b8b8224fa801", "status": "downloaded", "version": "0.2.5"}, "current_client": {"status": "up-to-date", "version": "0.2.5"}, "installation": "NOT RUN"}

@@ -1,0 +1,99 @@
+import { Theme, Action, ThemedScroll, MotionEntrance } from "widgets.slint";
+import { CustomTheme } from "theme-data.slint";
+import { ProfileColorEditor } from "profile.slint";
+
+component MiniPreview inherits Rectangle {
+    in property <[color]> colors;
+    background: colors[1]; animate background { duration: 100ms; } border-radius: 10px; border-width: 1px; border-color: colors[3].with-alpha(0.2);
+    Rectangle { x: 8px; y: 8px; width: parent.width * 0.26; height: parent.height - 16px; border-radius: 5px; background: root.colors[2]; animate background { duration: 100ms; }
+        Rectangle { x: 5px; y: 12px; width: parent.width - 10px; height: 8px; border-radius: 4px; background: root.colors[0]; animate background { duration: 100ms; } }
+        for i in 3: Rectangle { x: 5px; y: 30px + i * 14px; width: parent.width - 10px; height: 6px; border-radius: 3px; background: root.colors[3].with-alpha(0.25); }
+    }
+    Rectangle { x: parent.width * 0.34; y: 14px; width: parent.width * 0.60; height: parent.height - 28px; border-radius: 7px; background: root.colors[2]; animate background { duration: 100ms; }
+        Rectangle { x: 10px; y: 12px; width: 18px; height: 18px; border-radius: 9px; background: root.colors[0]; animate background { duration: 100ms; } }
+        Rectangle { x: 36px; y: 13px; width: parent.width - 46px; height: 6px; border-radius: 3px; background: root.colors[3]; animate background { duration: 100ms; } }
+        Rectangle { x: 36px; y: 26px; width: max(12px, parent.width - 58px); height: 5px; border-radius: 3px; background: root.colors[3].with-alpha(0.4); }
+        Rectangle { x: 10px; y: 46px; width: parent.width - 20px; height: max(12px, parent.height - 56px); border-radius: 6px; background: root.colors[4].with-alpha(0.4); }
+    }
+}
+
+export component CustomThemeCard inherits Rectangle {
+    in-out property <length> scroll-position;
+    in property <length> scroll-range;
+    height: 220px; background: Theme.surface; border-radius: 12px;
+    border-width: CustomTheme.active ? 2px : 1px; border-color: CustomTheme.active ? Theme.accent : Theme.line;
+    Action { x: 0px; y: 0px; width: parent.width; height: 78px; label: "Use custom theme";
+        accelerate-scroll: true; scroll-position <=> root.scroll-position; scroll-range: root.scroll-range;
+        Image { x: 22px; y: 22px; width: 28px; height: 28px; source: @image-url("icons/palette.svg"); colorize: Theme.accent; }
+        Text { x: 66px; y: 18px; width: parent.width - 120px; text: "Custom theme"; color: Theme.text; font-size: 17px; font-weight: 600; }
+        Text { x: 66px; y: 44px; width: parent.width - 120px; text: "Make Flint feel like you."; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+        Rectangle { x: parent.width - 46px; y: 26px; width: 22px; height: 22px; border-radius: 11px; border-width: 2px; border-color: CustomTheme.active ? Theme.accent : Theme.muted;
+            Rectangle { x: 5px; y: 5px; width: 12px; height: 12px; border-radius: 6px; background: Theme.accent; visible: CustomTheme.active; }
+        }
+        clicked => { CustomTheme.selected(); }
+    }
+    swatches := Rectangle { x: 18px; y: 92px; width: parent.width > 560px ? parent.width * 0.57 : parent.width - 36px; height: 66px;
+        for name[index] in ["Accent", "Background", "Surface", "Text", "Highlight"]: Action {
+            x: index * parent.width / 5; width: parent.width / 5 - 6px; height: parent.height; label: "Customize " + name;
+            accelerate-scroll: true; scroll-position <=> root.scroll-position; scroll-range: root.scroll-range;
+            Text { y: 0px; width: parent.width; height: 16px; text: name; color: Theme.muted; font-size: root.width < 400px ? 9px : 10px; horizontal-alignment: center; }
+            Rectangle { x: (parent.width - self.width) / 2; y: 22px; width: min(40px, parent.width - 4px); height: 40px; border-radius: 10px; background: CustomTheme.palette[index]; border-width: 1px; border-color: Theme.text.with-alpha(0.35); }
+            clicked => { CustomTheme.show(index); }
+        }
+    }
+    if root.width > 560px: MiniPreview { x: parent.width * 0.62; y: 84px; width: parent.width * 0.38 - 18px; height: 76px; colors: CustomTheme.palette; }
+    Action { x: parent.width - 144px; y: 170px; width: 126px; height: 34px; label: "Customize theme"; background: self.hovered ? Theme.accent.with-alpha(0.3) : Theme.selected;
+        accelerate-scroll: true; scroll-position <=> root.scroll-position; scroll-range: root.scroll-range;
+        Text { width: parent.width; height: parent.height; text: "Customize"; color: Theme.text; font-size: 13px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+        clicked => { CustomTheme.show(0); }
+    }
+}
+
+export component CustomThemeDialog inherits MotionEntrance {
+
+    TouchArea { clicked => { CustomTheme.dismissed(); } }
+    forward-focus: keys;
+    init => { keys.focus(); }
+    keys := FocusScope { key-pressed(event) => { if event.text == Key.Escape { CustomTheme.dismissed(); return accept; } reject }
+    panel := Rectangle {
+        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+        width: min(620px, parent.width - 24px); height: min(660px, parent.height - 24px);
+        background: Theme.surface; border-radius: 16px; border-width: 1px; border-color: Theme.line;
+        TouchArea { }
+        Text { x: 20px; y: 20px; width: parent.width - 76px; text: "Your theme"; color: Theme.text; font-size: 23px; font-weight: 600; }
+        Action { x: parent.width - 50px; y: 14px; width: 36px; height: 36px; label: "Close theme editor";
+            Image { x: 8px; y: 8px; width: 20px; height: 20px; source: @image-url("icons/close.svg"); colorize: Theme.muted; }
+            clicked => { CustomTheme.dismissed(); }
+        }
+        ThemedScroll { x: 16px; y: 66px; width: parent.width - 32px; height: max(36px, parent.height - 138px); content-height: 478px;
+            Text { x: 4px; y: 0px; width: parent.width - 8px; text: "Pick a color. Watch your theme take shape."; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+            for name[index] in ["Accent", "Background", "Surface", "Text", "Highlight"]: Action {
+                x: 4px + index * (parent.width - 8px) / 5; y: 38px; width: (parent.width - 8px) / 5 - 5px; height: 62px; label: name;
+                Text { y: 45px; width: parent.width; text: name; color: Theme.text; font-size: root.width < 400px ? 9px : 10px; horizontal-alignment: center; }
+                Rectangle { x: (parent.width - 34px) / 2; y: 2px; width: 34px; height: 34px; border-radius: 9px; background: CustomTheme.draft[index]; animate background, border-color, border-width { duration: 105ms; } border-width: CustomTheme.role == index ? 2px : 1px; border-color: CustomTheme.role == index ? Theme.accent : Theme.text.with-alpha(0.3); }
+                clicked => { CustomTheme.pick(index); }
+            }
+            ProfileColorEditor { x: 4px; y: 112px; width: parent.width - 8px; height: 204px;
+                title: ["Accent", "Background", "Surface", "Text", "Highlight"][CustomTheme.role]; value: CustomTheme.draft[CustomTheme.role]; hex <=> CustomTheme.hex;
+                color-edited(value) => { CustomTheme.hex-edited(value); }
+                channel-edited(channel, value) => { CustomTheme.channel-edited(channel, value); }
+            }
+            MiniPreview { x: 4px; y: 330px; width: parent.width - 8px; height: 94px; colors: CustomTheme.draft; }
+            for name[index] in ["Midnight", "Paper", "Forest"]: Action {
+                x: 4px + index * (parent.width - 8px) / 3; y: 438px; width: (parent.width - 8px) / 3 - 6px; height: 32px; label: name + " preset"; background: self.hovered ? Theme.selected : Theme.background;
+                Text { width: parent.width; height: parent.height; text: name; color: Theme.text; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                clicked => { CustomTheme.preset(index); }
+            }
+        }
+        Text { x: 20px; y: parent.height - 70px; width: parent.width - 40px; height: 22px; text: CustomTheme.error; color: #ff7488; font-size: 11px; wrap: word-wrap; }
+        Action { x: 20px; y: parent.height - 44px; width: 84px; height: 32px; label: "Cancel theme"; background: Theme.background;
+            Text { width: parent.width; height: parent.height; text: "Cancel"; color: Theme.text; horizontal-alignment: center; vertical-alignment: center; font-size: 13px; }
+            clicked => { CustomTheme.dismissed(); }
+        }
+        Action { x: parent.width - 158px; y: parent.height - 44px; width: 138px; height: 32px; label: "Apply custom theme"; enabled: CustomTheme.error == ""; background: Theme.accent;
+            Text { width: parent.width; height: parent.height; text: "Apply theme"; color: Theme.on-accent; horizontal-alignment: center; vertical-alignment: center; font-size: 13px; }
+            clicked => { CustomTheme.applied(); }
+        }
+    }
+}
+}

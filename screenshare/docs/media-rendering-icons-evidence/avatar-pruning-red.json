@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--bin\", \"screenshare\", \"repair_profile_reloads_keep_contact_and_dialog_file_alive\", \"--timings\", \"--\", \"--test-threads=1\"]",
+  "started": "2026-10-13T10:35:05.753218+00:00",
+  "finished": "2026-10-13T10:35:45.300305+00:00",
+  "duration_seconds": 39.5,
+  "exitCode": 101,
+  "result": "FAIL"
+}

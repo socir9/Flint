@@ -1,0 +1,8 @@
+{
+  "result": "PASS",
+  "removed": "/home/scr/flint-release-0.2.23/source.tar.gz",
+  "sha256": "f9a25a54b22e3d933ca0954622e8546808b17a60bb885d0d3c2faa6d6376c8f9",
+  "recoverable_backup": "I:/flint-release-ops-0.2.23/source.tar.gz",
+  "backup_verified_on_operator_machine": true,
+  "build_container_stopped": true
+}

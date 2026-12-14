@@ -1,5 +1,18 @@
 # Architecture
 
-Modular monolith: Electron + React/TypeScript renderer talks to FastAPI REST `/api/v1` and authenticated versioned WebSocket events. Python domain services are separated from HTTP/WebSocket, SQLAlchemy/PostgreSQL, Redis, MinIO and LiveKit adapters. LiveKit owns WebRTC/SFU; Python only authorizes and issues scoped tokens. Schemas in `contracts/` derive client types. Electron-only main/preload code stays isolated for future mobile reuse.
+The existing backend is a modular FastAPI monolith. Domain services are separated
+from HTTP/WebSocket, SQLAlchemy/PostgreSQL, Redis, MinIO and LiveKit adapters.
+LiveKit owns the SFU; the server authorizes scoped room tokens. Shared schemas
+and permission contracts remain in `contracts/`. Flint has active Windows, Linux and Android clients. Desktop clients share Rust and Slint, while Android uses Kotlin and the shared native integrations.
 
-ADRs: [001 modular monolith](adr/001-modular-monolith.md), [002 LiveKit media](adr/002-livekit-media.md).
+ScreenShare in `screenshare/` uses Rust/Slint, Tokio/reqwest and authenticated
+WebSocket workers, a session-epoch-bound backend Hub and native LiveKit RTC.
+The supplied UI is connected through AuthAdapter/ChatAdapter. Credentials use
+the OS vault; private downloads are streamed and verified on request. An
+independent signed updater/helper retains existing installed-client identities.
+See [client implementation and limitations](../screenshare/README.md).
+Backend source, migrations, contracts and deployment remain unchanged.
+
+Current backend and infrastructure audit remediation is tracked in
+[the local remediation report](audits/backend-remediation-4dffeb9.md). The report distinguishes
+source commits and pinned build inputs from deployed artifacts.

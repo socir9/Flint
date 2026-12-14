@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"cargo\", \"build\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--features\", \"synthetic-media-tests\", \"--example\", \"device-audio-peer\", \"--example\", \"audio-route-snapshot\", \"--example\", \"physical-playout-probe\", \"--timings\"]",
+  "started": "2026-10-14T12:18:06.449958+00:00",
+  "finished": "2026-10-14T12:18:27.159677+00:00",
+  "duration_seconds": 20.671,
+  "exitCode": 0,
+  "result": "PASS"
+}

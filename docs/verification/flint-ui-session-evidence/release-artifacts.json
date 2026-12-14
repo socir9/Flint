@@ -1,0 +1,12 @@
+{
+  "version": "0.2.4",
+  "implementation_commit": "769485725a5cffd8ceebfc6f8cf188c4e84c9818",
+  "production_deployed": false,
+  "artifacts": {
+    "OrbitChat-Rust-0.2.4-native-runtime-windows-x86_64.zip": "1c9e245f70cdc3f52a4c4530653b16736aa808a44e8a4d9e85d8c34630b95260",
+    "arch-package/orbitchat-rust-0.2.4-1-x86_64.pkg.tar.zst": "456e587b076d013565e991189084685ac007180c947ff1c0a926d3262d9a955e",
+    "windows-installer-final/OrbitChat-Setup-0.2.4-x86_64.exe": "6e38b17aedb1d277cea4f04e2e24cb032563e96ec3e8e307f3056cf8b91ec8b3",
+    "native-update-manifest.json": "978f62e7a7837b5db77a507345c21e9ff7bf5b93a1adb4ec04563cd68026b379"
+  },
+  "manifest_expires_at": "2026-11-10T18:39:31Z"
+}

@@ -1,0 +1,393 @@
+{
+  "version": 1,
+  "tests": [
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"check\", \"--locked\", \"--manifest-path\", \"screenshare/android/Cargo.toml\", \"--target\", \"aarch64-linux-android\", \"--timings\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/android-arm64-check-v2.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"check\", \"--locked\", \"--manifest-path\", \"screenshare/android/Cargo.toml\", \"--target\", \"aarch64-linux-android\", \"--timings\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/android-arm64-check.json",
+      "reason": "Exit 101: build script skia-bindings nie znalazł curl w początkowym obrazie. Dodano zależność narzędziową i zachowano pierwotny FAIL; powtórzenie ma osobny receipt v2."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"/workspace/work/stage-e-p2/tools/android-sdk/platform-tools/adb\", \"devices\", \"-l\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/android-devices-final.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"/workspace/work/stage-e-p2/tools/android-sdk/platform-tools/adb\", \"devices\", \"-l\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/android-devices.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/android/preview/Cargo.toml\", \"--tests\", \"--\", \"--test-threads=1\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/android-slint-preview.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"flock\", \"--exclusive\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"cargo\", \"clippy\", \"--locked\", \"--manifest-path\", \"screenshare/android/Cargo.toml\", \"--lib\", \"--target\", \"aarch64-linux-android\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/clippy-android-v2.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"flock\", \"--exclusive\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"cargo\", \"clippy\", \"--locked\", \"--manifest-path\", \"screenshare/android/Cargo.toml\", \"--lib\", \"--target\", \"aarch64-linux-android\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/clippy-android.json",
+      "reason": "Exit 101: build script skia-bindings nie znalazł curl w początkowym obrazie. Dodano zależność narzędziową i zachowano pierwotny FAIL; powtórzenie ma osobny receipt v2."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"flock\", \"--exclusive\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"cargo\", \"clippy\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--workspace\", \"--features\", \"synthetic-media-tests\", \"--lib\", \"--bins\", \"--tests\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/clippy-linux.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"/workspace/work/stage-e-p2/check-jni-descriptors.py\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/compiled-jni-descriptors.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3\", \"/workspace/work/stage-e-p2/check-jni-descriptors.py\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/compiled-jni-final.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "[\"docker\", \"--host=unix:///var/run/docker.sock\", \"build\", \"--network=none\", \"--pull=false\", \"-t\", \"orbitchat-stage-e-p2:local\", \"/workspace/work/stage-e-p2/runtime\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/container-account-setup.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "[\"docker\", \"--host=unix:///var/run/docker.sock\", \"build\", \"--secret\", \"id=proxy_ca,src=/usr/local/share/ca-certificates/environment-proxy-ca.crt\", \"--pull=false\", \"-t\", \"orbitchat-stage-e-p2:local\", \"/workspace/work/stage-e-p2/runtime\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/container-curl-setup.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"/workspace/work/stage-e-p2/check-apk.py\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/current-apk-audit-final.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3\", \"/workspace/work/stage-e-p2/check-apk.py\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/current-apk-audit.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"/workspace/work/stage-e-p2/gradle-run.py\", \":app:testReleaseUnitTest\", \":app:assembleReleaseAndroidTest\", \":app:lintVitalRelease\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/final-gradle-jvm-instrumentation-lint.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"/workspace/work/stage-e-p2/gradle-run.py\", \":app:testReleaseUnitTest\", \":app:assembleReleaseAndroidTest\", \":app:lintVitalRelease\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/final-gradle-media-order.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"/workspace/work/stage-e-p2/gradle-run.py\", \":app:testReleaseUnitTest\", \":app:assembleReleaseAndroidTest\", \":app:lintVitalRelease\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/final-gradle-strengthened-tests-v2.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"/workspace/work/stage-e-p2/gradle-run.py\", \":app:testReleaseUnitTest\", \":app:assembleReleaseAndroidTest\", \":app:lintVitalRelease\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/final-gradle-strengthened-tests.json",
+      "reason": "Exit 1: Android bootclasspath bez java.management; poprawiono wyłącznie sposób dostępu do JVM-only ThreadMXBean."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3\", \"/workspace/work/stage-e-p2/gradle-run.py\", \":app:assembleRelease\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/gradle-assemble-current-jni.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"/workspace/work/stage-e-p2/gradle-run.py\", \":app:testReleaseUnitTest\", \"--tests\", \"dev.flint.CallSessionTest\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/green-jvm-focused-v2.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"/workspace/work/stage-e-p2/gradle-run.py\", \":app:testReleaseUnitTest\", \"--tests\", \"dev.flint.CallSessionTest\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/green-jvm-focused.json",
+      "reason": "Exit 1: błąd nullability Owner; żadnych wykonanych testów."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "[\"rustup\", \"target\", \"add\", \"aarch64-linux-android\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/install-arm64.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"rustc\", \"--locked\", \"--manifest-path\", \"screenshare/android/Cargo.toml\", \"--lib\", \"--target\", \"aarch64-linux-android\", \"--timings\", \"--\", \"-C\", \"link-arg=-Wl,-z,max-page-size=16384\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/jni-arm64-link-v2.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"rustc\", \"--locked\", \"--manifest-path\", \"screenshare/android/Cargo.toml\", \"--lib\", \"--target\", \"aarch64-linux-android\", \"--timings\", \"--\", \"-C\", \"link-arg=-Wl,-z,max-page-size=16384\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/jni-arm64-link.json",
+      "reason": "Exit 101: build script skia-bindings nie znalazł curl w początkowym obrazie. Dodano zależność narzędziową i zachowano pierwotny FAIL; powtórzenie ma osobny receipt v2."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "visual",
+      "command": "[\"flock\", \"--exclusive\", \"/workspace/orbitchat-cloud/cache/target/.flint-headless.lock\", \"cargo\", \"run\", \"--locked\", \"--manifest-path\", \"screenshare/android/preview/Cargo.toml\", \"--bin\", \"flint-mobile-layout-check\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/preview-pages.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"/workspace/work/stage-e-p2/gradle-run.py\", \"-I\", \"/workspace/work/stage-e-p2/probes.gradle\", \":app:testReleaseUnitTest\", \"--tests\", \"dev.flint.CallSessionReviewProbe.acceptedOldAckCanBindServiceAfterCallReplacement\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/red-original-probe.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--workspace\", \"--features\", \"synthetic-media-tests\", \"--lib\", \"--bins\", \"--tests\", \"--no-fail-fast\", \"--timings\", \"--\", \"--test-threads=1\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/rust-workspace-account-fixed.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--workspace\", \"--features\", \"synthetic-media-tests\", \"--lib\", \"--bins\", \"--tests\", \"--no-fail-fast\", \"--\", \"--test-threads=1\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/rust-workspace.json",
+      "reason": "Exit 101: 363 PASS / 1 FAIL / 17 ignored. Brak konta UID1000 w początkowym kontenerze; getent zwrócił exit 2. Test updatera zachowany bez zmian; pełne powtórzenie ma osobny receipt."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"/workspace/work/stage-e-p2/check-format.py\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/scoped-rustfmt.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "[\"python3\", \"/workspace/work/stage-e-p2/setup.py\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/setup-tools.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"git\", \"diff\", \"--check\", \"30941683d3c74e82e240b1f23ed0c6c35d552f39...HEAD\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/source-diff-check-final.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"git\", \"diff\", \"--check\", \"30941683d3c74e82e240b1f23ed0c6c35d552f39...HEAD\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/source-diff-check.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"--lib\", \"microphone::tests\", \"--timings\", \"--\", \"--ignored\", \"--test-threads=1\", \"--nocapture\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/synthetic-pcm-explicit.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"/workspace/orbitchat-cloud/cache/target/debug/deps/orbitchat_update-40e24e23e8366c58\", \"--exact\", \"process::tests::authenticated_account_group_rejects_caller_supplied_privileges\", \"--test-threads=1\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/updater-account-probe-v2.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"/workspace/orbitchat-cloud/cache/target/debug/deps/orbitchat_update-21cdf6961ac06a4d\", \"--exact\", \"process::tests::authenticated_account_group_rejects_caller_supplied_privileges\", \"--test-threads=1\"]",
+      "environment": "Linux x86_64; local-process; Rust1.98/JDK17/SDK35/NDK27.2/Gradle8.11.1; headless/synthetic; no Android device",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/evidence/stage-e-fgs-race-fix/evidence.zip :: evidence/updater-account-probe.json",
+      "reason": "Exit 127: błędna ścieżka harness w runnerze; zero wykonanych testów. Poprawiono na ścieżkę z logu Cargo."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --locked --manifest-path screenshare/Cargo.toml --workspace --features synthetic-media-tests --lib --bins --tests --no-fail-fast -- --test-threads=1",
+      "environment": "Brak natywnego Windows runnera",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none",
+      "reason": "Testów Windows nie wykonywano w tym środowisku."
+    },
+    {
+      "platform": "Other",
+      "kind": "manual",
+      "area": "client",
+      "command": "Android: rzeczywisty FGS/RTP/mikrofon/MediaProjection; Home/blokada >=5 min; OEM/Doze; recreation i process kill; account switch w rozmowie",
+      "environment": "Brak urządzenia/emulatora Android; adb devices -l: pusta lista",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "screenshare/docs/STAGE_E_FGS_RACE_FIX.md",
+      "reason": "JVM, render Slint, link JNI i budowa APK nie zastępują Android runtime."
+    }
+  ],
+  "limitations": [
+    "Wszystkie wpisy SELF-REPORTED; receipts są local-process, nie GitHub CI.",
+    "RED probe ma exit 0 jako pozytywna reprodukcja złego stanu; nie PASS produktu.",
+    "Zachowano wszystkie FAIL przygotowania oraz pierwszy Rust FAIL; powtórzenia nie usuwają historii.",
+    "FGS są atrapami w JVM; 2000 atrap i 1500 żądań IPC nie oznacza usług utworzonych przez Android OS.",
+    "17 ignored w workspace; dwa syntetyczne PCM uruchomione osobno, pozostałe 15 niewykonanych.",
+    "Brak Windows i fizycznego Androida; unsigned APK z Rust dev/debug=0 służy walidacji.",
+    "Brak potwierdzonego formalnego review i polityki/checks wymaganych do merge; Actions nie zlecano."
+  ]
+}

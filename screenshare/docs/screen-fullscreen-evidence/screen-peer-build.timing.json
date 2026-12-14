@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-14T08:48:21.687406+00:00",
+  "finished": "2026-10-14T08:48:30.032353+00:00",
+  "child_wall_seconds": 8.296,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "screen-peer-build.json",
+  "cargo_timing_report": "screen-peer-build.cargo-timing.html",
+  "release_test_reason": null
+}

@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-17T10:37:45.619119+00:00",
+  "finished": "2026-10-17T10:39:55.769487+00:00",
+  "child_wall_seconds": 130.149063,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 101,
+  "receipt": "android-rust-check.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

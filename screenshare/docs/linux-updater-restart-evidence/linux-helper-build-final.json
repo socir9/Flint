@@ -1,0 +1,23 @@
+{
+  "name": "linux-helper-build-final",
+  "command": [
+    "cargo",
+    "build",
+    "--offline",
+    "--locked",
+    "--release",
+    "--manifest-path",
+    "screenshare/Cargo.toml",
+    "-p",
+    "orbitchat-update",
+    "--bin",
+    "orbitchat-update"
+  ],
+  "platform": "Linux",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-12T16:16:27.764350+00:00",
+  "duration_seconds": 53.721,
+  "log": "linux-helper-build-final.log"
+}

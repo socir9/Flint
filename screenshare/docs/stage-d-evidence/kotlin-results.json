@@ -1,0 +1,23 @@
+[
+  {
+    "suite": "dev.flint.MediaIsolationTest",
+    "tests": 16,
+    "failures": 0,
+    "skipped": 0,
+    "output": "STRESS synthetic=true screen_cycles=100 elapsed_ns=290906915 active_publications_after_stop=0\nSTRESS synthetic=true camera_cycles=100 stale_rejected=99 elapsed_ns=116664071 unnecessary_screen_stops=0\n"
+  },
+  {
+    "suite": "dev.flint.CaptureFenceTest",
+    "tests": 3,
+    "failures": 0,
+    "skipped": 0,
+    "output": ""
+  },
+  {
+    "suite": "dev.flint.MicrophoneGainTest",
+    "tests": 5,
+    "failures": 0,
+    "skipped": 0,
+    "output": "PCM gain=0.0 peak=0 rms=0.0 synthetic=true\nPCM gain=25.0 peak=3000 rms=1814.6567168475694 synthetic=true\nPCM gain=50.0 peak=6000 rms=3629.326271844404 synthetic=true\nPCM gain=100.0 peak=12000 rms=7258.6499691747085 synthetic=true\n"
+  }
+]

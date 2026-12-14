@@ -1,0 +1,322 @@
+[
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/android-arm64-configured.json",
+    "archive_path": "receipts/android-arm64-configured.json",
+    "sha256": "6de188ecaf2da188133fbbbcd686bb49d39535978dbca5e58cdd6bc684db1656"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/android-arm64-configured.timing.json",
+    "archive_path": "receipts/android-arm64-configured.timing.json",
+    "sha256": "66a7649737f9b24808e5597934ec859e2194663d8bc50760902df6fb097e6ea1"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/android-arm64-final.json",
+    "archive_path": "receipts/android-arm64-final.json",
+    "sha256": "814e71877c2c621ee0ef38012fa7779a1464992709af190b178ed09fb3acc343"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/android-arm64-final.timing.json",
+    "archive_path": "receipts/android-arm64-final.timing.json",
+    "sha256": "101330d501d3967a7ec6b291152a566c61113844873641d7be34620bf0573135"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/android-arm64-head.timing.json",
+    "archive_path": "receipts/android-arm64-head.timing.json",
+    "sha256": "cbc6e66485b048f9bb879e43078bb3852d48d2cd2348ceb7a5882e61413c50e4"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/android-arm64-sdk.json",
+    "archive_path": "receipts/android-arm64-sdk.json",
+    "sha256": "72845e96bac1594bc349969552435848a5ab5e3a1ac739c614b2661256d30e7f"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/android-arm64-sdk.timing.json",
+    "archive_path": "receipts/android-arm64-sdk.timing.json",
+    "sha256": "98979df28c5e3c8b919c409b36c046b35509c06570d90fbe3e6c1b93d291a647"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/android-arm64-tools.json",
+    "archive_path": "receipts/android-arm64-tools.json",
+    "sha256": "10693a6cc15777f96832326c2a7358168ba6bafd85e38a2953846fac8c183b5a"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/android-arm64-tools.timing.json",
+    "archive_path": "receipts/android-arm64-tools.timing.json",
+    "sha256": "25d89db061154a3688ce41ab5f8466346ec9ffaed2eb07c52c38adb3cc7339d6"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/android-arm64.json",
+    "archive_path": "receipts/android-arm64.json",
+    "sha256": "970943ecd3583ff33a0dffc9d26759c3e99c6f45026dddb2577977a38eb02990"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/android-arm64.timing.json",
+    "archive_path": "receipts/android-arm64.timing.json",
+    "sha256": "c214a5c477e4a12abb99f5f4e8163614ba3f69d205c219cedc4d4c065b900ec6"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/android-bootstrap.json",
+    "archive_path": "receipts/android-bootstrap.json",
+    "sha256": "29c7060558c2a4763ffeddcfbb8c104e33815489297e8fab7e65aef48d79c939"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/android-bootstrap.timing.json",
+    "archive_path": "receipts/android-bootstrap.timing.json",
+    "sha256": "778237d8bf54054b7f4287a263a2c73fd7f55fed96a7aa624579e7b3bf6f2939"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/android-preview-final.timing.json",
+    "archive_path": "receipts/android-preview-final.timing.json",
+    "sha256": "f4ee7bd3ab8e085de9e0824545498ec1762dc0dc66d7cad5bf4bfea297a7466f"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/android-preview-green.json",
+    "archive_path": "receipts/android-preview-green.json",
+    "sha256": "66d53ef61f5a5f47fd6aa4c772c845c8fa1a0c84546893419820249f70f69119"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/android-preview-green.timing.json",
+    "archive_path": "receipts/android-preview-green.timing.json",
+    "sha256": "da4136374033a86888d8da3823b1980c47fa51ac1a226a44f13e82df850a53db"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/android-rust-target.json",
+    "archive_path": "receipts/android-rust-target.json",
+    "sha256": "085162874a2a0b0097a1d2697c15ce5366a336dae7e63346e32bc83b70a7687a"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/android-rust-target.timing.json",
+    "archive_path": "receipts/android-rust-target.timing.json",
+    "sha256": "122caa402e06386cbfb92faf2aa824f15f66c943398019fd32c33a13c5ec454f"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/back-red.timing.json",
+    "archive_path": "receipts/back-red.timing.json",
+    "sha256": "55a06442a436eec66fbf8e7a15c6138b80455d5c481dcdf74a5fe350a96b3142"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/clippy-android.timing.json",
+    "archive_path": "receipts/clippy-android.timing.json",
+    "sha256": "5c29066c1e02a3e2a176a328a5a2b15aa739601f03a952c948574e7cbf8fe484"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/clippy-linux.timing.json",
+    "archive_path": "receipts/clippy-linux.timing.json",
+    "sha256": "83a4cc6947a0d557fd3a2af7a6b5558247368f7d17728b88a60c8e4674fa4948"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/fmt-baseline.timing.json",
+    "archive_path": "receipts/fmt-baseline.timing.json",
+    "sha256": "c1d01b3a50b8525199d9780307bcfbdd124d9b14f09f92e642e861e4e26c5f07"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/fmt-final-new.timing.json",
+    "archive_path": "receipts/fmt-final-new.timing.json",
+    "sha256": "98cc29bd71104dda9fb7616b7d5a84152777f8244d8d66c59acf2314a755de69"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/fmt-global.timing.json",
+    "archive_path": "receipts/fmt-global.timing.json",
+    "sha256": "9b36c4237e405d70ab3af348c15ef7bf1d0efd86420f6f2aef1fdc59a09c9a1c"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/fmt-new.json",
+    "archive_path": "receipts/fmt-new.json",
+    "sha256": "72c38477a0c335834b20c79248a4aa55ba83accc0dacbedd2d5d20f5922a46d0"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/fmt-new.timing.json",
+    "archive_path": "receipts/fmt-new.timing.json",
+    "sha256": "3efd4ee23ef65d59aa6f50e08caefea30a16361ae221c66597ffe1046489d473"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/gradle-compilation.json",
+    "archive_path": "receipts/gradle-compilation.json",
+    "sha256": "ffe112ce0c8512c9ea0331198bfec578bdeefecbb58f15d4abf6fef451dafcbf"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/gradle-compilation.timing.json",
+    "archive_path": "receipts/gradle-compilation.timing.json",
+    "sha256": "49dd23f5f0b7e23d43edbdd587556ed3369b615db2706a008a9fc263c4dcc46f"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/gradle-final.json",
+    "archive_path": "receipts/gradle-final.json",
+    "sha256": "04fb3798a283f0c19cc82ad3c5c28ffb505e014dc534536e3d3d5387ae1592d0"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/gradle-final.timing.json",
+    "archive_path": "receipts/gradle-final.timing.json",
+    "sha256": "8ba5a777257ed0af8a3d49f7a32155fde6ede92dcb6a11972165952673a4a467"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/gradle-green.json",
+    "archive_path": "receipts/gradle-green.json",
+    "sha256": "39ba7fac383714b875ea20cbef549292e2b184323508d3e5ddc176f95e2e403f"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/gradle-green.timing.json",
+    "archive_path": "receipts/gradle-green.timing.json",
+    "sha256": "30503486c3e128bffcb203bd55ff9f8b420995364623194b0b67e30acf56264c"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/gradle-lifetime-final.timing.json",
+    "archive_path": "receipts/gradle-lifetime-final.timing.json",
+    "sha256": "bb4c92b1e4a22b163b9632aeb806ef4b9b764e1afba67a0563b4fd091beb65ef"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/import-baseline-red.timing.json",
+    "archive_path": "receipts/import-baseline-red.timing.json",
+    "sha256": "797fee137e5ce2d12b3cba93c97f20c698650553c2fefbc234742ed0981fca20"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/import-lease-head.timing.json",
+    "archive_path": "receipts/import-lease-head.timing.json",
+    "sha256": "ce8d832d4d0b5ea0a98dc39d34e53e6b6b3fcf23e0f0c2545e946dce863a7e4f"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/java-final-corrected.json",
+    "archive_path": "receipts/java-final-corrected.json",
+    "sha256": "2304257ded85805ef305a442866f11a238b59a3693dee2b6a39a3c0b548494a9"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/java-final-corrected.timing.json",
+    "archive_path": "receipts/java-final-corrected.timing.json",
+    "sha256": "5f104c06cc93dd9773fae09f09b9cd1b313ce795cf703eff4cd8a7bee28febe6"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/java-final.json",
+    "archive_path": "receipts/java-final.json",
+    "sha256": "069fe264677a46b1576fc2e3f0be9607177767489f43f2ad20786263ac8db6c0"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/java-final.timing.json",
+    "archive_path": "receipts/java-final.timing.json",
+    "sha256": "9978fd777b78b2ab7bd614b6e75e39dcc75d9a934fbe459923300b4b15bf7db8"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/java-green.json",
+    "archive_path": "receipts/java-green.json",
+    "sha256": "0cdb83449abe86bd794d62e029bce6b4e68b48384622ebd77f1e872efeec13f0"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/java-green.timing.json",
+    "archive_path": "receipts/java-green.timing.json",
+    "sha256": "3b5ea87c7db6f703bf2402b9a77c2bf20501d31cab714aac5227698af6bfc88b"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/java-memory-final.timing.json",
+    "archive_path": "receipts/java-memory-final.timing.json",
+    "sha256": "e83c8940793016cb5ca208ff2d808f935675f04aa4f2e108e025e49f2c086934"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/java-ownership-final.json",
+    "archive_path": "receipts/java-ownership-final.json",
+    "sha256": "44d7108f8ea80e7abd6f42071f39978230f5b61985c5687fd55fcffeb8c5bbd2"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/java-ownership-final.timing.json",
+    "archive_path": "receipts/java-ownership-final.timing.json",
+    "sha256": "9b140de70eba24c9697c9459783b2f0ad0d53c772032d51b53666e2a20ad5e78"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/picker-owner-red-actual.timing.json",
+    "archive_path": "receipts/picker-owner-red-actual.timing.json",
+    "sha256": "392433fcba6c5f99e9812f948344aed53f485dfd7afa880588ad9f3514250f37"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/picker-owner-red.json",
+    "archive_path": "receipts/picker-owner-red.json",
+    "sha256": "502752bf9bde5e5a200d139f5037f91b49d4e3260eda0c33df71916c5acbf136"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/picker-owner-red.timing.json",
+    "archive_path": "receipts/picker-owner-red.timing.json",
+    "sha256": "0580bcde916da70f6faaa91c99758abc05391f43d910ab31c369ba62a15b1878"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/rust-all-tests.json",
+    "archive_path": "receipts/rust-all-tests.json",
+    "sha256": "3b491c8f5450004a8007e228b330a73093742a07dfd6ea4762e14e0cfd1a8976"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/rust-all-tests.timing.json",
+    "archive_path": "receipts/rust-all-tests.timing.json",
+    "sha256": "3bce28c6902e801daff75b49a9b9189c32176821b7b6f374249ddc732f762d0b"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/rust-final.timing.json",
+    "archive_path": "receipts/rust-final.timing.json",
+    "sha256": "0e605bfa20ab3bacf0c706d443282157cb360e7bdf77a47ed730784f774208b4"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/snapshot-ack-control.json",
+    "archive_path": "receipts/snapshot-ack-control.json",
+    "sha256": "1b24c601c98ed46812cf835d5f8355ec2326c2e12e6553f1ad7681579e30f2c9"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/snapshot-ack-control.timing.json",
+    "archive_path": "receipts/snapshot-ack-control.timing.json",
+    "sha256": "fce558976eff3c1ab357af47fc310ae45092e383b8f859572bb71fe7d0b0b1e5"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/snapshot-ack-exact.timing.json",
+    "archive_path": "receipts/snapshot-ack-exact.timing.json",
+    "sha256": "1414e93feb69d5918828a280cd706aa11f5494ed634228fe9dc86118f72b4bfc"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/upload-green.json",
+    "archive_path": "receipts/upload-green.json",
+    "sha256": "63d8776534c9151458225aa9ee54c3b21da134b12c0143c3aa6f10b864aae4a2"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/upload-green.timing.json",
+    "archive_path": "receipts/upload-green.timing.json",
+    "sha256": "7d1082325bc910f3b207ce212ed3ed27f4ef5cc8c7531974a70fd6c4089bb7af"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/upload-red-controlled.timing.json",
+    "archive_path": "receipts/upload-red-controlled.timing.json",
+    "sha256": "224d64377ace96d8050794c87935e47eefa378f64aab1571453ad2c915fa4cb7"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/upload-red.json",
+    "archive_path": "receipts/upload-red.json",
+    "sha256": "58077f57780d711baa7b528c8bed137261e4c768e51ce0ea6cef2de8691d7962"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/upload-red.timing.json",
+    "archive_path": "receipts/upload-red.timing.json",
+    "sha256": "8e17b64881f20d0e64039040fc5536b30e148ce0841e861792cbf4c6de05c3af"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/upload-regression-red.json",
+    "archive_path": "receipts/upload-regression-red.json",
+    "sha256": "39a6609d0292f631cc4b6d46499e76fd399ba9b4601ec2bf6762dab6f36ffc5f"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/upload-regression-red.timing.json",
+    "archive_path": "receipts/upload-regression-red.timing.json",
+    "sha256": "4125c6e7ae9d4b1ff5fa3b4decc26ab86f416414d4e0ce898201fe45fb6e2421"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/workspace-corrected.json",
+    "archive_path": "receipts/workspace-corrected.json",
+    "sha256": "a2b2f73cea952cd8e7d6d7d12c32d2aea4e53e2b9817e27b40eb0856d3c890af"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/workspace-corrected.timing.json",
+    "archive_path": "receipts/workspace-corrected.timing.json",
+    "sha256": "fed5a2a04530e415229ee1405a0c3573a2533c2e3cbfe0cd33b44a29bccfaf36"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/workspace.json",
+    "archive_path": "receipts/workspace.json",
+    "sha256": "e7f34957ef16a4778ca647836b46baab5504152b3a5ca499f705c21bab8f6970"
+  },
+  {
+    "original_path": "screenshare/docs/evidence/stage-f/workspace.timing.json",
+    "archive_path": "receipts/workspace.timing.json",
+    "sha256": "0dc6aae510b8113f536734fdd53fc0bbbe240e556bca3a5f7eef8e9c4f22f347"
+  }
+]

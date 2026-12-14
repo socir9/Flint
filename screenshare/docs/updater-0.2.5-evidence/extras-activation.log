@@ -1,0 +1,2 @@
+{"result": "PASS", "release": "0.2.5", "android_previous": "0.2.4", "android_manifest_sha256": "d722f47390de60501d4b7ff32d930f3fd0c9829f61b68821275a13bcc0228a45", "owners": "root:root", "old_versions_retained": true, "download_page": "/var/www/html/orbitchat-native/downloads/0.2.5"}
+{"web_parent_restored": true, "uid": 1000, "gid": 1001, "mode": "0755"}

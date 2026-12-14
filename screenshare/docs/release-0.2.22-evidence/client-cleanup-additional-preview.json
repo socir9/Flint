@@ -1,0 +1,972 @@
+{
+  "targets": [
+    {
+      "path": "/home/scr/flint-audio-0.2.9-20261012/publication-source.tar",
+      "bytes": 71680,
+      "inode": 7890542,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-audio-0.2.9-20261012/release-source.tar",
+      "bytes": 22640640,
+      "inode": 7890550,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.5-273f5c9-20261011/source-0.2.5.tar.gz",
+      "bytes": 7594978,
+      "inode": 7880258,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.6-d157d53-20261012/build-source.tar.gz",
+      "bytes": 7624825,
+      "inode": 7650369,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.7-previews-20261012/build-source.tar",
+      "bytes": 18667520,
+      "inode": 7884091,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-build-0.2.8-preview-fix-20261012/build-source.tar",
+      "bytes": 18728960,
+      "inode": 7886783,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-device-media-20261012/client-source.tar",
+      "bytes": 19097600,
+      "inode": 7221584,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-friends-call-20261012/client-source.tar",
+      "bytes": 19056640,
+      "inode": 10928612,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-media-rendering-20261013/source.tar",
+      "bytes": 23787520,
+      "inode": 7226327,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-local-20261013/source.tar",
+      "bytes": 23613440,
+      "inode": 7226314,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-pr179-release-20261013/source.tar",
+      "bytes": 23674880,
+      "inode": 12058811,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.15/source-final.tar",
+      "bytes": 23930880,
+      "inode": 9223591,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.16/source.tar",
+      "bytes": 24043520,
+      "inode": 12097782,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.17/source.tar",
+      "bytes": 24104960,
+      "inode": 12367227,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.18/source.tar",
+      "bytes": 24207360,
+      "inode": 12714006,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.19/source.tar",
+      "bytes": 24299520,
+      "inode": 9224876,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.20/source.tar",
+      "bytes": 24371200,
+      "inode": 12718186,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source-final.tar",
+      "bytes": 24453120,
+      "inode": 12725644,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.21/source.tar",
+      "bytes": 24422400,
+      "inode": 12718179,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.22/client-source-cleanup-backup.tar.gz",
+      "bytes": 202703713,
+      "inode": 12730810,
+      "device": 64512
+    },
+    {
+      "path": "/home/scr/flint-release-0.2.22/source.tar",
+      "bytes": 18786816,
+      "inode": 12728163,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/build.rs",
+      "bytes": 683,
+      "inode": 9220458,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/release-tool/src/lib.rs",
+      "bytes": 36265,
+      "inode": 9220473,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/release-tool/src/main.rs",
+      "bytes": 9813,
+      "inode": 9220474,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/release-tool/tests/publication.rs",
+      "bytes": 16413,
+      "inode": 9220476,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/admin_verification.rs",
+      "bytes": 18205,
+      "inode": 9220478,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/administration.rs",
+      "bytes": 35804,
+      "inode": 9220479,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/administration_tests.rs",
+      "bytes": 22924,
+      "inode": 9220480,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/application.rs",
+      "bytes": 92382,
+      "inode": 9220481,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/avatar.rs",
+      "bytes": 4407,
+      "inode": 9220482,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/benchmark.rs",
+      "bytes": 15667,
+      "inode": 9220483,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/benchmark_rtc.rs",
+      "bytes": 9307,
+      "inode": 9220484,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/desktop.rs",
+      "bytes": 6079,
+      "inode": 9220485,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/desktop_system.rs",
+      "bytes": 8128,
+      "inode": 9220486,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/drafts.rs",
+      "bytes": 7095,
+      "inode": 9220487,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/editor.rs",
+      "bytes": 2321,
+      "inode": 9220488,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/fonts.rs",
+      "bytes": 2572,
+      "inode": 9220489,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/gpu_probe.rs",
+      "bytes": 6117,
+      "inode": 9220490,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/headless.rs",
+      "bytes": 76001,
+      "inode": 9220491,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/lib.rs",
+      "bytes": 234,
+      "inode": 9220492,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/main.rs",
+      "bytes": 12877,
+      "inode": 9220493,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/media/mod.rs",
+      "bytes": 462,
+      "inode": 9220495,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/media/pipeline.rs",
+      "bytes": 23206,
+      "inode": 9220496,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/media/playback_tests.rs",
+      "bytes": 4714,
+      "inode": 9220497,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/media/rtc.rs",
+      "bytes": 15463,
+      "inode": 9220498,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/media/screen_policy.rs",
+      "bytes": 1310,
+      "inode": 9220499,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/media/video.rs",
+      "bytes": 10733,
+      "inode": 9220500,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/media_presentation.rs",
+      "bytes": 59900,
+      "inode": 9220501,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/media_session_tests.rs",
+      "bytes": 19336,
+      "inode": 9220502,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/media_ui_tests.rs",
+      "bytes": 22229,
+      "inode": 9220503,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/network/api.rs",
+      "bytes": 30929,
+      "inode": 9220505,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/network/endpoints.rs",
+      "bytes": 5264,
+      "inode": 9220506,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/network/mod.rs",
+      "bytes": 81,
+      "inode": 9220507,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/network/models.rs",
+      "bytes": 5010,
+      "inode": 9220508,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/network/realtime.rs",
+      "bytes": 10176,
+      "inode": 9220509,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/network/vault.rs",
+      "bytes": 2091,
+      "inode": 9220510,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/notification_policy.rs",
+      "bytes": 4795,
+      "inode": 9220511,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/notifications/linux.rs",
+      "bytes": 10440,
+      "inode": 9220513,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/notifications/mod.rs",
+      "bytes": 8740,
+      "inode": 9220514,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/notifications/windows.rs",
+      "bytes": 9404,
+      "inode": 9220515,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/permissions.rs",
+      "bytes": 1555,
+      "inode": 9220516,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/preferences.rs",
+      "bytes": 6059,
+      "inode": 9220517,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/presentation.rs",
+      "bytes": 32262,
+      "inode": 9220518,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/profile.rs",
+      "bytes": 3535,
+      "inode": 9220519,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/ptt.rs",
+      "bytes": 4079,
+      "inode": 9220520,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/ptt_ui.rs",
+      "bytes": 6936,
+      "inode": 9220521,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/settings.rs",
+      "bytes": 20629,
+      "inode": 9220522,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/unread.rs",
+      "bytes": 5543,
+      "inode": 9220523,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/updater.rs",
+      "bytes": 38680,
+      "inode": 9220524,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/ux_pixels.rs",
+      "bytes": 3060,
+      "inode": 9220525,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/ux_scenes.rs",
+      "bytes": 7642,
+      "inode": 9220526,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/rust/verification.rs",
+      "bytes": 16319,
+      "inode": 9220527,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/actual-update-arch.py",
+      "bytes": 5066,
+      "inode": 9220529,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/actual-update-e2e.py",
+      "bytes": 79858,
+      "inode": 9220530,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/archive-issues.py",
+      "bytes": 3417,
+      "inode": 9220531,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/audit-dependencies.py",
+      "bytes": 5118,
+      "inode": 9220532,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/audit-runtime-package.py",
+      "bytes": 2430,
+      "inode": 9220533,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/build-windows-installer.py",
+      "bytes": 20634,
+      "inode": 9220755,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/capture-final-views.py",
+      "bytes": 1441,
+      "inode": 9220534,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/capture-ux.py",
+      "bytes": 3676,
+      "inode": 9220535,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/check-checkpoint.py",
+      "bytes": 920,
+      "inode": 9220536,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/fixture_networks.py",
+      "bytes": 1254,
+      "inode": 9220537,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/github-mcp.py",
+      "bytes": 7498,
+      "inode": 9220538,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/installer-sign-callback.py",
+      "bytes": 5816,
+      "inode": 9220797,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/inventory-legacy.py",
+      "bytes": 11787,
+      "inode": 9220539,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/measure-native.py",
+      "bytes": 11423,
+      "inode": 9220540,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/package-media-windows.py",
+      "bytes": 4462,
+      "inode": 9220543,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/package.py",
+      "bytes": 8822,
+      "inode": 9220544,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/pe-imports.py",
+      "bytes": 1229,
+      "inode": 9220545,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/prepare-ci-artifact.py",
+      "bytes": 3046,
+      "inode": 9220546,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/prepare-gstreamer-windows.py",
+      "bytes": 3248,
+      "inode": 9220547,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/probe-actual-update-tls.py",
+      "bytes": 1838,
+      "inode": 9220550,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/reclaim-hosted-runner.py",
+      "bytes": 1128,
+      "inode": 9220551,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/release-native.py",
+      "bytes": 9549,
+      "inode": 9220552,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/repack-signed-windows.py",
+      "bytes": 5933,
+      "inode": 9220553,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/retire-legacy.py",
+      "bytes": 2737,
+      "inode": 9220554,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/run-arch-ci.py",
+      "bytes": 2928,
+      "inode": 9220555,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/run-local-matrix.py",
+      "bytes": 5888,
+      "inode": 9220556,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/start-test-backend.py",
+      "bytes": 4710,
+      "inode": 9220557,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/test_actual_update_harness.py",
+      "bytes": 2382,
+      "inode": 9220558,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/test_actual_update_rejection.py",
+      "bytes": 1768,
+      "inode": 9220559,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/test_dependency_audit.py",
+      "bytes": 2581,
+      "inode": 9220560,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/test_fixture_networks.py",
+      "bytes": 1524,
+      "inode": 9220561,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/test_installer_harness.py",
+      "bytes": 2682,
+      "inode": 9220798,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/test_installer_signing.py",
+      "bytes": 2428,
+      "inode": 9220799,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/test_live_update_inputs.py",
+      "bytes": 24173,
+      "inode": 9220800,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/test_package_version.py",
+      "bytes": 3139,
+      "inode": 9220801,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/test_private_release_key.py",
+      "bytes": 3339,
+      "inode": 9220562,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/test_private_release_source.py",
+      "bytes": 4446,
+      "inode": 9220563,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/test_private_updater_guard.py",
+      "bytes": 5474,
+      "inode": 9220803,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/test_runtime_package.py",
+      "bytes": 1174,
+      "inode": 9220564,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/test_signed_repack.py",
+      "bytes": 5190,
+      "inode": 9220565,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/test_windows_installer.py",
+      "bytes": 14493,
+      "inode": 9220804,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/test_windows_signing.py",
+      "bytes": 2684,
+      "inode": 9220566,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/test_windows_version_resource.py",
+      "bytes": 4460,
+      "inode": 9220805,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/verify-backend-linux.py",
+      "bytes": 3030,
+      "inode": 9220568,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/verify-ci-backend.py",
+      "bytes": 5173,
+      "inode": 9220569,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/verify-live-installed-update.py",
+      "bytes": 24565,
+      "inode": 9220806,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/verify-owned-media.mjs",
+      "bytes": 3987,
+      "inode": 9220570,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/verify-portable-runtime.py",
+      "bytes": 4314,
+      "inode": 9220571,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/verify-private-updater-guard.py",
+      "bytes": 5295,
+      "inode": 9220807,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/verify-windows-api.mjs",
+      "bytes": 3886,
+      "inode": 9220572,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/verify-windows-installer.py",
+      "bytes": 17555,
+      "inode": 9220808,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/verify-windows-package.py",
+      "bytes": 217,
+      "inode": 9220574,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/verify.py",
+      "bytes": 4088,
+      "inode": 9220576,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/scripts/windows-signing-contract.test.mjs",
+      "bytes": 14020,
+      "inode": 9220578,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/tests/api-rust.rs",
+      "bytes": 10830,
+      "inode": 9220580,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/tests/theme-contract.test.mjs",
+      "bytes": 2857,
+      "inode": 9220584,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/tests/upload-retry.rs",
+      "bytes": 8737,
+      "inode": 9220585,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/tests/workflow-contract.test.mjs",
+      "bytes": 3107,
+      "inode": 9220586,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/ui/app.slint",
+      "bytes": 43285,
+      "inode": 9220588,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/ui/widgets.slint",
+      "bytes": 4514,
+      "inode": 9220589,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/update-core/build.rs",
+      "bytes": 5427,
+      "inode": 9220592,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/update-core/src/archive.rs",
+      "bytes": 10216,
+      "inode": 9220594,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/update-core/src/authority.rs",
+      "bytes": 14528,
+      "inode": 9220595,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/update-core/src/config.rs",
+      "bytes": 6007,
+      "inode": 9220596,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/update-core/src/download.rs",
+      "bytes": 20789,
+      "inode": 9220597,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/update-core/src/fs.rs",
+      "bytes": 4824,
+      "inode": 9220598,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/update-core/src/install.rs",
+      "bytes": 42234,
+      "inode": 9220599,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/update-core/src/lib.rs",
+      "bytes": 1532,
+      "inode": 9220600,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/update-core/src/manifest.rs",
+      "bytes": 11121,
+      "inode": 9220601,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/update-core/src/pacman.rs",
+      "bytes": 17439,
+      "inode": 9220602,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/update-core/src/store.rs",
+      "bytes": 4096,
+      "inode": 9220603,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/update-core/src/strict_json.rs",
+      "bytes": 2530,
+      "inode": 9220604,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/update-core/tests/archive.rs",
+      "bytes": 3820,
+      "inode": 9220606,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/update-core/tests/authority.rs",
+      "bytes": 5964,
+      "inode": 9220607,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/update-core/tests/common/mod.rs",
+      "bytes": 3064,
+      "inode": 9220609,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/update-core/tests/config.rs",
+      "bytes": 4307,
+      "inode": 9220610,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/update-core/tests/download.rs",
+      "bytes": 8645,
+      "inode": 9220611,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/update-core/tests/install.rs",
+      "bytes": 10978,
+      "inode": 9220614,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/update-core/tests/installer.rs",
+      "bytes": 7745,
+      "inode": 9220809,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/update-core/tests/installer_transport.rs",
+      "bytes": 1704,
+      "inode": 9220810,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/update-core/tests/manifest.rs",
+      "bytes": 4770,
+      "inode": 9220615,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/update-core/tests/store.rs",
+      "bytes": 2955,
+      "inode": 9220616,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/update-helper/build.rs",
+      "bytes": 255,
+      "inode": 9220811,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/update-helper/src/arch.rs",
+      "bytes": 3595,
+      "inode": 9220621,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/update-helper/src/installer.rs",
+      "bytes": 22334,
+      "inode": 9220812,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/update-helper/src/lib.rs",
+      "bytes": 94,
+      "inode": 9220622,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/update-helper/src/main.rs",
+      "bytes": 27924,
+      "inode": 9220623,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/update-helper/src/process.rs",
+      "bytes": 58032,
+      "inode": 9220624,
+      "device": 64512
+    },
+    {
+      "path": "/opt/orbitchat/client/native/update-helper/tests/arch-native.rs",
+      "bytes": 10542,
+      "inode": 9220626,
+      "device": 64512
+    }
+  ],
+  "bytes": 601430772,
+  "archive_sha256": "63a33b4a9b074518a3052fd67fc88de46f454445c480e7dd0bf0c39f3856b6b4"
+}

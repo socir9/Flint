@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"C:/Python312/python.exe\", \"I:/orbi chat/.codex/device-media-call/run-device-video-check.py\"]",
+  "started": "2026-10-12T21:19:20.207617+00:00",
+  "finished": "2026-10-12T21:19:22.754249+00:00",
+  "duration_seconds": 2.484,
+  "exitCode": 0,
+  "result": "PASS"
+}

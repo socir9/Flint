@@ -1,5 +1,25 @@
 # Test strategy
 
-Backend: unit/service, permission matrix, HTTP/WebSocket, PostgreSQL/Redis/MinIO, LiveKit token, migration, concurrency and security tests. Client: unit/component/state/IPC/security/reconnect/upload/recording/accessibility, renderer/Electron E2E, packaging and fake media. System: OpenAPI/event schema, two-user E2E, clean Docker start, empty migration, LiveKit smoke, Windows/Linux builds and artifact validation.
+Backend retains unit/service, permission matrix, HTTP/WebSocket,
+PostgreSQL/Redis/MinIO, LiveKit token, migration, concurrency and security tests
+and its coverage gate. Contracts are validated independently of desktop code.
 
-Every public production function needs an automated test or documented platform test; endpoints/events/permissions require positive and negative coverage. Defects get regression tests. Auth/authz/session rotation/idempotency/event sequencing/deduplication/IPC validation require full branch coverage. Aim for meaningful backend 90% and client business logic 85%; do not manufacture coverage or use snapshots as behavioral substitutes.
+Previous client tests were removed with the client. Replacement validation is
+pending implementation: session restoration/revocation, account isolation,
+message retries, realtime ordering/replay/deduplication, private attachments,
+permissions, media lifecycle and call teardown. Define actual headless UI
+tests and Windows/Linux package acceptance with its selected technology.
+Signing, updating and recovery need separate behavioral evidence if implemented.
+
+Every public production function needs automated or documented platform coverage.
+Endpoints/events/permissions require positive and negative cases; defects get
+regression tests. Use isolated services and owned synthetic media. Do not infer
+physical-device, GPU, portal or deployment acceptance from local synthetic checks.
+Record actual commands, process exits, unrun checks and both Windows/Linux scope.
+
+ScreenShare tests are under `screenshare/`: session/nonce/snapshot/download/call
+regressions, synthetic media cancellation, updater rollback/trust, headless Slint
+examples and explicit disposable-backend/two-peer synthetic PCM acceptance.
+The ScreenShare workflow records child-process manifests on Windows/Linux.
+Ignored live/signed fixtures and physical/installed-platform acceptance are
+reported separately; default cargo tests do not establish those results.

@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"python\", \"screenshare/scripts/package-arch.py\", \"--input\", \"screenshare/dist/local-session-drop/runtime\", \"--output\", \"screenshare/dist/local-session-drop/package\"]",
+  "started": "2026-10-15T20:43:13.059109+00:00",
+  "finished": "2026-10-15T20:43:20.457645+00:00",
+  "duration_seconds": 7.398106,
+  "exitCode": 0,
+  "result": "PASS"
+}

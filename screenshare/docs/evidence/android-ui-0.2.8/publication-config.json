@@ -1,0 +1,24 @@
+{
+  "android_before_sha256": "c7afb84d886f236fbb0c8af8f82d4fb0a39b5f0c0b2c3079703e6697bce7a4e4",
+  "native_before_sha256": "50d9636c6f0f00f9e3a74109d592ba5d56acfd12ce37440dbd72347814e9cfb6",
+  "source_commit": "1968aabdb9a413e66037337a9d73382378ca3a74",
+  "files": {
+    "Flint-0.2.8-arm64.apk": {
+      "bytes": 62288586,
+      "sha256": "12a82f59e2a14280c884288ce93bebcb5b7810258a8cbd2632699fc8b32231f3"
+    },
+    "mobile-update-manifest.json": {
+      "bytes": 427,
+      "sha256": "7236351744f08b37fe810678d5c372f55991aad4f8c887ec19a2aaabc5254fda"
+    },
+    "SOURCE.json": {
+      "bytes": 250,
+      "sha256": "ef66c2870ac12ba18a7abfdd30dbc85170124ac6c414e693c759591af04e3f35"
+    },
+    "SHA256SUMS.txt": {
+      "bytes": 263,
+      "sha256": "aecf70b96532bfac45da712da05ee1f64a591f0733e4228afbb765f62cac975e"
+    }
+  },
+  "native_library_sha256": "ea1a7ff39fd07ddd0e9210cb7fa380555a658734cec621bb1a227d58e9411845"
+}

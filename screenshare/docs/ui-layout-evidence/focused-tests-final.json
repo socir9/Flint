@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"cargo\",\"test\",\"--offline\",\"--locked\",\"--manifest-path\",\"screenshare/Cargo.toml\",\"--target-dir\",\"I:\\\\flint-ui-build-cache\",\"--test\",\"ui_layout\",\"--test\",\"settings_scroll\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-14T16:31:05.506Z",
+  "finished": "2026-10-14T16:31:32.074Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

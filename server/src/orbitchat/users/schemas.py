@@ -16,19 +16,27 @@ class UserResponse(BaseModel):
     created_at: datetime
 
 
-class UserProfileResponse(UserResponse):
+class PublicUserProfileResponse(UserResponse):
     bio: str | None
     banner_storage_id: UUID | None
     accent_color: str | None
-    presence_preference: PresencePreference
     status_text: str | None
+    pill_style: int | None = None
+    pill_secondary_color: str | None = None
+
+
+class UserProfileResponse(PublicUserProfileResponse):
+    presence_preference: PresencePreference
 
 
 class UpdateMeRequest(BaseModel):
     avatar_upload_id: UUID | None = None
+    banner_upload_id: UUID | None = None
     display_name: str | None = Field(default=None, min_length=1, max_length=64)
     bio: str | None = Field(default=None, max_length=500)
     accent_color: str | None = Field(default=None, pattern=r"^#[0-9A-Fa-f]{6}$")
+    pill_style: int | None = Field(default=None, ge=0, le=2)
+    pill_secondary_color: str | None = Field(default=None, pattern=r"^#[0-9A-Fa-f]{6}$")
     presence_preference: PresencePreference | None = None
     status_text: str | None = Field(default=None, max_length=128)
 

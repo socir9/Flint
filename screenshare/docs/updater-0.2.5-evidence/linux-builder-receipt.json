@@ -1,0 +1,9 @@
+{
+  "base_digest": "archlinux@sha256:4e77cf2ea5f410e6f8be5abf93ccf17ce2436e87a138c167208356711a405dbd",
+  "image_id": "sha256:47212f614acc9220a5721caa4db238ee72f854a9711b910a6b71eea8287cc82e",
+  "rust": "1.99.0",
+  "clang": "23.1.1",
+  "source_base": "273f5c9",
+  "arch": "x86_64",
+  "headless": true
+}

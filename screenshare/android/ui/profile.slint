@@ -1,0 +1,363 @@
+import { Theme, Action, ThemedScroll } from "widgets.slint";
+
+export global ProfileRendering {
+    in-out property <bool> ready;
+    pure callback circle(image) -> image;
+    pure callback swatch(color, color) -> image;
+    pure callback pill(image, color, color, float, float) -> image;
+}
+export component ProfileInput inherits TextInput {
+    color: Theme.text; selection-background-color: Theme.accent;
+    selection-foreground-color: Theme.on-accent; text-cursor-width: 1.5px;
+}
+export component ProfileAvatar inherits Rectangle {
+    in property <image> picture;
+    in property <string> initial: "A";
+    in property <int> status;
+    in property <bool> has-picture: true;
+    in property <bool> show-presence: true;
+    width: 48px; height: 48px;
+    Rectangle {
+        width: parent.width; height: parent.height; border-radius: self.width / 2; clip: true;
+        background: Theme.selected;
+        Image { width: parent.width; height: parent.height; source: ProfileRendering.ready ? ProfileRendering.circle(root.picture) : root.picture; image-fit: cover; visible: root.has-picture; }
+        Text { width: parent.width; height: parent.height; text: root.initial; color: Theme.text; font-size: parent.width / 2.5; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; visible: !root.has-picture; }
+    }
+    Rectangle {
+        visible: root.show-presence;
+        x: parent.width - self.width; y: parent.height - self.height;
+        width: parent.width * 0.29; height: self.width; border-radius: self.width / 2;
+        border-width: 3px; border-color: Theme.surface;
+        background: root.status == 0 ? #05d99b : root.status == 1 ? #ffc743 : root.status == 2 ? #ff475c : Theme.surface;
+        if root.status == 3: Rectangle { x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 8px; border-radius: self.width / 2; border-width: 1px; border-color: Theme.muted; }
+    }
+}
+export component ProfilePill inherits Action {
+    in property <image> picture;
+    in property <bool> has-picture: true;
+    in property <bool> show-presence: true;
+    in property <image> background-picture;
+    in property <string> name: "alex";
+    in property <string> initial: "A";
+    in property <int> status;
+    in property <int> style: 1;
+    in property <color> primary: Theme.accent;
+    in property <color> secondary: #532bd4;
+    in property <bool> compact: false;
+    in property <bool> custom-background: true;
+    border-radius: self.height / 2; border-width: 1px; border-color: custom-background ? primary.brighter(25%) : self.hovered ? Theme.accent : Theme.line; clip: true;
+    background: !custom-background ? (self.hovered ? Theme.selected : Theme.surface) : style == 0 ? primary : @linear-gradient(110deg, primary, secondary);
+    if root.style == 2 && root.custom-background: Rectangle {
+        width: parent.width; height: parent.height; border-radius: parent.height / 2; clip: true;
+        Image { width: parent.width; height: parent.height; source: root.background-picture; image-fit: cover; }
+        Rectangle { width: parent.width; height: parent.height; background: #00000060; }
+    }
+    ProfileAvatar { x: 12px; y: (parent.height - self.height) / 2; width: root.compact ? 42px : 54px; height: self.width; picture: root.picture; initial: root.initial; has-picture: root.has-picture; status: root.status; show-presence: root.show-presence; }
+    Text { x: root.compact ? 66px : 82px; y: root.compact ? 12px : 0px; width: parent.width - self.x - (root.compact ? 30px : 20px); height: root.compact ? 24px : parent.height; text: root.name; color: root.custom-background ? #f5f7ff : Theme.text; font-size: root.compact ? 14px : 20px; font-weight: 600; vertical-alignment: center; overflow: elide; }
+    if root.compact: Text { x: 66px; y: 36px; width: parent.width - 94px; text: root.status == 0 ? "Online" : root.status == 1 ? "Away" : root.status == 2 ? "Do not disturb" : "Offline"; color: root.custom-background ? #d8e2ff : Theme.muted; font-size: 11px; overflow: elide; }
+    if root.compact: Image { x: parent.width - 26px; y: (parent.height - 16px) / 2; width: 16px; height: 16px; source: @image-url("icons/arrow-right.svg"); colorize: root.custom-background ? #d8e2ff : Theme.muted; }
+}
+component ProfileCard inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    border-radius: 12px; border-width: 1px; border-color: Theme.line; background: Theme.surface.with-alpha(0.6);
+    Text { x: 18px; y: 16px; text: root.title; color: Theme.text; font-size: 17px; font-weight: 600; }
+    Text { x: 18px; y: 44px; width: parent.width - 36px; text: root.description; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+}
+component ProfileButton inherits Action {
+    in property <image> icon;
+    in property <bool> danger: false;
+    border-width: 1px; border-color: Theme.line;
+    background: self.hovered ? Theme.text.with-alpha(0.07) : Theme.surface;
+    Image { x: 14px; y: (parent.height - 20px) / 2; width: 20px; height: 20px; source: root.icon; colorize: root.danger ? #ff475c : Theme.muted; }
+    Text { x: 44px; width: parent.width - 54px; height: parent.height; text: root.label; color: root.danger ? #ff475c : Theme.text; font-size: 12px; vertical-alignment: center; overflow: elide; }
+}
+
+export component ProfileSwatch inherits Action {
+    in property <color> primary;
+    in property <bool> gradient;
+    in property <bool> selected;
+    border-radius: self.width / 2; border-width: root.selected ? 2px : 0px; border-color: root.primary.darker(25%); clip: true;
+    background: ProfileRendering.ready ? transparent : root.gradient ? @linear-gradient(135deg, root.primary, root.primary.brighter(45%)) : root.primary;
+    if ProfileRendering.ready: Image { width: parent.width; height: parent.height; source: ProfileRendering.swatch(root.primary, root.gradient ? root.primary.brighter(45%) : root.primary); image-fit: fill; }
+}
+
+export component ProfilePage inherits Rectangle {
+    in-out property <string> username: "alex";
+    in property <string> preview-name: "alex";
+    in property <string> initial: "A";
+    in property <image> picture;
+    in property <bool> has-picture: true;
+    in property <image> background-picture;
+    in property <int> style: 1;
+    in property <int> palette;
+    in property <color> primary;
+    in property <color> secondary;
+    in property <int> status;
+    in property <string> email: "alex@example.com";
+    in property <int> username-count: 4;
+    in property <bool> username-valid: true;
+    in property <bool> picker-busy;
+    in property <string> feedback;
+    in property <bool> stacked: self.width < 900px;
+    callback username-edited(string);
+    callback choose-picture();
+    callback remove-picture();
+    callback choose-background();
+    callback choose-custom-color();
+    callback select-style(int);
+    callback select-palette(int);
+    callback select-status(int);
+    callback account-action(string);
+    private property <length> scroll-y: 0px;
+    changed stacked => { root.scroll-y = 0px; }
+    scroller := ThemedScroll {
+        x: 0px; y: 0px; width: parent.width; height: parent.height;
+        content-height: panels.height + 24px; content-y <=> root.scroll-y;
+        panels := Rectangle {
+            x: 24px; y: 0px; width: parent.width - 48px;
+            height: root.stacked ? account.y + account.height : max(status-card.y + status-card.height, account.y + account.height);
+            private property <length> left-width: root.stacked ? self.width : (self.width - 16px) * 0.53;
+            private property <length> right-width: root.stacked ? self.width : self.width - self.left-width - 16px;
+            Text { y: 30px; width: parent.width; text: "Profile"; color: Theme.text; font-size: 32px; font-weight: 600; horizontal-alignment: center; }
+            Text { y: 76px; width: parent.width; text: "Customize how your profile appears in Flint."; color: Theme.muted; font-size: 14px; horizontal-alignment: center; wrap: word-wrap; }
+            ProfileCard {
+                x: 0px; y: 116px; width: parent.width; height: 130px; title: "Profile preview";
+                ProfilePill { x: (parent.width - self.width) / 2; y: 43px; width: min(218px, parent.width - 40px); height: 72px;
+                    label: "Profile preview for " + root.preview-name;
+                    picture: root.picture; has-picture: root.has-picture; initial: root.initial; name: root.preview-name;
+                    status: root.status; style: root.style; primary: root.primary; secondary: root.secondary; background-picture: root.background-picture;
+                }
+            }
+            picture-card := ProfileCard {
+                x: 0px; y: 264px; width: panels.left-width; height: 210px;
+                title: "Profile picture"; description: "This will be shown in your profile pill and to others.";
+                ProfileAvatar { x: 18px; y: 78px; width: 72px; height: 72px; picture: root.picture; has-picture: root.has-picture; initial: root.initial; status: root.status; }
+                ProfileButton { x: 18px; y: 156px; width: (parent.width - 44px) * 0.6; height: 42px; label: "Change picture"; icon: @image-url("icons/picture.svg"); enabled: !root.picker-busy;
+                    accelerate-scroll: true; scroll-position <=> root.scroll-y; scroll-range: scroller.max-scroll; clicked => { root.choose-picture(); } }
+                ProfileButton { x: 26px + (parent.width - 44px) * 0.6; y: 156px; width: (parent.width - 44px) * 0.4; height: 42px; label: "Remove"; icon: @image-url("icons/delete.svg"); enabled: root.has-picture && !root.picker-busy;
+                    accelerate-scroll: true; scroll-position <=> root.scroll-y; scroll-range: scroller.max-scroll; clicked => { root.remove-picture(); } }
+            }
+            style-card := ProfileCard {
+                x: 0px; y: picture-card.y + picture-card.height + 18px; width: panels.left-width; height: root.style == 2 ? 194px : 180px;
+                title: "Pill background"; description: "Choose a background style for your profile pill.";
+                Rectangle { x: 18px; y: 72px; width: parent.width - 36px; height: 36px; background: Theme.text.with-alpha(0.04); border-radius: 9px;
+                    for label[index] in ["Solid", "Gradient", "Image"]: Action {
+                        x: index * parent.width / 3; y: 0px; width: parent.width / 3; height: parent.height; label: label;
+                        background: root.style == index ? Theme.accent : self.hovered ? Theme.selected : transparent;
+                        Text { width: parent.width; height: parent.height; text: label; color: root.style == index ? Theme.on-accent : Theme.muted; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                        accelerate-scroll: true; scroll-position <=> root.scroll-y; scroll-range: scroller.max-scroll;
+                        clicked => { root.select-style(index); }
+                    }
+                }
+                if root.style != 2: Rectangle {
+                    x: 18px; y: 120px; width: parent.width - 36px; height: 44px;
+                    for color[index] in [Theme.accent, #7444e5, #f154ca, #ff9235, #06d6a0, #00aadf, #a140e8]: ProfileSwatch {
+                        x: index * parent.width / 8; y: 3px; width: min(38px, parent.width / 8 - 7px); height: self.width; border-radius: self.width / 2; clip: true; label: "Profile color " + (index + 1);
+                        primary: color; gradient: root.style != 0; selected: root.palette == index;
+                        accelerate-scroll: true; scroll-position <=> root.scroll-y; scroll-range: scroller.max-scroll;
+                        clicked => { root.select-palette(index); }
+                    }
+                    Action { x: parent.width * 7 / 8; y: 3px; width: min(38px, parent.width / 8 - 7px); height: self.width; border-radius: self.width / 2; border-width: 1px; border-color: Theme.muted; label: "Custom profile color"; enabled: !root.picker-busy;
+                        Image { x: (parent.width - 18px) / 2; y: (parent.height - 18px) / 2; width: 18px; height: 18px; source: @image-url("icons/plus.svg"); colorize: Theme.muted; }
+                        accelerate-scroll: true; scroll-position <=> root.scroll-y; scroll-range: scroller.max-scroll; clicked => { root.choose-custom-color(); } }
+                }
+                if root.style == 2: ProfileButton { x: 18px; y: 124px; width: parent.width - 36px; height: 44px; label: "Choose background image"; icon: @image-url("icons/picture.svg"); enabled: !root.picker-busy;
+                    accelerate-scroll: true; scroll-position <=> root.scroll-y; scroll-range: scroller.max-scroll; clicked => { root.choose-background(); } }
+            }
+            status-card := ProfileCard {
+                x: 0px; y: style-card.y + style-card.height + 18px; width: panels.left-width; height: self.width < 510px ? 184px : 126px;
+                title: "Status"; description: "Your status appears as a small dot on your picture.";
+                for label[index] in ["Online", "Away", "Do not disturb", "Offline"]: Action {
+                    x: 18px + (status-card.width < 510px ? mod(index, 2) : index) * (status-card.width - 30px) / (status-card.width < 510px ? 2 : 4);
+                    y: 92px + (status-card.width < 510px ? floor(index / 2) * 42px : 0px);
+                    width: (status-card.width - 30px) / (status-card.width < 510px ? 2 : 4) - 6px; height: 36px; label: label;
+                    background: root.status == index ? Theme.selected : self.hovered ? Theme.text.with-alpha(0.05) : Theme.surface;
+                    border-width: 1px; border-color: root.status == index ? Theme.accent : Theme.line;
+                    Rectangle { x: 12px; y: 12px; width: 12px; height: 12px; border-radius: 6px; background: index == 0 ? #05d99b : index == 1 ? #ffc743 : index == 2 ? #ff475c : transparent; border-width: index == 3 ? 2px : 0px; border-color: Theme.muted; }
+                    Text { x: 32px; width: parent.width - 38px; height: parent.height; text: label; color: Theme.text; font-size: 11px; vertical-alignment: center; overflow: elide; }
+                    accelerate-scroll: true; scroll-position <=> root.scroll-y; scroll-range: scroller.max-scroll; clicked => { root.select-status(index); }
+                }
+            }
+            username-card := ProfileCard {
+                x: root.stacked ? 0px : panels.left-width + 16px; y: root.stacked ? status-card.y + status-card.height + 18px : picture-card.y;
+                width: panels.right-width; height: 150px; title: "Username"; description: "This is how you appear to others on Flint.";
+                Rectangle { x: 18px; y: 78px; width: parent.width - 36px; height: 44px; border-radius: 9px; border-width: 1px; border-color: root.username-valid ? Theme.line : #ff475c; background: Theme.surface;
+                    Image { x: 14px; y: 11px; width: 22px; height: 22px; source: @image-url("icons/user.svg"); colorize: Theme.muted; }
+                    Rectangle { x: 50px; width: parent.width - 108px; height: parent.height; clip: true;
+                        name-input := ProfileInput { width: max(parent.width, self.preferred-width); height: parent.height; x: min(0px, parent.width - self.width); text <=> root.username; single-line: true; font-size: 14px; vertical-alignment: center; accessible-label: "Profile username";
+                            edited => { root.username-edited(self.text); }
+                        }
+                    }
+                    Text { x: parent.width - 52px; width: 42px; height: parent.height; text: root.username-count + "/32"; color: root.username-valid ? Theme.muted : #ff475c; font-size: 12px; vertical-alignment: center; horizontal-alignment: right; }
+                }
+            }
+            account := ProfileCard {
+                x: root.stacked ? 0px : panels.left-width + 16px; y: username-card.y + username-card.height + 18px;
+                width: panels.right-width; height: 314px; title: "Account"; description: "Manage your account information.";
+                Rectangle { x: 18px; y: 76px; width: parent.width - 36px; height: 138px; border-radius: 9px; border-width: 1px; border-color: Theme.line;
+                    for label[index] in ["Email", "Change password", "Sign out"]: Action {
+                        x: 0px; y: index * 46px; width: parent.width; height: 46px; label: label;
+                        background: self.hovered ? Theme.text.with-alpha(0.05) : transparent;
+                        Image { x: 14px; y: 13px; width: 20px; height: 20px; source: index == 0 ? @image-url("icons/email.svg") : index == 1 ? @image-url("icons/lock.svg") : @image-url("icons/logout.svg"); colorize: Theme.muted; }
+                        Text { x: 46px; width: index == 0 ? 48px : parent.width - 80px; height: parent.height; text: label; color: Theme.text; font-size: 12px; vertical-alignment: center; }
+                        if index == 0: Text { x: 96px; width: parent.width - 128px; height: parent.height; text: root.email; color: Theme.muted; font-size: 11px; vertical-alignment: center; horizontal-alignment: right; overflow: elide; }
+                        Image { x: parent.width - 26px; y: 16px; width: 14px; height: 14px; source: @image-url("icons/arrow-right.svg"); colorize: Theme.muted; }
+                        if index != 2: Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.line; }
+                        accelerate-scroll: true; scroll-position <=> root.scroll-y; scroll-range: scroller.max-scroll;
+                        clicked => { root.account-action(index == 0 ? "email" : index == 1 ? "password" : "sign-out"); }
+                    }
+                }
+                Action { x: 18px; y: 230px; width: parent.width - 36px; height: 64px; label: "Delete account"; border-width: 1px; border-color: #ff475c.with-alpha(0.4); background: self.hovered ? #ff475c.with-alpha(0.06) : transparent;
+                    Image { x: 14px; y: 20px; width: 22px; height: 22px; source: @image-url("icons/delete.svg"); colorize: #ff475c; }
+                    Text { x: 48px; y: 12px; text: "Delete account"; color: #ff475c; font-size: 14px; }
+                    Text { x: 48px; y: 34px; width: parent.width - 82px; text: "Permanently delete your account and data."; color: Theme.muted; font-size: 11px; overflow: elide; }
+                    Image { x: parent.width - 26px; y: 25px; width: 14px; height: 14px; source: @image-url("icons/arrow-right.svg"); colorize: Theme.muted; }
+                    accelerate-scroll: true; scroll-position <=> root.scroll-y; scroll-range: scroller.max-scroll; clicked => { root.account-action("delete-account"); }
+                }
+            }
+        }
+    }
+    Text { x: 24px; y: parent.height - 22px; width: parent.width - 48px; height: 18px; text: root.feedback; color: Theme.muted; font-size: 11px; overflow: elide; }
+}
+
+export component ProfileAccountDialog inherits Rectangle {
+    in property <string> action;
+    in-out property <string> email;
+    in property <string> error;
+    callback dismissed();
+    callback save-email(string);
+    callback sign-out();
+    background: #00000080;
+    forward-focus: input;
+    init => { input.focus(); }
+    TouchArea { clicked => { root.dismissed(); } }
+    FocusScope {
+        key-pressed(event) => { if event.text == Key.Escape { root.dismissed(); return accept; } reject }
+        Rectangle {
+            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: min(440px, parent.width - 40px); height: 250px;
+            background: Theme.surface; border-radius: 14px; border-width: 1px; border-color: Theme.line;
+            TouchArea { }
+            Text { x: 24px; y: 22px; text: root.action == "email" ? "Email" : root.action == "password" ? "Change password" : root.action == "sign-out" ? "Sign out" : "Delete account"; color: Theme.text; font-size: 23px; font-weight: 600; }
+            Text { x: 24px; y: 64px; width: parent.width - 48px; text: root.action == "email" ? "Update the email shown in your local profile." : root.action == "sign-out" ? "Sign out of Flint and clear your remembered sign-in on this device." : "Account authentication is not connected yet. This action will be available when an account service is added."; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+            Rectangle { x: 24px; y: 112px; width: parent.width - 48px; height: 44px; visible: root.action == "email"; border-radius: 9px; border-width: 1px; border-color: Theme.line; background: Theme.background;
+                input := ProfileInput { x: 12px; width: parent.width - 24px; height: parent.height; text <=> root.email; single-line: true; font-size: 14px; vertical-alignment: center; accessible-label: "Profile email"; accepted => { root.save-email(self.text); } }
+            }
+            Text { x: 24px; y: 166px; width: parent.width - 48px; text: root.error; color: #ff475c; font-size: 12px; }
+            Action { x: parent.width - 132px; y: 194px; width: 108px; height: 38px; label: root.action == "email" ? "Save email" : root.action == "sign-out" ? "Sign out" : "Close"; background: Theme.accent;
+                Text { width: parent.width; height: parent.height; text: root.action == "email" ? "Save email" : root.action == "sign-out" ? "Sign out" : "Close"; color: Theme.on-accent; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+                clicked => { if root.action == "email" { root.save-email(root.email); } else if root.action == "sign-out" { root.sign-out(); } else { root.dismissed(); } }
+            }
+            Action { x: parent.width - 248px; y: 194px; width: 108px; height: 38px; label: "Cancel"; visible: root.action == "email" || root.action == "sign-out"; background: Theme.text.with-alpha(0.04);
+                Text { width: parent.width; height: parent.height; text: "Cancel"; color: Theme.text; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+                clicked => { root.dismissed(); }
+            }
+        }
+    }
+}
+
+component ColorChannel inherits Rectangle {
+    in property <string> label;
+    in property <float> value;
+    in property <color> start-color;
+    in property <color> end-color;
+    callback edited(float);
+    height: 34px;
+    Text { x: 0px; y: 0px; width: 20px; height: parent.height; text: root.label; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
+    track := Rectangle {
+        x: 26px; y: 12px; width: parent.width - 68px; height: 10px; border-radius: 5px;
+        background: @linear-gradient(90deg, root.start-color, root.end-color);
+        Rectangle { x: root.value / 255 * (parent.width - 14px); y: -2px; width: 14px; height: 14px; border-radius: 7px; background: Theme.text; border-width: 2px; border-color: keys.has-focus ? Theme.accent : Theme.surface; }
+    }
+    Text { x: parent.width - 36px; width: 36px; height: parent.height; text: round(root.value); color: Theme.muted; font-size: 12px; vertical-alignment: center; horizontal-alignment: right; }
+    forward-focus: keys;
+    accessible-role: slider; accessible-label: root.label + " color channel";
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.LeftArrow || event.text == Key.DownArrow { root.edited(max(0, root.value - 1)); return accept; }
+            if event.text == Key.RightArrow || event.text == Key.UpArrow { root.edited(min(255, root.value + 1)); return accept; }
+            reject
+        }
+    }
+    TouchArea {
+        x: track.x; y: 0px; width: track.width; height: parent.height; mouse-cursor: pointer;
+        pointer-event(event) => { if event.kind == PointerEventKind.down && event.button == PointerEventButton.left { keys.focus(); root.edited(round(max(0, min(255, (self.mouse-x - 7px) / (self.width - 14px) * 255)))); } EventResult.accept }
+        moved => { if self.pressed { root.edited(round(max(0, min(255, (self.mouse-x - 7px) / (self.width - 14px) * 255)))); } }
+    }
+}
+export component ProfileColorEditor inherits Rectangle {
+    in property <string> title;
+    in property <color> value;
+    in-out property <string> hex;
+    callback color-edited(string);
+    callback channel-edited(int, float);
+    background: Theme.background; border-radius: 10px; border-width: 1px; border-color: Theme.line;
+    Text { x: 14px; y: 12px; text: root.title; color: Theme.text; font-size: 14px; font-weight: 600; }
+    Rectangle {
+        x: 14px; y: 40px; width: parent.width - 28px; height: 38px; background: Theme.surface; border-radius: 8px; border-width: 1px; border-color: input.has-focus ? Theme.accent : Theme.line;
+        Rectangle { x: 10px; y: 10px; width: 18px; height: 18px; border-radius: 5px; background: root.value; }
+        input := ProfileInput { x: 40px; width: parent.width - 48px; height: parent.height; text <=> root.hex; single-line: true; font-size: 13px; vertical-alignment: center; accessible-label: root.title + " hex color"; edited => { root.color-edited(self.text); } }
+    }
+    for label[index] in ["R", "G", "B"]: ColorChannel {
+        x: 14px; y: 90px + index * 34px; width: parent.width - 28px;
+        label: label; value: index == 0 ? root.value.red : index == 1 ? root.value.green : root.value.blue;
+        start-color: index == 0 ? rgb(0, root.value.green, root.value.blue) : index == 1 ? rgb(root.value.red, 0, root.value.blue) : rgb(root.value.red, root.value.green, 0);
+        end-color: index == 0 ? rgb(255, root.value.green, root.value.blue) : index == 1 ? rgb(root.value.red, 255, root.value.blue) : rgb(root.value.red, root.value.green, 255);
+        edited(value) => { root.channel-edited(index, value); }
+    }
+}
+export component ProfileColorDialog inherits Rectangle {
+    in property <bool> gradient: true;
+    in property <color> primary;
+    in property <color> secondary;
+    in-out property <string> primary-hex;
+    in-out property <string> secondary-hex;
+    in property <string> error;
+    callback color-edited(int, string);
+    callback channel-edited(int, int, float);
+    callback applied();
+    callback dismissed();
+    background: #00000080;
+    forward-focus: scope;
+    init => { scope.focus(); }
+    TouchArea { clicked => { root.dismissed(); } }
+    scope := FocusScope {
+        key-pressed(event) => { if event.text == Key.Escape { root.dismissed(); return accept; } reject }
+        Rectangle {
+            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+            width: min(580px, parent.width - 40px); height: min(444px, parent.height - 24px);
+            background: Theme.surface; border-radius: 14px; border-width: 1px; border-color: Theme.line;
+            Flickable {
+                width: parent.width; height: parent.height; content-width: self.width;
+                content-height: 444px; mouse-drag-pan-enabled: true;
+                Rectangle { width: parent.width; height: 444px;
+            TouchArea { }
+            Text { x: 24px; y: 22px; text: root.gradient ? "Custom gradient" : "Custom color"; color: Theme.text; font-size: 23px; font-weight: 600; }
+            Text { x: 24px; y: 58px; text: "Choose colors for your profile pill."; color: Theme.muted; font-size: 13px; }
+            Rectangle { x: 24px; y: 88px; width: parent.width - 48px; height: 48px; border-radius: 12px; clip: true; background: root.gradient ? @linear-gradient(110deg, root.primary, root.secondary) : root.primary; }
+            ProfileColorEditor {
+                x: 24px; y: 154px; width: root.gradient ? (parent.width - 60px) / 2 : parent.width - 48px; height: 200px;
+                title: root.gradient ? "First color" : "Pill color"; value: root.primary; hex <=> root.primary-hex;
+                color-edited(value) => { root.color-edited(0, value); }
+                channel-edited(channel, value) => { root.channel-edited(0, channel, value); }
+            }
+            if root.gradient: ProfileColorEditor {
+                x: (parent.width + 12px) / 2; y: 154px; width: (parent.width - 60px) / 2; height: 200px;
+                title: "Second color"; value: root.secondary; hex <=> root.secondary-hex;
+                color-edited(value) => { root.color-edited(1, value); }
+                channel-edited(channel, value) => { root.channel-edited(1, channel, value); }
+            }
+            Text { x: 24px; y: 366px; width: parent.width - 48px; text: root.error; color: #ff475c; font-size: 12px; }
+            Action { x: parent.width - 252px; y: 392px; width: 96px; height: 36px; label: "Cancel"; background: self.hovered ? Theme.selected : Theme.background;
+                Text { width: parent.width; height: parent.height; text: "Cancel"; color: Theme.text; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+                clicked => { root.dismissed(); }
+            }
+            Action { x: parent.width - 144px; y: 392px; width: 120px; height: 36px; label: "Apply colors"; enabled: root.error == ""; background: self.hovered ? Theme.accent.brighter(10%) : Theme.accent;
+                Text { width: parent.width; height: parent.height; text: "Apply colors"; color: Theme.on-accent; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+                clicked => { root.applied(); }
+            }
+                }
+            }
+        }
+    }
+}

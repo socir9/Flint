@@ -1,0 +1,12 @@
+{
+  "version": "0.2.12",
+  "version_code": 20212,
+  "url": "https://ghostdrive.zapto.org/native/android/releases/0.2.12/Flint-0.2.12-arm64.apk",
+  "bytes": 66663114,
+  "sha256": "81e8b61844724068addf211aed3e37835005bfada60471b2d1781c452d593af4",
+  "schema": 1,
+  "package": "dev.flint",
+  "abi": "arm64-v8a",
+  "min_sdk": 28,
+  "apk_signer_sha256": "5ab606000aa886bd4f580c0fd7f6eff53ca456d60bd77fabbbc704d542c2646e"
+}

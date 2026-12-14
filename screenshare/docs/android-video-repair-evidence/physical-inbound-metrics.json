@@ -1,0 +1,39 @@
+{
+  "inbound_rgb": [
+    [
+      255,
+      24,
+      0
+    ],
+    [
+      0,
+      216,
+      0
+    ],
+    [
+      0,
+      15,
+      255
+    ],
+    [
+      128,
+      128,
+      130
+    ]
+  ],
+  "readbacks": 758,
+  "heap_growth": -4542464,
+  "receiver": {
+    "codec": "video/H264",
+    "framesPerSecond": 59,
+    "framesDecoded": 787,
+    "framesDropped": 8,
+    "framesReceived": 796,
+    "powerEfficientDecoder": true,
+    "frameWidth": 1280,
+    "frameHeight": 720,
+    "packetsLost": 0,
+    "jitter": 0,
+    "decoderImplementation": "c2.qti.avc.decoder"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"docker\", \"compose\", \"-p\", \"orbitchat-remediation\", \"-f\", \"compose.test.yaml\", \"-f\", \"/workspace/work/backend-remediation/compose.override.yaml\", \"--profile\", \"test\", \"run\", \"--no-deps\", \"--rm\", \"backend-test\", \"pytest\", \"-q\", \"-W\", \"error\", \"-p\", \"no:cacheprovider\", \"--tb=short\", \"tests/integration/test_multipart_api.py\", \"tests/integration/test_shared_upload_budget.py\", \"tests/integration/test_upload_no_scanner_api.py\"]",
+  "started": "2026-10-13T18:34:01.104683+00:00",
+  "finished": "2026-10-13T18:34:22.164213+00:00",
+  "duration_seconds": 21.059108,
+  "exitCode": 0,
+  "result": "PASS",
+  "container_cpu": {
+    "limit": "400000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 25646302,
+    "nr_periods_delta": 210,
+    "nr_throttled_delta": 0,
+    "throttled_usec_delta": 0
+  }
+}

@@ -39,6 +39,13 @@ def _cookie_name(settings: Settings) -> str:
     )
 
 
+def _require_auth_origin(request: Request, settings: Settings) -> None:
+    if settings.environment == "production" and request.headers.get("origin") not in (
+        settings.allowed_origins
+    ):
+        raise ApiError(403, "origin_not_allowed", "Request origin is not allowed")
+
+
 def _set_refresh_cookie(response: Response, token: str, settings: Settings) -> None:
     response.set_cookie(
         _cookie_name(settings),
@@ -46,7 +53,7 @@ def _set_refresh_cookie(response: Response, token: str, settings: Settings) -> N
         max_age=settings.refresh_token_ttl_seconds,
         httponly=True,
         secure=settings.environment == "production",
-        samesite="strict",
+        samesite="none" if settings.environment == "production" else "strict",
         path="/" if settings.environment == "production" else "/api/v1/auth",
     )
     response.headers["Cache-Control"] = "no-store"
@@ -58,7 +65,7 @@ def _clear_refresh_cookie(response: Response, settings: Settings) -> None:
         _cookie_name(settings),
         httponly=True,
         secure=settings.environment == "production",
-        samesite="strict",
+        samesite="none" if settings.environment == "production" else "strict",
         path="/" if settings.environment == "production" else "/api/v1/auth",
     )
 
@@ -108,6 +115,7 @@ async def register(
     settings: SettingsDependency,
     request_id: RequestIdDependency,
 ) -> AuthResponse:
+    _require_auth_origin(request, settings)
     result = await AuthService(session, redis, settings).register(
         username=payload.username,
         display_name=payload.display_name,
@@ -133,6 +141,7 @@ async def login(
     settings: SettingsDependency,
     request_id: RequestIdDependency,
 ) -> AuthResponse:
+    _require_auth_origin(request, settings)
     result = await AuthService(session, redis, settings).login(
         username=payload.username,
         password=payload.password.get_secret_value(),
@@ -157,6 +166,7 @@ async def refresh(
     settings: SettingsDependency,
     request_id: RequestIdDependency,
 ) -> AuthResponse:
+    _require_auth_origin(request, settings)
     refresh_token = request.cookies.get(_cookie_name(settings))
     if not refresh_token:
         raise ApiError(401, "invalid_refresh_token", "Refresh token is invalid")
@@ -171,12 +181,14 @@ async def refresh(
 
 @router.post("/logout", status_code=204, responses=ERRORS, operation_id="authLogout")
 async def logout(
+    request: Request,
     context: AuthDependency,
     session: SessionDependency,
     redis: RedisDependency,
     settings: SettingsDependency,
     request_id: RequestIdDependency,
 ) -> Response:
+    _require_auth_origin(request, settings)
     await AuthService(session, redis, settings).logout(context, request_id)
     response = Response(status_code=204)
     _clear_refresh_cookie(response, settings)
@@ -185,12 +197,14 @@ async def logout(
 
 @router.post("/logout-all", status_code=204, responses=ERRORS, operation_id="authLogoutAll")
 async def logout_all(
+    request: Request,
     context: AuthDependency,
     session: SessionDependency,
     redis: RedisDependency,
     settings: SettingsDependency,
     request_id: RequestIdDependency,
 ) -> Response:
+    _require_auth_origin(request, settings)
     await AuthService(session, redis, settings).logout_all(context, request_id)
     response = Response(status_code=204)
     _clear_refresh_cookie(response, settings)

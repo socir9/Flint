@@ -1,0 +1,14 @@
+{
+  "name": "bundle-verification",
+  "command": [
+    "C:/Python312/python.exe",
+    ".codex/updater-server-task/make-bundle.py"
+  ],
+  "platform": "Windows",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-11T21:24:32.189115+00:00",
+  "duration_seconds": 0.821,
+  "log": "bundle-verification.log"
+}

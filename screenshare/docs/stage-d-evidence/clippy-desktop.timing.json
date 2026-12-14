@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-17T10:39:10.678266+00:00",
+  "finished": "2026-10-17T10:41:07.093468+00:00",
+  "child_wall_seconds": 116.414269,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "clippy-desktop.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

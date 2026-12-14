@@ -1,17 +1,21 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from uuid import uuid4
+from datetime import UTC, datetime
+from unittest.mock import AsyncMock
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from redis.exceptions import ConnectionError as RedisConnectionError
+from sqlalchemy import func, select, update
 
+from orbitchat.app import create_app
 from orbitchat.config import Settings
 from orbitchat.core.pagination import encode_cursor
 from orbitchat.db.models import Message, OutboxEvent, Permission, ReadState
 from orbitchat.db.session import Database
-from tests.helpers import authorization, register
+from tests.helpers import PASSWORD, authorization, register
 
 pytestmark = pytest.mark.integration
 
@@ -60,6 +64,196 @@ def _message(
         f"/api/v1/channels/{channel_id}/messages",
         headers={**authorization(token), "Idempotency-Key": key},
         json=payload,
+    )
+
+
+def test_channel_slowmode_serializes_concurrent_sends(api_client: TestClient) -> None:
+    owner_token, _ = _account(api_client, "slowowner")
+    member_token, _ = _account(api_client, "slowmember")
+    _, channel_id, _ = _community_with_member(api_client, owner_token, member_token)
+
+    setting = api_client.patch(
+        f"/api/v1/channels/{channel_id}",
+        headers=authorization(owner_token),
+        json={"slowmode_seconds": 30},
+    )
+    assert setting.status_code == 200
+    assert setting.json()["slowmode_seconds"] == 30
+
+    def send(index: int):
+        return _message(
+            api_client, channel_id, member_token, f"Concurrent {index}", f"slow-{index}"
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        responses = list(executor.map(send, range(2)))
+    assert sorted(response.status_code for response in responses) == [201, 429]
+    blocked = next(response for response in responses if response.status_code == 429)
+    assert blocked.json()["error"]["code"] == "channel_slowmode"
+
+    accepted = next(response for response in responses if response.status_code == 201)
+    accepted_index = responses.index(accepted)
+    assert (
+        _message(
+            api_client,
+            channel_id,
+            member_token,
+            f"Concurrent {accepted_index}",
+            f"slow-{accepted_index}",
+        ).status_code
+        == 200
+    )
+    assert _message(api_client, channel_id, owner_token, "Owner one", "owner-1").status_code == 201
+    assert _message(api_client, channel_id, owner_token, "Owner two", "owner-2").status_code == 201
+
+
+def test_channel_slowmode_bypass_requires_manage_messages_and_survives_reconnect(
+    api_client: TestClient,
+) -> None:
+    owner_token, _ = _account(api_client, "rateowner")
+    member_token, _ = _account(api_client, "ratemember")
+    server_id, channel_id, member_id = _community_with_member(api_client, owner_token, member_token)
+    owner = authorization(owner_token)
+    channel_path = f"/api/v1/channels/{channel_id}"
+    assert (
+        api_client.patch(
+            channel_path, headers=authorization(member_token), json={"slowmode_seconds": 30}
+        ).status_code
+        == 403
+    )
+    assert (
+        api_client.patch(channel_path, headers=owner, json={"slowmode_seconds": 30}).status_code
+        == 200
+    )
+
+    assert _message(api_client, channel_id, member_token, "First", "rate-first").status_code == 201
+    login = api_client.post(
+        "/api/v1/auth/login",
+        json={"username": "ratemember", "password": PASSWORD, "device_name": "new session"},
+    )
+    assert login.status_code == 200
+    fresh_token = login.json()["access_token"]
+    blocked = _message(api_client, channel_id, fresh_token, "Second", "rate-second")
+    assert blocked.status_code == 429
+    assert blocked.json()["error"]["code"] == "channel_slowmode"
+    details = blocked.json()["error"]["details"]
+    assert 1 <= details["retry_after_seconds"] <= 30
+    assert int(blocked.headers["Retry-After"]) == details["retry_after_seconds"]
+    assert datetime.fromisoformat(details["retry_at"]) > datetime.fromisoformat(
+        details["server_time"]
+    )
+    forged = api_client.post(
+        f"/api/v1/channels/{channel_id}/messages",
+        headers={**authorization(fresh_token), "Idempotency-Key": "rate-forged"},
+        json={"content": "Clock spoof", "created_at": "2099-01-01T00:00:00Z"},
+    )
+    assert forged.status_code == 422
+
+    managed = api_client.post(
+        f"/api/v1/servers/{server_id}/roles",
+        headers=owner,
+        json={
+            "name": "Channel manager",
+            "permissions": int(
+                Permission.VIEW_CHANNEL | Permission.SEND_MESSAGES | Permission.MANAGE_CHANNELS
+            ),
+        },
+    )
+    assert managed.status_code == 201
+    role_id = managed.json()["id"]
+    assert (
+        api_client.put(
+            f"/api/v1/servers/{server_id}/members/{member_id}/roles/{role_id}", headers=owner
+        ).status_code
+        == 204
+    )
+    assert (
+        api_client.patch(
+            channel_path, headers=authorization(fresh_token), json={"slowmode_seconds": 15}
+        ).status_code
+        == 200
+    )
+    assert (
+        _message(api_client, channel_id, fresh_token, "Still limited", "rate-third").status_code
+        == 429
+    )
+
+    elevated = api_client.patch(
+        f"/api/v1/roles/{role_id}",
+        headers=owner,
+        json={
+            "permissions": int(
+                Permission.VIEW_CHANNEL
+                | Permission.SEND_MESSAGES
+                | Permission.MANAGE_CHANNELS
+                | Permission.MANAGE_MESSAGES
+            )
+        },
+    )
+    assert elevated.status_code == 200
+    for index in range(2):
+        assert (
+            _message(
+                api_client, channel_id, fresh_token, f"Bypass {index}", f"rate-bypass-{index}"
+            ).status_code
+            == 201
+        )
+
+    admin_token, _ = _account(api_client, "rateadmin")
+    invite = api_client.post(f"/api/v1/servers/{server_id}/invites", headers=owner, json={})
+    assert invite.status_code == 201
+    joined = api_client.post(
+        f"/api/v1/invites/{invite.json()['code']}/join", headers=authorization(admin_token)
+    )
+    assert joined.status_code == 200
+    admin_role = api_client.post(
+        f"/api/v1/servers/{server_id}/roles",
+        headers=owner,
+        json={"name": "Admin", "permissions": int(Permission.ADMINISTRATOR)},
+    )
+    assert admin_role.status_code == 201
+    assert (
+        api_client.put(
+            f"/api/v1/servers/{server_id}/members/{joined.json()['member']['id']}/roles/{admin_role.json()['id']}",
+            headers=owner,
+        ).status_code
+        == 204
+    )
+    for index in range(2):
+        assert (
+            _message(
+                api_client, channel_id, admin_token, f"Admin {index}", f"rate-admin-{index}"
+            ).status_code
+            == 201
+        )
+
+    restricted = api_client.patch(
+        f"/api/v1/roles/{role_id}",
+        headers=owner,
+        json={
+            "permissions": int(
+                Permission.VIEW_CHANNEL | Permission.SEND_MESSAGES | Permission.MANAGE_CHANNELS
+            )
+        },
+    )
+    assert restricted.status_code == 200
+    assert (
+        _message(api_client, channel_id, member_token, "No bypass", "rate-nobypass").status_code
+        == 429
+    )
+    assert (
+        api_client.patch(channel_path, headers=owner, json={"slowmode_seconds": 0}).status_code
+        == 200
+    )
+    assert (
+        _message(api_client, channel_id, member_token, "Limit off", "rate-off").status_code == 201
+    )
+    assert (
+        api_client.patch(channel_path, headers=owner, json={"slowmode_seconds": 30}).status_code
+        == 200
+    )
+    assert (
+        _message(api_client, channel_id, member_token, "Limit back", "rate-on").status_code == 429
     )
 
 
@@ -351,7 +545,7 @@ async def test_message_target_failures_permissions_cursor_and_read_state_transit
         api_client.post(
             f"/api/v1/messages/{missing_id}/reactions",
             headers=owner_headers,
-            json={"emoji": "x"},
+            json={"emoji": "👍"},
         ),
     ]
     assert [
@@ -542,3 +736,148 @@ def test_direct_messages_respect_blocks_and_membership(api_client: TestClient) -
         ).status_code
         == 200
     )
+
+
+async def test_history_cursor_keeps_tied_timestamps_and_deleted_rows(
+    api_client: TestClient, integration_settings: Settings
+) -> None:
+    owner, _ = _account(api_client, "tied.owner")
+    member, _ = _account(api_client, "tied.reader")
+    server_id, channel, _ = _community_with_member(api_client, owner, member)
+    headers = authorization(owner)
+    other = api_client.post(
+        f"/api/v1/servers/{server_id}/channels",
+        headers=headers,
+        json={"type": "text", "name": "other"},
+    ).json()["id"]
+    ids = [
+        _message(api_client, channel, owner, str(i), f"history-{i}").json()["id"] for i in range(5)
+    ]
+    elsewhere = _message(api_client, other, owner, "different scope", "different").json()["id"]
+    assert api_client.delete(f"/api/v1/messages/{ids[2]}", headers=headers).status_code == 204
+    database = Database(integration_settings)
+    try:
+        async with database.sessions() as session:
+            await session.execute(
+                update(Message)
+                .where(Message.id.in_([UUID(message_id) for message_id in [*ids, elsewhere]]))
+                .values(created_at=datetime(2026, 12, 1, tzinfo=UTC))
+            )
+            await session.commit()
+    finally:
+        await database.close()
+
+    url = f"/api/v1/channels/{channel}/messages"
+    all_items: list[str] = []
+    cursor = None
+    for _ in range(3):
+        params = {"limit": "2"}
+        if cursor:
+            params["cursor"] = cursor
+        page = api_client.get(url, headers=authorization(member), params=params)
+        assert page.status_code == 200, page.text
+        body = page.json()
+        all_items.extend(item["id"] for item in body["items"])
+        cursor = body["next_cursor"]
+    assert all_items == sorted(ids, reverse=True)
+    assert elsewhere not in all_items
+    assert cursor is None
+
+
+@pytest.mark.parametrize(("mode", "expected"), [("observe", 201), ("enforce", 429)])
+def test_mutation_budget_is_shared_by_devices_and_exact_retry_is_free(
+    integration_settings: Settings, mode: str, expected: int
+) -> None:
+    settings = integration_settings.model_copy(
+        update={"message_budget_mode": mode, "message_budget_attempts": 1}
+    )
+    with TestClient(create_app(settings)) as client:
+        owner, _ = _account(client, "budget.owner")
+        member, _ = _account(client, "budget.peer")
+        _, channel, _ = _community_with_member(client, owner, member)
+        login = client.post(
+            "/api/v1/auth/login",
+            json={
+                "username": "budget.owner",
+                "password": PASSWORD,
+                "device_name": "other device",
+            },
+        )
+        assert login.status_code == 200, login.text
+        second_device = login.json()["access_token"]
+        first = _message(client, channel, owner, "first", "first")
+        assert first.status_code == 201
+        second = _message(client, channel, second_device, "second", "second")
+        assert second.status_code == expected
+        if mode == "enforce":
+            assert second.json()["error"]["code"] == "message_budget_exceeded"
+            assert int(second.headers["retry-after"]) >= 1
+            message_path = f"/api/v1/messages/{first.json()['id']}"
+            assert (
+                client.patch(
+                    message_path, headers=authorization(owner), json={"content": "changed"}
+                ).status_code
+                == 429
+            )
+            assert (
+                client.post(
+                    message_path + "/reactions", headers=authorization(owner), json={"emoji": "👍"}
+                ).status_code
+                == 429
+            )
+            assert client.delete(message_path, headers=authorization(owner)).status_code == 429
+        exact = _message(client, channel, second_device, "first", "first")
+        assert exact.status_code == 200
+        assert exact.json()["id"] == first.json()["id"]
+        independent = _message(client, channel, member, "other account", "other")
+        assert independent.status_code == 201
+
+
+@pytest.mark.parametrize("mode", ["observe", "enforce"])
+def test_message_budget_is_independent_of_redis_transport(
+    integration_settings: Settings, mode: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = integration_settings.model_copy(
+        update={"message_budget_mode": mode, "message_budget_attempts": 1}
+    )
+    app = create_app(settings)
+    with TestClient(app) as client:
+        owner, _ = _account(client, "budget.failure.owner")
+        member, _ = _account(client, "budget.failure.peer")
+        _, channel, _ = _community_with_member(client, owner, member)
+        monkeypatch.setattr(
+            app.state.resources.redis,
+            "rate_limit",
+            AsyncMock(side_effect=RedisConnectionError("fixture outage")),
+        )
+        result = _message(client, channel, owner, "new", "new")
+        assert result.status_code == 201
+        second = _message(client, channel, owner, "second", "second")
+        assert second.status_code == (429 if mode == "enforce" else 201)
+        app.state.resources.redis.rate_limit.assert_not_awaited()
+
+
+def test_message_budget_reservation_rolls_back_with_mutation(
+    integration_settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = integration_settings.model_copy(
+        update={"message_budget_mode": "enforce", "message_budget_attempts": 1}
+    )
+    from orbitchat.messages import service
+
+    with TestClient(create_app(settings), raise_server_exceptions=False) as client:
+        owner, _ = _account(client, "budget.rollback.owner")
+        member, _ = _account(client, "budget.rollback.peer")
+        _, channel, _ = _community_with_member(client, owner, member)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                service, "enqueue_events", AsyncMock(side_effect=RuntimeError("test rollback"))
+            )
+            failed = _message(client, channel, owner, "new", "one")
+        assert failed.status_code == 500
+
+        retried = _message(client, channel, owner, "new", "one")
+        assert retried.status_code == 201
+        rejected = _message(client, channel, owner, "extra", "two")
+        assert rejected.status_code == 429

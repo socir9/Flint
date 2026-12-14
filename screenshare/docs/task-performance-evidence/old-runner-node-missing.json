@@ -1,0 +1,33 @@
+{
+  "name": "old-runner-node-missing",
+  "command": [
+    "docker",
+    "run",
+    "--rm",
+    "--network",
+    "none",
+    "-v",
+    "/home/scr/flint-task-performance-20261012/source:/source",
+    "-w",
+    "/source",
+    "flint-release:0.2.5",
+    "python",
+    "screenshare/scripts/headless-checks.py",
+    "--target-dir",
+    "/tmp/tool-cache",
+    "--evidence-dir",
+    "evidence",
+    "old-probe",
+    "--",
+    "python",
+    "-c",
+    "print(1)"
+  ],
+  "platform": "Linux",
+  "source": "local-process",
+  "exit_code": 1,
+  "result": "FAIL",
+  "started_at": "2026-10-12T16:38:35.682025+00:00",
+  "duration_seconds": 0.521,
+  "log": "old-runner-node-missing.log"
+}

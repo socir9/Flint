@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"docker\", \"run\", \"--rm\", \"--network\", \"flint-social-media-20261012\", \"--label\", \"orbitchat.task=social-media-20261012\", \"--env-file\", \"/home/scr/flint-social-media-20261012/test.env\", \"flint-social-backend-test:0.2.10\", \"alembic\", \"upgrade\", \"head\"]",
+  "started": "2026-10-12T17:48:11.587362+00:00",
+  "finished": "2026-10-12T17:48:17.862595+00:00",
+  "duration_seconds": 6.274164,
+  "exitCode": 0,
+  "result": "PASS"
+}

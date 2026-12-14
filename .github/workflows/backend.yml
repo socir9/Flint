@@ -28,13 +28,13 @@ concurrency:
 env:
   CI: "1"
   DISABLE_TELEMETRY: "1"
-  PYTHON_VERSION: "3.12.13"
-  UV_VERSION: "0.11.8"
-  POSTGRES_IMAGE: "postgres@sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193"
-  REDIS_IMAGE: "redis@sha256:9d317178eceac8454a2284a9e6df2466b93c745529947f0cd42a0fa9609d7005"
-  MINIO_IMAGE: "minio/minio@sha256:a1ea29fa28355559ef137d71fc570e508a214ec84ff8083e39bc5428980b015e"
-  MINIO_MC_IMAGE: "minio/mc@sha256:470f5546b596e16c7816b9c3fa7a78ce4076bb73c2c73f7faeec0c8043923123"
-  LIVEKIT_IMAGE: "livekit/livekit-server@sha256:483b8b7b5b0654f91f1e8bdc7b46fcd37fd9911612ecf627f97e3185a89825bd"
+  PYTHON_VERSION: "3.12.16"
+  UV_VERSION: "0.13.14"
+  POSTGRES_IMAGE: "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67"
+  REDIS_IMAGE: "redis@sha256:4b830f6ad71812b89ad3b7763b41db50258020b466deed3be33cfd60b40a0180"
+  MINIO_IMAGE: "orbitchat-minio:ci"
+  MINIO_MC_IMAGE: "orbitchat-minio-bootstrap:ci"
+  LIVEKIT_IMAGE: "livekit/livekit-server@sha256:b0d5e14b41154c43a4b0128f58f82be2aa2ed1eaddbc4bb9aec2913b4fc23df2"
   POSTGRES_PASSWORD: "ci-only-postgres-password"
   MINIO_SECRET_KEY: "ci-only-minio-secret-key"
   LIVEKIT_API_SECRET: "ci-only-livekit-secret-with-32-characters"
@@ -66,7 +66,7 @@ jobs:
 
       - name: Install locked dependencies
         run: |
-          python -m pip install --disable-pip-version-check "uv==${UV_VERSION}"
+          python -m pip install --disable-pip-version-check "pip==26.3.1" "uv==${UV_VERSION}"
           uv sync --frozen --no-editable
 
       - name: Prepare report directory
@@ -80,6 +80,7 @@ jobs:
           uv run ruff format --check --no-cache .
           uv run ruff check --no-cache .
           uv run pyright
+          uv run python -m unittest discover -s scripts/backend_audit
 
       - name: Validate generated OpenAPI and realtime contracts
         run: |
@@ -87,7 +88,7 @@ jobs:
             --output "${RUNNER_TEMP}/orbitchat-backend-reports/openapi.generated.yaml"
           diff -u ../contracts/openapi.yaml \
             "${RUNNER_TEMP}/orbitchat-backend-reports/openapi.generated.yaml"
-          uv run pytest -q -W error -p no:cacheprovider tests/contract
+          # Full containerized pytest below includes tests/contract once, with coverage.
 
       - name: Audit locked dependencies and generate SBOM
         run: |
@@ -101,11 +102,23 @@ jobs:
       - name: Build immutable runtime and test images
         working-directory: .
         run: |
-          docker build --pull --file server/Dockerfile --tag orbitchat-backend:ci server
-          docker build --pull --file server/Dockerfile.test --tag orbitchat-backend-test:ci server
-          docker image inspect orbitchat-backend:ci orbitchat-backend-test:ci \
+          docker build --pull --label "org.opencontainers.image.revision=${GITHUB_SHA}" --file server/Dockerfile --tag orbitchat-backend:ci server
+          docker build --pull --label "org.opencontainers.image.revision=${GITHUB_SHA}" --file server/Dockerfile.test --tag orbitchat-backend-test:ci server
+          docker build --pull --label "org.opencontainers.image.revision=${GITHUB_SHA}" --target storage --tag "${MINIO_IMAGE}" infra/minio
+          docker build --pull --label "org.opencontainers.image.revision=${GITHUB_SHA}" --target bootstrap --tag "${MINIO_MC_IMAGE}" infra/minio
+          docker image inspect orbitchat-backend:ci orbitchat-backend-test:ci "${MINIO_IMAGE}" "${MINIO_MC_IMAGE}" \
             --format '{{index .RepoTags 0}} {{.Id}}' \
             > "${RUNNER_TEMP}/orbitchat-backend-reports/docker-images.txt"
+
+      - name: Verify static network and rendered configuration contracts
+        working-directory: .
+        run: |
+          docker run --rm --network none \
+            --mount "type=bind,source=${GITHUB_WORKSPACE},target=/workspace,readonly" \
+            --volume "${RUNNER_TEMP}/orbitchat-backend-reports:/reports" \
+            --workdir /workspace/infra/network \
+            orbitchat-backend-test:ci \
+            pytest -q -W error -p no:cacheprovider --junitxml=/reports/network-junit.xml
 
       - name: Start digest-pinned test services
         run: |
@@ -129,7 +142,7 @@ jobs:
           docker run -d --name "${CI_PREFIX}-minio" --network "${network}" \
             --network-alias minio \
             --security-opt no-new-privileges:true \
-            --health-cmd "curl -fsS http://127.0.0.1:9000/minio/health/ready" \
+            --health-cmd "/usr/local/bin/busybox wget -qO /dev/null http://127.0.0.1:9000/minio/health/ready" \
             --health-interval 1s --health-timeout 3s --health-start-period 5s --health-retries 60 \
             -e MINIO_ROOT_USER=orbitchat_test \
             -e MINIO_ROOT_PASSWORD="${MINIO_SECRET_KEY}" \
@@ -144,7 +157,7 @@ jobs:
 
           for service in postgres redis minio livekit; do
             ready=0
-            for attempt in $(seq 1 60); do
+            for _attempt in $(seq 1 60); do
               if test "$(docker inspect --format '{{.State.Health.Status}}' "${CI_PREFIX}-${service}")" = healthy; then
                 ready=1
                 break
@@ -161,9 +174,9 @@ jobs:
             orbitchat-backend-test:ci python -c \
             "import socket, urllib.request; [socket.getaddrinfo(name, None) for name in ('postgres', 'redis', 'minio', 'livekit')]; response = urllib.request.urlopen('http://minio:9000/minio/health/ready', timeout=3); assert response.status == 200"
           docker run --rm --network "${network}" --security-opt no-new-privileges:true \
-            --entrypoint /bin/sh \
+            --entrypoint /usr/local/bin/busybox \
             -e MC_HOST_local="http://orbitchat_test:${MINIO_SECRET_KEY}@minio:9000" \
-            "${MINIO_MC_IMAGE}" -c "mc mb --ignore-existing local/orbitchat"
+            "${MINIO_MC_IMAGE}" sh -ec "mc mb --ignore-existing local/orbitchat"
 
       - name: Upgrade empty database and verify schema drift
         run: |
@@ -236,7 +249,7 @@ jobs:
             -e "ORBITCHAT_LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET}" \
             orbitchat-backend:ci
           ready=0
-          for attempt in $(seq 1 30); do
+          for _attempt in $(seq 1 30); do
             if docker exec "${name}" python -c \
               "import json,urllib.request; r=urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready',timeout=3); d=json.load(r); assert r.status==200 and d['status']=='ready'"; then
               ready=1

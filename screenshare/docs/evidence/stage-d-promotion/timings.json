@@ -1,0 +1,122 @@
+{
+  "started": "2026-10-17T16:32:34.767468+00:00",
+  "finished": "2026-10-17T17:02:29.534434+00:00",
+  "boundary_basis": "explicit task boundaries",
+  "wall_seconds": 1794.766966,
+  "command_seconds_sum": 1574.927117,
+  "measured_wall_seconds": 1513.045067,
+  "unmeasured_wall_seconds": 281.721899,
+  "note": "Unmeasured time includes analysis, editing, transfers and unrecorded operations; it is not idle time.",
+  "slowest": [
+    {
+      "name": "d-rust-workspace",
+      "seconds": 604.631517,
+      "result": "PASS"
+    },
+    {
+      "name": "d-android-preview",
+      "seconds": 317.676912,
+      "result": "PASS"
+    },
+    {
+      "name": "d-clippy-linux",
+      "seconds": 199.839254,
+      "result": "PASS"
+    },
+    {
+      "name": "d-ack-main",
+      "seconds": 118.12804,
+      "result": "PASS"
+    },
+    {
+      "name": "d-combined-generation",
+      "seconds": 106.441472,
+      "result": "PASS"
+    },
+    {
+      "name": "d-gradle-junit",
+      "seconds": 58.355825,
+      "result": "PASS"
+    },
+    {
+      "name": "d-jni-link",
+      "seconds": 44.266945,
+      "result": "PASS"
+    },
+    {
+      "name": "d-gradle-apk",
+      "seconds": 40.690434,
+      "result": "PASS"
+    },
+    {
+      "name": "d-ack-300",
+      "seconds": 32.081106,
+      "result": "PASS"
+    },
+    {
+      "name": "d-clippy-android",
+      "seconds": 22.683377,
+      "result": "PASS"
+    },
+    {
+      "name": "d-arm64-check",
+      "seconds": 20.739343,
+      "result": "PASS"
+    },
+    {
+      "name": "d-format-global",
+      "seconds": 2.626405,
+      "result": "FAIL"
+    },
+    {
+      "name": "d-format-global-final",
+      "seconds": 2.333965,
+      "result": "FAIL"
+    },
+    {
+      "name": "d-format-debt-corrected",
+      "seconds": 1.068758,
+      "result": "PASS"
+    },
+    {
+      "name": "d-format-debt",
+      "seconds": 0.973389,
+      "result": "FAIL"
+    },
+    {
+      "name": "d-apk-verification-corrected",
+      "seconds": 0.91969,
+      "result": "PASS"
+    },
+    {
+      "name": "d-scope",
+      "seconds": 0.441946,
+      "result": "FAIL"
+    },
+    {
+      "name": "d-jni-all-descriptors",
+      "seconds": 0.365714,
+      "result": "PASS"
+    },
+    {
+      "name": "d-jni-descriptors",
+      "seconds": 0.269779,
+      "result": "PASS"
+    },
+    {
+      "name": "d-apk-verification",
+      "seconds": 0.1643,
+      "result": "FAIL"
+    },
+    {
+      "name": "d-scope-corrected",
+      "seconds": 0.114821,
+      "result": "PASS"
+    },
+    {
+      "name": "d-source-final",
+      "seconds": 0.114125,
+      "result": "PASS"
+    }
+  ]
+}

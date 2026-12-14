@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x64",
+  "command": "[\"python\",\"screenshare/scripts/package-arch.py\",\"--input\",\"screenshare/artifacts/release-0.2.0/arch-runtime-v3\",\"--output\",\"screenshare/artifacts/release-0.2.0/arch-package-v4\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-10T22:35:47.400Z",
+  "finished": "2026-10-10T22:36:10.181Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-14T09:00:40.082037+00:00",
+  "finished": "2026-10-14T09:00:41.653520+00:00",
+  "child_wall_seconds": 1.531,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "android-sign.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

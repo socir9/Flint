@@ -1,0 +1,93 @@
+   Compiling flint-reference-parity v0.1.0 (/workspace/OrbitChat/screenshare/tests/flint-parity)
+    Finished `dev` profile [unoptimized] target(s) in 1m 01s
+     Running `/workspace/work/target/debug/flint-reference-parity`
+PASS desktop 1100x740 page=0 state=0: 814000 identical pixels
+PASS desktop 1100x740 page=1 state=0: 814000 identical pixels
+PASS desktop 1100x740 page=2 state=0: 814000 identical pixels
+PASS desktop 1100x740 page=3 state=0: 814000 identical pixels
+PASS desktop 1100x740 page=4 state=0: 814000 identical pixels
+PASS desktop 1100x740 page=0 state=1: 814000 identical pixels
+PASS desktop 1100x740 page=0 state=2: 814000 identical pixels
+PASS desktop 1100x740 page=1 state=3: 814000 identical pixels
+PASS desktop 1100x740 page=0 state=4: 814000 identical pixels
+PASS desktop 1100x740 page=0 state=5: 814000 identical pixels
+PASS desktop 1100x740 page=2 state=6: 814000 identical pixels
+PASS desktop 1100x740 page=2 state=7: 814000 identical pixels
+PASS desktop 1100x740 page=1 state=8: 814000 identical pixels
+PASS desktop 1100x740 page=2 state=9: 814000 identical pixels
+PASS desktop 1100x740 page=0 state=10: 814000 identical pixels
+PASS desktop 720x560 page=0 state=0: 403200 identical pixels
+PASS desktop 720x560 page=1 state=0: 403200 identical pixels
+PASS desktop 720x560 page=2 state=0: 403200 identical pixels
+PASS desktop 720x560 page=3 state=0: 403200 identical pixels
+PASS desktop 720x560 page=4 state=0: 403200 identical pixels
+PASS desktop 720x560 page=0 state=1: 403200 identical pixels
+PASS desktop 720x560 page=0 state=2: 403200 identical pixels
+PASS desktop 720x560 page=1 state=3: 403200 identical pixels
+PASS desktop 720x560 page=0 state=4: 403200 identical pixels
+PASS desktop 720x560 page=0 state=5: 403200 identical pixels
+PASS desktop 720x560 page=2 state=6: 403200 identical pixels
+PASS desktop 720x560 page=2 state=7: 403200 identical pixels
+PASS desktop 720x560 page=1 state=8: 403200 identical pixels
+PASS desktop 720x560 page=2 state=9: 403200 identical pixels
+PASS desktop 720x560 page=0 state=10: 403200 identical pixels
+PASS Android layout 390x844 page=0 state=0: 329160 identical pixels
+PASS Android layout 390x844 page=1 state=0: 329160 identical pixels
+PASS Android layout 390x844 page=2 state=0: 329160 identical pixels
+PASS Android layout 390x844 page=3 state=0: 329160 identical pixels
+PASS Android layout 390x844 page=4 state=0: 329160 identical pixels
+PASS Android layout 390x844 page=0 state=1: 329160 identical pixels
+PASS Android layout 390x844 page=0 state=2: 329160 identical pixels
+PASS Android layout 390x844 page=1 state=3: 329160 identical pixels
+PASS Android layout 390x844 page=0 state=4: 329160 identical pixels
+PASS Android layout 390x844 page=0 state=5: 329160 identical pixels
+PASS Android layout 390x844 page=2 state=6: 329160 identical pixels
+PASS Android layout 390x844 page=2 state=7: 329160 identical pixels
+PASS Android layout 390x844 page=1 state=8: 329160 identical pixels
+PASS Android layout 390x844 page=2 state=9: 329160 identical pixels
+PASS Android layout 390x844 page=0 state=10: 329160 identical pixels
+PASS Android layout 360x780 page=0 state=0: 280800 identical pixels
+PASS Android layout 360x780 page=1 state=0: 280800 identical pixels
+PASS Android layout 360x780 page=2 state=0: 280800 identical pixels
+PASS Android layout 360x780 page=3 state=0: 280800 identical pixels
+PASS Android layout 360x780 page=4 state=0: 280800 identical pixels
+PASS Android layout 360x780 page=0 state=1: 280800 identical pixels
+PASS Android layout 360x780 page=0 state=2: 280800 identical pixels
+PASS Android layout 360x780 page=1 state=3: 280800 identical pixels
+PASS Android layout 360x780 page=0 state=4: 280800 identical pixels
+PASS Android layout 360x780 page=0 state=5: 280800 identical pixels
+PASS Android layout 360x780 page=2 state=6: 280800 identical pixels
+PASS Android layout 360x780 page=2 state=7: 280800 identical pixels
+PASS Android layout 360x780 page=1 state=8: 280800 identical pixels
+PASS Android layout 360x780 page=2 state=9: 280800 identical pixels
+PASS Android layout 360x780 page=0 state=10: 280800 identical pixels
+PASS Android layout 844x390 page=0 state=0: 329160 identical pixels
+PASS Android layout 844x390 page=1 state=0: 329160 identical pixels
+PASS Android layout 844x390 page=2 state=0: 329160 identical pixels
+PASS Android layout 844x390 page=3 state=0: 329160 identical pixels
+PASS Android layout 844x390 page=4 state=0: 329160 identical pixels
+PASS Android layout 844x390 page=0 state=1: 329160 identical pixels
+PASS Android layout 844x390 page=0 state=2: 329160 identical pixels
+PASS Android layout 844x390 page=1 state=3: 329160 identical pixels
+PASS Android layout 844x390 page=0 state=4: 329160 identical pixels
+PASS Android layout 844x390 page=0 state=5: 329160 identical pixels
+PASS Android layout 844x390 page=2 state=6: 329160 identical pixels
+PASS Android layout 844x390 page=2 state=7: 329160 identical pixels
+PASS Android layout 844x390 page=1 state=8: 329160 identical pixels
+PASS Android layout 844x390 page=2 state=9: 329160 identical pixels
+PASS Android layout 844x390 page=0 state=10: 329160 identical pixels
+PASS Android layout 800x1200 page=0 state=0: 960000 identical pixels
+PASS Android layout 800x1200 page=1 state=0: 960000 identical pixels
+PASS Android layout 800x1200 page=2 state=0: 960000 identical pixels
+PASS Android layout 800x1200 page=3 state=0: 960000 identical pixels
+PASS Android layout 800x1200 page=4 state=0: 960000 identical pixels
+PASS Android layout 800x1200 page=0 state=1: 960000 identical pixels
+PASS Android layout 800x1200 page=0 state=2: 960000 identical pixels
+PASS Android layout 800x1200 page=1 state=3: 960000 identical pixels
+PASS Android layout 800x1200 page=0 state=4: 960000 identical pixels
+PASS Android layout 800x1200 page=0 state=5: 960000 identical pixels
+PASS Android layout 800x1200 page=2 state=6: 960000 identical pixels
+PASS Android layout 800x1200 page=2 state=7: 960000 identical pixels
+PASS Android layout 800x1200 page=1 state=8: 960000 identical pixels
+PASS Android layout 800x1200 page=2 state=9: 960000 identical pixels
+PASS Android layout 800x1200 page=0 state=10: 960000 identical pixels

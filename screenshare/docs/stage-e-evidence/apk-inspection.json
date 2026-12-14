@@ -1,0 +1,18 @@
+{
+  "apk_sha256": "785e05719c9e682b7d6acda44e122ce9f701fe3493a0571b74113501995f7ce9",
+  "apk_bytes": 99443507,
+  "variant": "unsigned verification APK; Rust dev profile; not a release",
+  "native_apk_sha256": "c39c8205654a5838cc4def7c435f4cdf78eabdf8831e97a53f21412652c0e669",
+  "native_input_sha256": "24cf56e3a8802b583caca32b6cebb6fbb7aed98597be97825c757babbd72475b",
+  "architecture": "ARM64",
+  "load_segment_alignments": [
+    16384,
+    16384,
+    16384,
+    16384
+  ],
+  "call_microphone_service_declarations": 1,
+  "exported": false,
+  "jni_owner_exports_present": true,
+  "device_execution": "NOT RUN"
+}

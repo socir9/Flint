@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"I:\\\\orbi chat\\\\screenshare\\\\target\\\\release\\\\orbitchat-release.exe\",\"verify-windows-file\",\"--config\",\"screenshare/update-core/update-trust.json\",\"--file\",\"screenshare/artifacts/release-0.2.0/windows-runtime/orbitchat-update.exe\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-10T22:03:03.218Z",
+  "finished": "2026-10-10T22:03:04.078Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

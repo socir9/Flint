@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"rustfmt\", \"--edition\", \"2021\", \"--check\", \"/workspace/OrbitChat/work/promote-c/preload_fragment.rs\"]",
+  "started": "2026-10-17T15:56:49.320735+00:00",
+  "finished": "2026-10-17T15:56:49.356332+00:00",
+  "duration_seconds": 0.032264,
+  "exitCode": 1,
+  "result": "FAIL",
+  "container_cpu": {
+    "limit": "200000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 54201,
+    "nr_periods_delta": 1,
+    "nr_throttled_delta": 1,
+    "throttled_usec_delta": 9447
+  }
+}

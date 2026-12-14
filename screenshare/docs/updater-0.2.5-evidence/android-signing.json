@@ -1,0 +1,16 @@
+{
+  "name": "android-signing",
+  "command": [
+    "pwsh",
+    "-NoProfile",
+    "-File",
+    ".codex/updater-server-task/sign-android.ps1"
+  ],
+  "platform": "Windows",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-11T21:05:25.393083+00:00",
+  "duration_seconds": 1.796,
+  "log": "android-signing.log"
+}

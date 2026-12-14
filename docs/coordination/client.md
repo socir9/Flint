@@ -1,318 +1,422 @@
 # Client coordination
 
-## 2026-07-13 — implementation kickoff
+## 2026-10-14 — Flint 0.2.22 publication and password policy
+
+Owner requested minimum 8 characters, normal PR/merge, production rollout and local
+EXE/tar.gz. PR184 includes PR183 GUI changes; merged normally to integration as
+52ad16f. Shared Windows/Android validator and backend/OpenAPI minimum agree at eight
+Unicode characters; bytes/username/session guards remain. Windows/Arch/Android
+builds, signatures, feed CAS, ten public file hashes and healthy API image-only
+rollout passed. Server client code was backed up locally and removed while retaining
+runtime packages, rollback, backend data, caches and evidence. Physical installed
+GUI/device acceptance and hosted Actions remain separate. [Delivery and exact Test
+Evidence](../../screenshare/docs/RELEASE_0.2.22.md).
+
+## 2026-10-14 — current Flint ZIP GUI integration
+
+Compared the verified 595-file archive (SHA256
+`927cfde76d3fb87fdad776161845ecac5c894d8d8646174817abe38b205fb19e`)
+with integration `bd83bf6`. Added desktop sidebar artwork, persisted message
+appearance/call card scaling, replies, scoped realtime typing/read receipts,
+unread badges, cached filtered avatars and proportional still-image cards.
+Android shares message/call behavior and retains native lifecycle/consent, Keystore,
+IME/safe-area layout and newer RTC/zoom implementations. No backend contract,
+server, feed, signer or release changes. The original dirty checkout is retained;
+implementation uses `feat/flint-gui-zip-integration` in a separate worktree.
+See [audit and Test Evidence](../../screenshare/docs/GUI_ZIP_INTEGRATION.md).
+
+## 2026-10-14 — screen receive latency
+
+Separate cancelled stats worker from video decoding; present fresh frames once at 16ms; downsample Android UI texture before readback; hide monitor placeholder over live frames. No backend/contract change. Physical controlled p95 decode availability 107ms (+/-34ms clock alignment), with 1500ms stats delay. [Evidence](../../screenshare/docs/SCREEN_LATENCY_REPAIR.md).
+
+## 2026-10-14 — Android portrait screen and fullscreen video
+
+Accepted rotated 4K within unchanged pixel budget; connected Android local preview to the actual published track and cancelled superseded consent work. Fullscreen video now fills the available viewport proportionally. Physical Android -> Windows: 182 frames at 1440x3120. No backend/contract change. [Evidence](../../screenshare/docs/SCREEN_FULLSCREEN_REPAIR.md).
+
+## 2026-10-14 — phone-verified point zoom and touch focus
+
+Preserved latest integration plus previous client fixes. Both viewers anchor zoom at the tap position and support pan/Fit; Android honors physical density and suppresses pointer-acquired focus outlines. No contract or backend change. Physical phone and bounded headless evidence: [ANDROID_POINT_ZOOM.md](../../screenshare/docs/ANDROID_POINT_ZOOM.md).
+
+## 2026-10-13 — local acceptance of PR 179
+
+Verified integration `5d4f510` with 13 focused Windows and 13 Linux regressions,
+ARM64/Kotlin/Java/APK compilation and the connected Samsung. Fixed Android Rust
+handling of denied/superseded microphone intents. Physical 4K pixels, EXIF rotation,
+selected input, receive-only join, tester shutdown and publish/mute/unmute passed;
+Windows received nonzero PCM from the phone. Original installed APK restored.
+No contract, backend, migration, production feed or GitHub CI change.
+See [local evidence and limits](../../screenshare/docs/PR179_LOCAL_VERIFICATION.md).
+
+## 2026-10-13 — resumable Flint transfers
+
+Shared Rust adapters add streamed S3 multipart for ordinary attachments >=16 MiB,
+private account/API/selection journals, confirmed-part resume, fresh URL retry,
+token renewal and authenticated asynchronous verification polling. Restart resume
+uses reselecting the same local file/target after sign-in. Large private downloads
+persist synced Range checkpoints and return only whole-hash verified unique files.
+Uploaded-original cache copying is limited to 64 MiB. Desktop/Android dependency
+locks include Content-MD5 transport integrity; no signer/updater/release change.
+
+Backend must be migrated through 20261013_0016 first. Old servers fall back to
+legacy transfer up to 5 GiB; larger files require protocol 2. Native Windows,
+Android and real 100 GB acceptance are separate from Linux headless evidence.
+See [protocol guide](../LARGE_FILE_TRANSFERS.md) and
+[verification](../verification/large-file-transfers-2026-10-13.md).
+
+## 2026-10-11 — frontend/backend integration audit
+
+Audit base: `integration` at `a497ca990af2f33ee5453a81f57dc6bb31d053ee`.
+Existing OpenAPI 0.8.0 and realtime v1 contracts remain compatible. Client
+adapters now renew rejected mutations, confirm logout revocation honestly,
+resolve compact edit events through canonical authorized message GET, restore
+server unread counts, apply peer presence without history reloads, coalesce
+resync requests and refresh after reconnect. Status selection sends existing
+presence commands (UI Offline maps to invisible); reconnect restores the selected
+status. Display-name writes are debounced and bound to the originating epoch.
+Native RTC exposes SDK reconnect/reconnected state without duplicating its retry
+mechanism. Tests include short-token expiry and parent-controlled disposable API
+restart; neither can target the default production endpoint.
+
+Evidence and remaining gaps: [audit report](../verification/integration-audit-2026-10-11.md).
+No deployment, production configuration, CI or public API change is included.
+
+## 2026-10-10 — local client replacement reset
+
+Owner requested removal of previous desktop code, dependencies, tests,
+packaging, updater/release tooling and client-only local outputs. This includes
+copies in `.worktrees/perf-native-release`, `.worktrees/release-0.1.14` and
+`.kilo/worktrees/grand-glockenspiel`; Git metadata and backend source remain.
+
+`client/` contains replacement instructions only. Technology and implementation
+are pending. [Integration guide](../NEW_CLIENT.md) uses unchanged OpenAPI 0.8.0,
+realtime v1 and permission contracts. No contract change is requested.
+Backend CI/tests remain; local shared test commands now run backend only.
+No push, deployment, published release or installed user profile was changed.
+
+[Reset Test Evidence](../verification/client-reset-2026-10-10.md).
+
+## 2026-10-10 — ScreenShare integration
+
+Client ownership now covers `screenshare/**`: supplied Rust/Slint UI, epoch-bound
+backend adapters, native LiveKit and relocated signed updater. Version 0.2.0,
+display name ScreenShare; backend API 0.8.0/events remain unchanged. No server,
+infra, deployment, backend CI or contract edits. Shared build/readme docs and
+headless client workflow point at the new client. Legacy package/process names
+are compatibility boundaries for already installed signed helpers.
+
+See [scope](../../screenshare/README.md), [plan](../superpowers/plans/2026-10-10-screenshare-integration.md)
+and [structured evidence](../verification/screenshare-integration-2026-10-10.md).
+
+## 2026-10-11 — native codec and P1 implementation branch
+
+`feat/native-codecs-p1`, based on `origin/integration` c27b8a6. Typed outgoing
+H.264/HEVC/AV1 selection reaches SDK `TrackPublishOptions`; VP9 preferences migrate
+to H.264, while receive interoperability stays intact. Native runtime capability
+checks and signed receiver declarations govern H.264 fallback. RTC statistics
+verify the actual encoder/codec; FFmpeg shutdown is awaited. Audio selection uses
+SDK device GUIDs. X11/Windows selectors and X11 window IDs are resolved at start.
+The UI consumes history cursors, reaction snapshots and all message attachments.
 
-### Current state
+This branch is a draft implementation, not acceptance of the complete P0/P1 goal.
+HEVC/GPU, Windows, hardware microphones/screens, sustained 120 FPS, adverse-network
+coverage, full MinIO uploads and actual Arch installation remain unverified or
+blocked. System audio and Wayland portal capture remain explicitly unavailable.
+Detailed changes, measurements, regressions and operator steps are in the
+[implementation report](../verification/native-codecs-p1-2026-10-11.md).
+
+
+## 2026-10-11 — Flint GUI update, 0.2.1
+
+Desktop-only three-way port from the supplied `flint-gui.zip`: preserve the
+existing authenticated backend adapters, vault/session boundaries, history,
+reactions, multiple attachments and native codec policy. Display branding is
+Flint; crate, installed executables, update trust and profile identities remain
+compatible. Chat timestamps use 24-hour `HH:MM`. Emoji use cached SVG artwork
+and a renamed outline fallback because the existing software renderer cannot
+render the supplied COLR glyphs. Editing focus, app volume and live settings
+sliders are connected; playback volume retains release-only updates.
+
+The server lacked the already-reviewed PR155 media request field and rejected
+the P1 client declaration. Only those two merged Python files were staged into
+an image derived from the actual running API, with its original image retained.
+Activation verified zero LiveKit participants, API readiness, the field's
+presence, and unchanged LiveKit/PostgreSQL/MinIO/Redis container IDs. No local
+backend, contracts, migrations, shared CI or production secrets are changed.
+
+Headless checks disable symbols/incremental copies and reuse caches; previews
+write no snapshots by default. GitHub Actions/CI are skipped at the owner's
+request. See [structured evidence](../verification/flint-ui-2026-10-11.md) for
+actual commands, failed intermediate attempts, platform limits and publication.
 
-- Branch/worktree: `agent/client` in `I:\\OrbitChat-client` (verified clean before changes).
-- Bootstrap commit: `959fbe0`.
-- Backend coordination contains no published implementation or contract readiness notes yet.
-- The shared OpenAPI document currently defines only liveness/readiness and a minimal access-token response. The realtime contract defines only the version-1 envelope.
-- Development proceeds against portable TypeScript domain types plus deterministic mock adapters. No mock-only endpoint or event will be represented as backend-complete.
 
-### Milestones
+## 2026-10-11 — Flint Android and palette update, 0.2.2
 
-| Milestone | Planned client scope                                                                                                   | Initial status |
-| --------- | ---------------------------------------------------------------------------------------------------------------------- | -------------- |
-| M0        | Secure Electron main/preload/renderer boundary, design system, routing, adapters, validation, test tooling, Docker E2E | In progress    |
-| M1        | Authentication, session restoration, relationships, profiles, settings                                                 | Planned        |
-| M2        | Servers, channels, virtualized messaging, typed realtime/reconnect                                                     | Planned        |
-| M3        | Attachments, native dialog boundaries, upload queue, voice messages                                                    | Planned        |
-| M4        | Lazy LiveKit media adapter, device UI, video, screen share, synthetic color fixture                                    | Planned        |
-| M5        | Accessibility/performance hardening, CI, Windows/Linux packaging and final handoff                                     | Planned        |
+Owner explicitly enables Android and connected-phone acceptance. Client ownership
+includes `screenshare/android/**`. Supplied phone UI uses the existing production
+Rust adapters, Android Keystore and native Android LiveKit bridge. Desktop adds
+supplied custom palettes; 24-hour time is retained and Android uses local time.
+No backend/contract/infra or hosted-CI change; shared legacy profile/update names
+stay compatible. ARM64 APK has its own stable signer and HTTPS update path.
+
+[Structured evidence](../verification/flint-mobile-ui-2026-10-11.md) records actual
+Windows/Linux/phone results, retained failures, bounded storage and remaining
+physical/background/encoder acceptance. GitHub Actions/CI are skipped as requested.
+
+
+## 2026-10-11 — Flint system application name, native 0.2.3
+
+Client-owned packaging restores the reviewed signed Inno wrapper with Flint
+Start menu/Installed Apps display names, static-CRT helper and current logo.
+Verified updater metadata migrates the legacy display name, preserving exact
+root/publisher/uninstaller checks. Windows PE product and portable Flint.exe are
+Flint; Arch search metadata is explicit. Local existing shortcut renamed without
+stopping its process. Existing signed Android 0.2.2 already labels itself Flint
+and uses the normal production HTTPS API. No backend/contracts/CI edits.
 
-### Architectural assumptions
+See [structured evidence](../verification/flint-system-name-2026-10-11.md).
 
-- Electron main, preload, renderer, portable domain, and adapter implementations remain separate. Renderer code never imports Electron or Node built-ins.
-- Persistent refresh/session material is an opaque main-process concern. The renderer may request session operations but cannot read persistent token values.
-- REST uses `/api/v1`; realtime uses the version-1 envelope, monotonic sequence cursor, event-ID deduplication, acknowledgements, and explicit resync on gaps.
-- Transport interfaces are implemented by deterministic mocks first. Real REST/WebSocket adapters validate unknown input with Zod and can be enabled only once matching contracts exist.
-- React Router provides desktop route/state navigation, TanStack Query owns remote server state, Zustand owns small ephemeral UI state, and TanStack Virtual bounds long-list rendering.
-- LiveKit remains behind a dynamically imported media adapter. Token acquisition is an API concern; LiveKit API secrets never enter the client.
-- Android is deferred. Domain models, validation, realtime sequencing, and adapter interfaces avoid React DOM and Electron dependencies so a later mobile client can reuse them.
-- npm is used because it is installed by bootstrap; exact dependency versions and `package-lock.json` are committed.
+## 2026-10-11 — bounded Flint UI/session polish, 0.2.4
 
-### Visual direction
+Retain the supplied Flint GUI and existing authenticated backend adapters.
+Fix login checkbox, message action spacing, sticky chat/history anchoring,
+software-rendered circular profile assets, Settings overlap/access and excessive
+wheel amplification. Temporary keyring/network failures no longer erase the
+nonsecret restoration marker. Secure vault/backend validation remain unchanged;
+GNOME Keyring is an optional Arch dependency. No backend/contracts/Android changes.
 
-OrbitChat uses an original “quiet orbital workspace” identity: deep ink/navy foundations, soft mineral surfaces, a configurable aurora accent, asymmetric circular status motifs, restrained depth, and compact but breathable typography. The layout uses a slim destination rail, a wider contextual navigator, a flexible workspace, and an optional details panel without reproducing Discord measurements, artwork, branding, or proprietary interaction details. Light/dark/high-contrast-aware tokens, visible focus rings, semantic status labels, scalable type, and reduced-motion overrides are design-system requirements.
+See [structured evidence](../verification/flint-ui-session-2026-10-11.md) and
+[operator instructions](../../screenshare/docs/UI_SESSION_UPDATE.md).
 
-### Contract gaps
+## 2026-10-11 — Android UI polish, 0.2.4
 
-All material client workflows are blocked from real-adapter integration by missing request/response/event schemas. Detailed requests CR-001 through CR-009 are recorded in `docs/coordination/client-contract-requests.md`. Until the backend answers them, deterministic mock fixtures are authoritative only for UI development and tests.
+Port desktop UI/session fixes while retaining the supplied phone layout, touch
+gestures and system/IME insets. Mobile at-bottom publishes explicit changes to
+avoid its parent two-way default masking the real scroll position. Android
+Keystore and production shared adapters remain unchanged. Separate compile-time
+phone preview has synthetic data, distinct package/files/JNI and no backend Hub.
+Final signed APK installed on the connected Samsung; visual checks only.
 
-### Test plan
+See [structured evidence](../verification/flint-android-ui-2026-10-11.md).
+No desktop/backend/contracts/infra/production feed change.
 
-- Unit: validation, sequence/dedup/gap handling, retry timing, optimistic reconciliation, unread, permissions, upload queue, recording/media/screen-share state, IPC payloads, token boundary, utilities.
-- Component: auth, relationships, navigation, timeline/composer, reactions/replies, uploads/recording/playback, media controls, settings, empty/error/offline states.
-- Accessibility: axe automation, keyboard route/dialog/menu tests, focus restoration, live-region assertions, reduced-motion and text-scale checks.
-- Renderer E2E: Playwright Chromium headless with deterministic mock transport and failure artifacts.
-- Electron security/E2E: hidden Electron only with `CI=1`, `ELECTRON_TEST_MODE=1`, `PLAYWRIGHT_HTML_OPEN=never`; full Linux run only inside Xvfb Docker.
-- Packaging: Windows NSIS and Linux AppImage/deb build/smoke metadata in CI; checksums uploaded. No signing credentials are stored in Git.
-- Coverage: 100% branch coverage gates for critical sequencing/dedup/reconnect/optimistic/IPC/token modules and at least 85% statements/branches/functions/lines for client business logic.
+## 2026-10-11 - Flint Arch identity
 
-### Platform and delivery risks
+Package flint-chat, command flint, menu Flint. Official numerical flint stays
+independent. Known-name helper migration/rollback and bounded archive validation
+retain compatibility/profile identities. Real owned pacman fixture passed.
+One manual name transition; existing signed 0.2.4 feed retained.
+[Evidence](../verification/flint-arch-name-2026-10-11.md).
 
-- No Git remote is configured, so no draft PR can currently be inspected or updated and nothing can be pushed.
-- Windows GUI/media execution is prohibited in the active desktop session. Windows packaging can be built headlessly; GUI/media verification requires GitHub-hosted or dedicated VM execution.
-- Linux Electron E2E depends on Docker image build/pull availability and runs under Xvfb with no host X11, Wayland, PipeWire, PulseAudio, camera, sound, USB, or Docker socket mounts.
-- System-audio capture is runtime/platform/session dependent. Video screen sharing must continue when audio is unavailable; UI reports audio active only after an actual audio track is published.
-- X11/Wayland/PipeWire behavior and distribution runtime compatibility require CI/container evidence; support will be reported only for exact environments executed.
-- Real registration, messaging, upload, realtime, LiveKit, and invitation integration cannot be claimed until backend contracts and services are available.
+## 2026-10-11 — Uploaded Flint ZIP UI parity
 
-### Dependency and packaging decision
+Restored desktop/Android reference UI while retaining production adapters and contracts.
+90 layout comparisons, 120 native regressions and isolated real API/chat adapter
+scenario passed on Linux. Windows and physical Android remain unverified.
+[Structured evidence](../../screenshare/docs/FLINT_ZIP_PARITY.md).
 
-An architecture spike compared Electron Forge with electron-builder against required Windows NSIS plus Linux AppImage and deb outputs. electron-builder is selected because it directly supports the required target set, explicit artifact naming, desktop metadata, signing-ready configuration, and `publish: never`. Electron Forge remains a sound general choice but would require an additional AppImage path for this product. Evidence and trade-offs are recorded in `client/docs/adr/001-packaging.md`.
+## 2026-10-11 — Native media previews, microphone check and profile gradients
 
-### Verification ledger
+Received attachments are categorized from their filenames before private download,
+and recognized media suffixes survive cache creation. The new shared
+`chat-preview-attachment(int)` Slint callback fetches previews separately from Save;
+small supported media preloads in the active chat. Desktop and Android UI bindings
+match the shared Rust adapter. Chat headers resolve both authors' usernames.
+Desktop microphone testing uses selected-input FFmpeg PCM, a visible RMS meter and
+windowless ffplay monitoring with cancellation/timeout cleanup. Software profile
+pill backgrounds and palette swatches use alpha masks for rounded gradients.
 
-No milestone test result is recorded at kickoff. Results are added only after commands execute and exit successfully; failures and unexecuted platform scenarios remain explicit.
+[Structured local evidence](../../screenshare/docs/MEDIA_PROFILE_FIXES.md) records
+native checks, synthetic media tests, rendered UI checks and unavailable Windows,
+physical microphone and Android APK coverage.
 
-## M0 — secure shell and design system complete (2026-07-13)
+## 2026-10-12 — Android UI and attachment actions 0.2.8
 
-### Commit and completed scope
+Bounded dialogs and compact navigation remain usable with a reduced viewport.
+Media overlays take pointer precedence; existing download callbacks are now wired
+on Android, and downloaded manual previews open without an extra tap. Playback
+reset and stable chat rows prevent stale overlays and lost pointer actions. No
+backend contract changes. [Structured evidence](../../screenshare/docs/ANDROID_UI_0.2.8.md)
+records the failing baseline, short authorized headless review and APK build/signing.
+Physical Android and desktop Windows/Linux tests are NOT RUN.
 
-- Feature commit: `019b426264fb16fae324aadbad4d54e4a5ebbd40` (`feat(shell): add secure electron client foundation`).
-- Screens/states: startup, recovery boundary, responsive foundation/welcome view, dark/light theme bridge, reduced-motion hook, and narrow-mode layout.
-- Design system: quiet-orbital identity, original generated icon family, tokenized ink/mineral surfaces, four accent presets, text scaling, semantic focus states, responsive spacing/type, and OS plus in-app reduced-motion overrides.
-- Architecture: strict main/preload/renderer separation; frozen named preload API; Zod payload validation; deterministic native test adapters; portable platform types; React Router/Query/Zustand foundation; Vite split renderer/preload builds; exact npm lockfile.
-- Electron security: `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, `webSecurity: true`, insecure content disabled, CSP without inline/eval permissions, packaged-file/hash-aware sender validation, blocked navigation/new windows/webviews, HTTPS origin allowlist, test/production devtools policy, packaged remote-debugging rejection, OS-protected token vault, and no renderer refresh-token read method.
-- Native boundaries: opaque file handles with bounded chunk reads, safe save payloads, suppressed test notifications/external links, deterministic screen sources, and no renderer paths/filesystem APIs.
-- Packaging spike/config: electron-builder 26.15.3 selected; deterministic icons and Windows NSIS/Linux AppImage+deb configuration added. No publisher/updater is enabled.
+## 2026-10-12 — Windows/Linux attachment previews, 0.2.7
 
-### API assumptions and contract requests
+Client-owned draft/message attachment cards retain previews during upload, cache completed outgoing media only after size/hash verification, and open/play verified downloads after an explicit click. Background preload does not save or play. Additional attachments have index-aware preview/download callbacks; shared Android declarations retain the adapter ABI, with Android publication unchanged at 0.2.6. Backend/contracts unchanged. Tests skipped at the owner's request; see screenshare/docs/ATTACHMENT_PREVIEWS.md and its process evidence.
 
-- No new backend capability is claimed. The real adapter remains blocked by CR-001 through CR-009 in `client-contract-requests.md`.
-- M0 consumes only the shared architecture constraints; deterministic browser/Electron platform adapters are used in all executed UI/E2E flows.
-- Backend coordination still contains no contract-ready response as of this milestone.
+## 2026-10-12 — preserve attachment presses during refresh, 0.2.8
 
-### Exact verification
+A bounded headless reproduction confirmed that progress-triggered ModelRc replacement swallowed an attachment mouse release. Client message, nested attachment/reaction, thumbnail and draft models now update in place when identity is unchanged; a conversation/order change still cancels the press. Old-chat preload attempts reset on conversation changes. Read-only backend inspection found all 15 ready attachment objects present with matching sizes and populated checksums; no backend/contract changes are needed for this defect. The owner authorized only the focused click/decode probe. See screenshare/docs/MEDIA_PREVIEW_REPAIR.md for retained red/green receipts and platform limits.
 
-All commands ran from `client/`; environment variables were set to `CI=1`, `ELECTRON_TEST_MODE=1`, and `PLAYWRIGHT_HTML_OPEN=never` for Playwright/Electron execution.
+## 2026-10-12 — issue 167: current native call paths
 
-| Command                                                                                                                                         | Result                                                                                                                                                                                    |
-| ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm run format:check`                                                                                                                          | PASS, 0 formatting findings                                                                                                                                                               |
-| `npm run lint`                                                                                                                                  | PASS, 0 ESLint errors/warnings                                                                                                                                                            |
-| `npm run typecheck`                                                                                                                             | PASS, renderer and Electron TypeScript projects exited 0                                                                                                                                  |
-| `npm run test:coverage`                                                                                                                         | PASS, 6 files / 33 tests passed, 0 failed; statements 91/91, branches 47/47, functions 42/42, lines 81/81 (100% measured M0 business logic)                                               |
-| `npm run test:e2e:renderer`                                                                                                                     | PASS, 2 passed / 0 failed in headless Chromium; responsive render, console cleanliness, keyboard focus, reduced motion                                                                    |
-| `docker build --file Dockerfile.e2e --tag orbitchat-client-e2e:m0 .`                                                                            | PASS; image ID `sha256:29e92e4dbc52df76b0031cbdd419d01b55bcb8d32adf8d11185e72dc6003eddb`, 927,655,284 bytes                                                                               |
-| `docker create --name orbitchat-client-e2e-m0 --cap-add=SYS_ADMIN orbitchat-client-e2e:m0` then `docker start --attach orbitchat-client-e2e-m0` | PASS, 1 Electron test passed / 0 failed; hidden secure startup, preload surface, fake native file/screen/notification adapters, clean close                                               |
-| `npm run pack`                                                                                                                                  | PASS; Windows x64 unpacked package created headlessly; `release/win-unpacked/OrbitChat.exe` 225,448,960 bytes, SHA-256 `25D6BCB8B7855434CC77956EEC57FD7669A280AD052734E14D7F19AADAB54162` |
-| `npm audit --omit=dev --audit-level=high` and `npm audit --audit-level=high`                                                                    | PASS, 0 reported vulnerabilities in each run                                                                                                                                              |
+The retired TypeScript audit was mapped to Rust/Slint. Compose development media
+origin, incoming invitation delivery/notification/consent and receive mute routing
+were repaired; settings navigation remains session-preserving. Physical Android
+preview exposed and verified a viewport-inset fix. No production feed/deployment
+was changed. [Structured evidence](../../screenshare/docs/ISSUE_167.md) separates
+headless regressions, physical synthetic UI and unavailable real-media acceptance.
 
-Final automated assertion count: 36 passed, 0 failed (33 Vitest + 2 renderer E2E + 1 Electron E2E). The coverage report is scoped to exported/pure M0 business logic; Electron platform glue is covered by security/source assertions and container E2E rather than manufactured branch coverage.
+## 2026-10-12 — Windows/Linux audio and diagnostics, 0.2.9
 
-### Artifacts inspected
+Two distinct native OS peers reproduced a UI-thread mute panic after successful
+bidirectional PCM. SDK controls now enter their owning Tokio context; receiver
+diagnostics use live publication mute state. Real SFU tests passed both directions,
+independent screen audio, mute/unmute, close/webhook/rejoin and stale-frame guards.
+Bounded private JSONL adds connection/audio diagnostics without payloads or tokens.
+[Structured evidence](../../screenshare/docs/CROSS_PLATFORM_AUDIO_0.2.9.md).
 
-- Successful responsive screenshot: `client/artifacts/screenshots/m0-foundation.png` (800×720 full page; inspected).
-- Successful Electron HTML report/main log: `client/artifacts/docker-m0-success/electron-e2e/` (main log empty, clean exit; inspected).
-- Coverage HTML/LCOV/summary: `client/artifacts/coverage/`.
-- Preserved diagnostic artifacts: `client/artifacts/docker-m0-failure/`, `docker-m0-window-failure/`, `docker-m0-mainlog-failure/`, `docker-m0-dbus-failure/`, `docker-m0-pref-failure/`, and `docker-m0-ipc-failure/`. These captured the Electron 43 binary-cache requirement, setuid sandbox permissions, D-Bus/Xvfb startup, early page-observation ordering, runtime preference omission, and HashRouter sender-fragment defect. Each relevant context/screenshot/log was inspected before the correction.
-- Artifacts are intentionally ignored by Git and remain local to this worktree.
 
-### Docker and platform limitations
+## 2026-10-12 — friends, public profiles and media 0.2.10
 
-- Docker base `node:22.16.0-bookworm-slim@sha256:048ed02c5fd52e86fda6fbd2f6a76cf0d4492fd6c6fee9e2c463ed5108da0e34` was verified through Docker Hub MCP. Runtime is non-root, Xvfb 1920×1080×24, D-Bus session, C.UTF-8/UTC, deterministic Noto fonts, and a root-owned mode-4755 Chromium sandbox helper.
-- The M0 run used `--cap-add=SYS_ADMIN` while the sandbox setup was being established. The final M5 image passed the same hidden Electron flow without that capability, so it has been removed from the documented command and CI. No run uses `--no-sandbox`, `--privileged`, host display/audio/media/device mounts, or the Docker socket.
-- Windows unpacked packaging passed on the host without running the GUI. The NSIS installer, Linux packages, signing, Windows GUI/media, Linux media, and distribution compatibility remain M5/unverified.
-- No camera, microphone, screen, system audio, notification, external URL, or native host dialog was accessed during tests. M0 screen/file values were deterministic fakes.
+Fixed shared user search query, added session-safe profile appearance/image sharing and viewer, improved old/large photo and video previews, removed white swatch outline and reduced microphone-test buffering. Backend contract request and separate owner implementation retained. See [evidence](../../screenshare/docs/SOCIAL_MEDIA_0.2.10.md).
 
-### Installed skills and MCP use
 
-- No external skill was installed.
-- Context7 MCP supplied current official Electron, electron-builder, LiveKit client, and Playwright documentation. Docker Hub MCP verified the exact Node base tag/digest. No dynamic MCP server/profile or GitHub write was used; no Git remote/draft PR exists.
+## 2026-10-13 — DDNS/media/Android/profile persistence candidate
 
-## M1–M5 — mock-first desktop MVP and release preparation (2026-07-13)
+Prepared on `fix/ddns-media-android-profiles` from `integration`; see [candidate behavior and Test Evidence](../verification/ddns-media-android-profiles-2026-10-13.md). Public LiveKit production configuration rejects fixed-IP signaling endpoints. Client changes retain own profile images in the account data directory, improve chat image previews, and continue Android calls after microphone consent with low-latency WebRTC audio. No HTTP/realtime schema, authorization, storage data or migration changes. Executor startup failed; compilation, local tests, physical acceptance and production deployment are **NOT RUN**. Merge/release remains pending verification.
 
-### Milestone status and commits
 
-- Implementation commit: `a7bdf03974486aaa8c421efdf6c0cc425130f125` (`feat(client): deliver mock-first desktop MVP`).
-- Verification/CI commit: `a347c3af456ed593197a009583f8521cfb34020b` (`test(client): cover desktop workflows and release gates`).
-- Performance commit: `8d1b078b15581d699e026d2a95393a8d3d70e3e5` (`perf(client): lazy-load settings and media routes`).
-- M1, M2, and M3 client behavior is complete against typed deterministic adapters. Real backend integration remains blocked by CR-001 through CR-005 and CR-007 through CR-009.
-- M4 production LiveKit/media-device code, device lifecycle, screen-source boundary, and video-only fallback are implemented and unit-tested. A real room, real devices, Windows loopback audio, and physical-compositor capture were not executed; CR-006 remains open.
-- M5 local quality, accessibility automation, performance measurement, Windows package build, Linux container package build, and isolated Electron E2E are complete. Remote GitHub Actions, signing, and dedicated-VM GUI/media validation remain unexecuted.
-- Android remains deferred. Portable domain, validation, realtime, and adapter contracts have no React DOM/Electron imports; Electron and LiveKit platform glue is isolated.
+### Follow-up: explicit merge without GitHub CI
 
-### Completed screens and behavior
+User authorized merge to `integration` and requested no GitHub CI. Follow-up fixes cover native Android original-image decoding, actual microphone input selection, mute before initial publication, and ordered/cancelled avatar changes with stale-download rejection. Internal own-profile events now include image-intent revisions; no HTTP/realtime contract or migration changes. All intended local checks remain **NOT RUN** because the managed executor failed before exposing a shell. See the same verification report. Subsequent commits and the merge use `[skip ci]`; no runtime success or release acceptance is claimed.
 
-All 30 planned screen/state surfaces exist in the deterministic client: startup/recovery; login; registration; friends; incoming requests; outgoing requests; user search; direct conversation; server list; server creation; invitation join; channel list; text channel; voice lobby/channel; video grid; screen-share focus; profile popover; member panel; message context menu; upload queue; voice recorder; connection-loss state; reconnection state; account/profile settings; appearance; accessibility; audio; video; notifications; and about/version.
 
-Messaging includes bounded virtual rendering, cursor-style older-history insertion with scroll anchoring, jump-to-latest/unread/date grouping, replies, reactions, mentions, edited/deleted states, attachment/audio tiles, optimistic nonce reconciliation, failed retry, copy/edit/delete actions, throttled typing, drag/drop and paste images, upload cancellation/retry, and deterministic voice recording/preview/playback. The typed realtime client validates envelope versions, tracks sequence/stream state, suppresses duplicate event IDs, requests resync on gaps, uses bounded exponential reconnect with jitter, supports cancellation/clean close, and does not log credentials.
+2026-10-14: Android video color/FPS/JNI repair on fix/android-video-codecs-color-stability; evidence screenshare/docs/ANDROID_VIDEO_REPAIR.md. No backend contract change.
 
-The media UI includes join/leave, mute, deafen, camera publication state, participant/quality/active-speaker states, device selection, browser microphone meter and camera preview boundaries, lazy LiveKit loading, track attachment/disposal, source-selected screen sharing, quality/frame-rate choices, focus mode, and truthful system-audio state. The deterministic adapters simulate latency, injected failure, permission denial, reconnect, duplicate events, fake devices, and color bars without touching host devices.
+2026-10-14: System playback sharing repaired for Android/Windows, existing capture setting and RTC grant retained. Android SDK mixed input documented in screenshare/docs/STREAM_AUDIO_REPAIR.md; no backend contract change.
 
-### Design, accessibility, and performance
+2026-10-14: Gallery stream verification exposed late desktop output activation; platform output now acquired before subscription. Android hardware encoder selection, preview cadence/background gates and numeric capture diagnostics; no backend contract change. See screenshare/docs/GALLERY_STREAM_REPAIR.md.
 
-- Original quiet-orbital visual system: calm ink/mineral dark default, light mode, four accents, consistent radii/spacing/type tokens, restrained surface depth, status shapes plus labels, and no copied branding/artwork/layout measurements.
-- Responsive rail/sidebar/workspace/member composition supports 720×560 minimum window sizing, high-DPI scaling through relative tokens, a narrow keyboard-operated sidebar drawer, and text scaling from 90% to 120%.
-- Semantic controls/landmarks, labeled status/media actions, visible high-contrast focus, focus trapping/restoration for dialogs and popovers, live-region connection announcements, non-color status cues, accessible upload/recording progress, OS and in-app reduced motion, and extra-contrast mode are implemented. Axe automation and keyboard E2E passed; a real screen reader was not executed.
-- Message and member lists are virtualized; media, calls, settings, conversations, and friends are route-lazy; stale requests/recording streams/tracks are cancelled or disposed; realtime avoids polling. The final default renderer JavaScript is 418.26 kB minified / 134.09 kB gzip plus 56.45 kB / 10.95 kB gzip CSS. React is the largest default chunk at 231.99 kB / 74.24 kB gzip; the initial workspace route is 23.05 kB / 6.84 kB gzip, settings 17.40 kB / 5.55 kB gzip, and call UI 13.74 kB / 4.33 kB gzip. The optional lazy LiveKit chunk is 507.94 kB / 131.97 kB gzip and absent from the default build. Real-device CPU/memory/startup profiling remains unexecuted.
-
-### Electron security and native boundaries
-
-- `contextIsolation: true`, `nodeIntegration: false`, renderer `sandbox: true`, `webSecurity: true`, insecure mixed content disabled, production/test devtools disabled, packaged remote-debugging arguments rejected, and a restrictive CSP without `unsafe-eval` or `unsafe-inline` script.
-- Navigation/new-window/webview creation is denied unless an HTTPS external URL matches the explicit allowlist; even allowed external links are opened only by the main-process adapter and are suppressed in test mode.
-- Every IPC request is Zod-validated and sender/main-frame checked. The frozen preload surface exposes ten named operations only and never exposes `ipcRenderer`, a generic invoke/send primitive, paths, filesystem APIs, or refresh-token plaintext.
-- Persistent refresh material is encrypted with Electron `safeStorage` and persisted by the main process. Renderer access is limited to status/store/clear semantics.
-- File selection returns opaque, expiring handles; bounded chunks cross IPC; save names/bytes are validated; downloads never auto-open or execute. Screen selections are source-validated, bound to the requesting webContents, expire after 30 seconds, and require a trusted main frame plus user gesture.
-- Test mode creates `show:false` windows and never calls `show()`, suppresses notifications/external URLs, uses fake dialogs/files/screen sources/devices, disables sounds/updater UI, and closes the Electron process cleanly.
-
-### Final exact verification ledger
-
-The following final commands exited 0 from `client/`. Playwright/Electron commands used `CI=1`, `ELECTRON_TEST_MODE=1`, and `PLAYWRIGHT_HTML_OPEN=never`.
-
-| Command                                                                                                                            | Final result                                                                                                 |
-| ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `npm run format:check`                                                                                                             | PASS; all tracked client files matched Prettier                                                              |
-| `npm run lint`                                                                                                                     | PASS; 0 ESLint errors or warnings                                                                            |
-| `npm run typecheck`                                                                                                                | PASS; renderer and Electron TypeScript projects                                                              |
-| `npm audit --audit-level=high`                                                                                                     | PASS; 0 vulnerabilities reported                                                                             |
-| `npm run test:unit`                                                                                                                | PASS; 6 files, 44 passed, 0 failed                                                                           |
-| `npm run test:component`                                                                                                           | PASS; 2 files, 8 passed, 0 failed                                                                            |
-| `npm run test:a11y`                                                                                                                | PASS; 2 files, 4 passed, 0 failed                                                                            |
-| `npm run test:security`                                                                                                            | PASS; 3 files, 26 passed, 0 failed                                                                           |
-| `npm run test:coverage`                                                                                                            | PASS; 13 files, 82 passed, 0 failed                                                                          |
-| `npm run test:e2e:renderer`                                                                                                        | PASS; 5 passed, 0 failed in headless Chromium (7.1 s)                                                        |
-| `npm run build`                                                                                                                    | PASS; default production renderer/main/preload build                                                         |
-| `$env:VITE_MEDIA_ADAPTER='livekit'; npm run build:renderer`                                                                        | PASS; real media adapter and lazy LiveKit chunk built; Vite reported the expected >500 kB lazy-chunk warning |
-| `npm run dist:win`                                                                                                                 | PASS; unsigned Windows x64 NSIS installer plus unpacked ASAR produced (49.5 s)                               |
-| `npm run dist:linux` in `orbitchat-client-e2e:m5g`                                                                                 | PASS; AppImage and deb produced; metadata, ASAR, desktop entry, and checksums inspected                      |
-| `docker create --name orbitchat-client-e2e-final orbitchat-client-e2e:m5g` then `docker start --attach orbitchat-client-e2e-final` | PASS; 1 Electron E2E passed, 0 failed in Xvfb (30.1 s), without extra capability                             |
-
-The distinct final automated assertion count is 88 passed / 0 failed: 82 Vitest assertions, 5 renderer E2E workflows, and 1 Electron E2E workflow. Coverage is statements 96.17% (1082/1125), branches 88.83% (565/636), functions 96.67% (320/331), and lines 98.37% (971/987). Focused sequence/deduplication, reconnect timing, optimistic reconciliation, shared IPC validation, token vault, and shared validation modules each have 100% branch coverage. Platform-specific browser/Electron glue is verified by focused source/security tests and hidden process E2E rather than artificial branch coverage.
-
-### Package and artifact evidence
-
-- Windows: `client/release/OrbitChat-0.1.0-win-x64.exe`, 105,741,639 bytes, SHA-256 `67233206DC5520FE9DD347889F57E65CE97F4232465F1671DA7D0995A6ED00BE`; Authenticode status `NotSigned`; unpacked executable and `resources/app.asar` present. The artifact was never launched.
-- Linux: `client/artifacts/linux-package-final-20260713/OrbitChat-0.1.0-linux-x86_64.AppImage`, 128,034,681 bytes, SHA-256 `c1f0dccd8db372b3a34d8d72b0519a7791c27ce76290e7243b931f5b850b0e29`; deb 104,612,648 bytes, SHA-256 `2bcb0d7f29c342e63bf3d2aa229ae8d0a0165ac6668ea1de6dc62d58216862b1`. The AppImage extracted with `Exec=AppRun %U`, no unconditional `--no-sandbox`, ASAR present; deb metadata/content passed inspection.
-- Final Electron evidence: `client/artifacts/docker-electron-final-20260713/electron-e2e/`; Docker image `sha256:82d6e29edb326f2982d8f34890bac1137499f2a68a8a7ad3a36350f6b152435b`, 933,891,985 bytes.
-- Successful screen captures: `client/artifacts/screenshots/m1-friends.png`, `m2-direct-message.png`, `m2-text-channel.png`, `m4-call-grid.png`, `m5-appearance-light.png`, and `m5-narrow-desktop.png`; each was visually inspected.
-- Final color evidence: `screen-source-color-bars.png` and `screen-received-color-bars.png` under the final Electron result directory. Both were visually inspected; dimensions and seven representative regions passed automated tolerance checks, with no blank/black-only frame, obvious RGB swap, or grayscale conversion.
-- Coverage/report paths: `client/artifacts/coverage/`, `client/artifacts/renderer-e2e/report/`, and the final Electron `report/`. Successful runs retain screenshots/reports but not traces under the configured failure-only trace policy. The inspected initial color-regression trace is at `client/artifacts/docker-electron-m5-20260713/electron-e2e/results/secure-startup-starts-a-hi-5fe79-terministic-native-adapters/trace.zip`.
-- Preserved inspected diagnostics include the initial renderer switch/narrow-layout failures; the color-bar CSS regression in `docker-electron-m5-20260713`; and Linux package metadata, `xz`, and `ar` failures in `linux-package-failed-20260713`, `linux-package-xz-failed-20260713`, and `linux-package-ar-failed-20260713`. All corresponding causes were corrected before the final runs.
-
-### Platform, contract, and delivery limitations
-
-- Verified Linux GUI execution is Debian 12 container + Xvfb only. The AppImage/deb were structurally inspected, not launched on a physical distro. Ubuntu 24.04 is configured in CI but has not executed remotely. No broad distribution claim is made.
-- Windows packaging passed; Windows GUI, notifications, dialogs, camera, microphone, screen capture, loopback/system audio, installer UI, Start-menu entry, and uninstaller were not executed. The package is unsigned.
-- X11 evidence is synthetic Xvfb only. Wayland and PipeWire were not mounted or executed. Linux system audio is intentionally unavailable and shares video only. Windows audio loopback is implemented but unverified and is never shown active unless an audio track is actually published.
-- LiveKit room state/track publication/disposal and browser device services passed deterministic driver/unit tests, and the production adapter built. No real LiveKit service or remote track, camera, microphone, or device disappearance scenario was executed.
-- This statement was true at the M5 handoff commit. The later integration merge supplies backend M1–M3 contracts for CR-001–CR-004 and CR-007–CR-009; see the post-merge checkpoint below. CR-005 uploads and CR-006 media authorization remain open.
-- CI jobs are committed and required failures propagate, but GitHub Actions has not run. There is no Git remote, draft PR, or authorization/path to push; no PR was inspected or updated.
-- AppImage uses static toolset `1.0.3` and does not force-disable Chromium sandboxing. Runtime sandbox support still depends on target-kernel user namespaces.
-- No external skills were installed. Context7 MCP was used for current Electron/electron-builder/LiveKit/Playwright guidance, Docker Hub MCP verified the pinned Node base, and official electron-builder web documentation verified the static AppImage toolset. GitHub and Playwright MCP were not used; reproducible Playwright CLI suites supplied the test evidence.
-
-The client branch is ready for review as a deterministic desktop MVP and integration scaffold, but the full product definition of done is not met until real adapters/cross-service acceptance, uploads, media authorization, a real LiveKit environment, remote CI, signing, and dedicated Windows/Linux real-device checks above are completed.
-
-## Post-handoff integration merge — 2026-07-13
-
-- Merged `integration` commit `30eb91d151766ffcf70f161e75f6d6e8ee55fc55` into `agent/client` in merge commit `e029364b7f9d149a223c4746148a7ecff210aaf5` using Git's `ort` strategy. There were no conflicts and no client-owned source file changed in the merge.
-- The merge added OpenAPI `0.4.0`, canonical version-1 realtime client/error/envelope schemas, and backend M1–M3 implementation/coordination. CR-001–CR-004 and CR-007–CR-009 are now substantially answered, subject to the endpoint/event mappings recorded in `client-contract-requests.md`; CR-005 uploads and CR-006 media tokens remain open.
-- The renderer still selects deterministic domain/realtime adapters by default. No real HTTP/WebSocket adapter or cross-service client E2E was added or claimed by this synchronization step.
-- Integration coordination marks its M3 checkpoint unstable because an intermittent asyncpg connection-lifecycle teardown error made targeted backend acceptance runs non-deterministically exit `1`, despite later full suites passing. Client real-adapter acceptance should wait for a stable integration checkpoint or explicitly reproduce and account for that defect.
-
-### Post-merge client verification
-
-All commands ran after the merge and exited `0`:
-
-| Command                                                        | Result                                                                                         |
-| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `npm run format:check`                                         | PASS                                                                                           |
-| `npm run lint`                                                 | PASS, 0 warnings/errors                                                                        |
-| `npm run typecheck`                                            | PASS                                                                                           |
-| `npm run test:unit`                                            | PASS, 44 passed / 0 failed                                                                     |
-| `npm run test:component`                                       | PASS, 8 passed / 0 failed                                                                      |
-| `npm run test:a11y`                                            | PASS, 4 passed / 0 failed                                                                      |
-| `npm run test:security`                                        | PASS, 26 passed / 0 failed                                                                     |
-| `npm run test:coverage`                                        | PASS, 82 passed / 0 failed; statements 96.17%, branches 88.83%, functions 96.67%, lines 98.37% |
-| `npm run test:e2e:renderer` with required headless environment | PASS, 5 passed / 0 failed in 6.5 s                                                             |
-
-The merge and verification left the worktree clean before this documentation reconciliation. Hidden Electron/package tests were not repeated because the merge changed only backend, contracts, root Compose, and shared coordination files; their pre-merge client-code evidence remains applicable.
-
-## 2026-07-13 — release security, signing, and package lifecycle stabilization
-
-> Security correction (2026-08-01): the manual `sign_windows` design below was unsafe because a
-> dispatchable ref's npm scripts received Authenticode secrets. It has been replaced by a dedicated
-> trusted-ref workflow: an unprivileged unsigned build feeds a manifest-bound artifact to a
-> reviewer-gated `release-signing` Environment job with no checkout or repository script execution.
-> See `docs/RELEASE_PROCESS.md`; the historical description below is not current guidance.
-
-- The Linux Electron image moved from pinned Node 22.23.1/Debian 12 to pinned Debian 13. The app is
-  built before global npm is removed, and Playwright is invoked directly with Node. The unused
-  optional Squirrel/WiX target is also removed; OrbitChat packages Windows only with NSIS.
-- A clean Docker Scout 1.22.0 scan improved from 1 critical/17 high findings to 1 critical/2 high.
-  The 15 cleared highs were the Debian 12 Xorg/NSS set, global npm sigstore/picomatch, and unused
-  WiX files. Final image `7a5d06e72af0…` retains only Debian Perl CVE-2026-12087,
-  CVE-2026-48959, and CVE-2026-48962 in layer `sha256:3edb2192497a…`; Scout reports no fixed
-  Debian version. They remain unwaived release blockers.
-- The Windows workflow now has an explicit manual `sign_windows` input. Normal push/PR/manual runs
-  build unsigned; only a manually requested path receives protected `WIN_CSC_LINK` and
-  `WIN_CSC_KEY_PASSWORD` secrets, uses `forceCodeSigning`, and requires a valid Authenticode
-  result. Missing credentials fail without printing them. No certificate/key/password was created
-  or committed.
-- Shared package verification now requires non-empty `LICENSE` and `THIRD_PARTY_NOTICES.md` beside
-  the ASAR. Windows and Linux workflows exercise package structure plus silent install/uninstall;
-  the Linux checks also extract AppImage/deb notices.
-
-Local commands and results on the final client changes:
-
-| Command                                                 | Result                                                                                                     |
-| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| locked install, contracts, Prettier, ESLint, TypeScript | PASS                                                                                                       |
-| unit/component/accessibility/security suites            | PASS: 50/8/4/26                                                                                            |
-| package regression tests                                | PASS: 4/4                                                                                                  |
-| coverage                                                | PASS: 88 tests; 94.24% statements, 85.08% branches, 95.20% functions, 96.71% lines                         |
-| renderer E2E                                            | PASS: 5/5                                                                                                  |
-| final hardened Electron/Xvfb E2E                        | PASS: 1/1 in 30.4 seconds                                                                                  |
-| unsigned Windows NSIS                                   | PASS: 106,244,373-byte `.exe`, `NotSigned`, silent custom-path install/uninstall, packaged notices present |
-| Linux AppImage/deb                                      | PASS: real non-empty packages, extraction/content checks, notice checks, deb install/remove lifecycle      |
-| npm audit at high threshold                             | PASS: 0 vulnerabilities                                                                                    |
-
-The signed path was not run because no production certificate was supplied. SmartScreen,
-installer UI, real devices/media, Windows system audio, Wayland/PipeWire, screen readers, and
-physical-machine install/upgrade/uninstall remain manual blockers; no claim above resolves them.
-
-Remote run `29285914772` confirmed that electron-builder installs the Debian desktop entry as
-`/usr/share/applications/OrbitChat.desktop` (preserving the product-name case). The lifecycle gate
-now verifies that exact packaged file, rejects an unconditional `--no-sandbox` flag, and confirms
-that the desktop entry, executable alternative, and installed application executable are removed.
-
-## 2026-07-13 — Windows NSIS nested-output correction
-
-Run `29280513961`, job `86920268678`, reached `makensis` but failed with `Can't open output file`
-for `dist/windows/OrbitChat-Setup-0.1.0-rc.0.exe`. Windows NSIS now writes the installer to the flat
-electron-builder output directory before a tested staging step moves it into `dist/windows`; signing,
-verification, smoke-test, checksum, and upload paths remain unchanged. Preparation also removes a
-stale flat installer before a retry.
-
-Local headless validation passed: `npm run format:check`, `npm run lint`, `npm run typecheck`,
-`npm test` (88/88), `npm run test:packaging` (5/5), and `npm run build`. The Windows-only NSIS
-compile and silent install/uninstall remain for the GitHub-hosted `windows-2022` job.
-
-## 2026-07-14 — post-audit documentation reconciliation
-
-Statements in the kickoff and M0–M5 sections describing deterministic mocks as the default
-transport, contract gaps blocking all real-adapter work, and the pre-reconciliation WebSocket
-protocol are historical and superseded. Current state: the renderer defaults to real services
-(`service-mode.ts` resolves `real` unless tests or an explicit non-production `VITE_SERVICE_MODE=mock`
-override it, and mock services throw in production builds); CR-001–CR-009 are answered by OpenAPI
-0.7.0 and realtime v1; the realtime adapter uses the contracted token-subprotocol/`?after=N`/`op`
-command transport. This checkpoint also removed the pre-filled `ada`/`orbit-demo` demo credentials
-from the production `AuthScreen`; deterministic mock credentials remain test-only, and the affected
-component/accessibility/renderer-E2E tests now type credentials explicitly. Verified headless:
-`npm run format:check`, `npm run lint`, `npm run typecheck`, `npm run test:unit` (50/50),
-`npm run test:component` (8/8), `npm run test:a11y` (4/4), `npm run test:security` (26/26), and
-`npm run test:e2e:renderer` (5/5) all exited 0 on 2026-07-14.
-
-
-## 2026-09-08 — Issues #15–#18 incorporated into integration
-
-The verified desktop testing, machine-evidence and disposable Linux environment
-implementation is incorporated directly into integration, including the production
-registration/realtime/server/call/avatar dependencies exercised by its two-account
-scenario. Existing integration history and local unrelated edits were preserved.
-See [the integration report](integration-issues-15-18.md) for the explicit transferred
-file list, source-identity check, rerun tests and structured evidence. #15, #16, #17
-and #18 remain PARTIAL; live CI/enforcement and actual GPU execution are not claimed.
+2026-10-14: Actual call diagnostics found Windows communications output on Virtual Audio Cable; client now selects normal system output before connection. Android cancellable 2-second FPS warmup retains original dimensions. No backend contract change. Evidence screenshare/docs/AUDIO_ROUTE_REPAIR.md.
+
+2026-10-15: Linux Niri/Hyprland Settings now lists active monitors and Both; direct output capture starts without a portal picker. Separate call voice and screen audio players apply live percentage faders. No server/signaling contract change. Headless branch-compatibility and packaging evidence: screenshare/docs/FLINT_DIRECT_CAPTURE_PUSH_EVIDENCE.md. Live capture and playback remain unverified.
+
+## 2026-10-17 — Stage C: bounded thumbnails and media workers
+
+`fix/stage-c-bounded-media`, base `integration` 36c8fce. Client-only OC-05/OC-14:
+32 MiB desktop / 16 MiB Android byte-accounted thumbnail LRU, real Slint row/card
+viewport and half-screen prefetch, bounded replaceable decode work and explicit UI
+reference release. Shared internal viewport callbacks and media epoch/revision are
+added to both AppWindow declarations; authenticated download/hash/session contracts
+remain unchanged. Original/fullscreen pixels retain separate ownership and quality.
+Short FFmpeg/ffprobe work has cancellation, deadlines, bounded output and kill/reap;
+original loading has its own bounded lane. Native Android thumbnails keep native
+scaling plus a 96 MiB Rust fallback and per-job retriever cleanup.
+
+PR #219/#220 remain open and are excluded from this branch. Android extra cards
+from A need the corresponding per-card geometry callback when A is integrated;
+C does not claim to fix OC-07. No backend, external API, release or deployment.
+[Polish report and structured Test Evidence](../../screenshare/docs/BOUNDED_MEDIA_STAGE_C.md)
+separate 331 Rust cases (after rerunning two corrected observer suites), 13 Android
+headless cases, synthetic measurements, retained intermediate failures and native
+Windows/Android NOT RUN. Default ignored fixtures remain unchanged.
+
+## 2026-10-16 — etap B: OC-03 i OC-12
+
+Baza `integration` 36c8fce; PR #219 nadal otwarty, bez jego zmian. Shared Hub
+Windows/Linux/Android ma bounded control/interactive/transfer/snapshot lanes,
+serializację kluczy, rezerwowane pule HTTP, session cancellation i descriptor epoch.
+Reconciliation scala unread/compact/peer-read z freshness tickets (4 workery,
+512 intents). Transport ACK używa applied cursor i zależności canonical,
+z barierą snapshot/nowszy unread oraz replay od bezpiecznego kursora. Nonce,
+weryfikacja plików i jedna nierozstrzygnięta wysyłka na rozmowę zachowane.
+Zmiana wewnętrznej sygnatury realtime::run: dodatkowy watch applied cursor;
+HTTP/realtime schema bez zmian. Backend, wersja i C–F nietknięte.
+
+Linux Docker: 322 testy workspace PASS, 17 domyślnie ignored; po lock review
+104 testy aplikacji ponownie PASS, osobno 2 PCM PASS, Clippy exit 0 z istniejącymi
+ostrzeżeniami. Nowe pliki fmt PASS; globalny fmt FAIL również na bazie, residual
+scan nie wykazuje nowych hunks. Windows i natywny Android NOT RUN. Harness 20 prób:
+accept call mediana 84,911 → 0,793 ms, tekst 84,172 → 0,677 ms; 128 wiadomości
+128 → 1 GET read-state. To nie pomiary natywnej aplikacji.
+[Raport, pełne Test Evidence, benchmarki i instrukcje natywne](../../screenshare/docs/COMMAND_CONCURRENCY_STAGE_B.md).
+
+## 2026-10-16 — etap A: załączniki Androida (OC-04, OC-07)
+
+Baza integration `36c8fce`, po scalonym PR #218. Mobilny zapis pliku bez lokalnej
+ścieżki uruchamia istniejące authenticated download, a jawna intencja save
+przetrwa trwający preview/preload. UI Androida renderuje wszystkie załączniki
+z indeksowanymi callbackami i poprawną wysokością. Wewnętrzny callback
+`chat-save-attachment-requested` jest zadeklarowany w obu AppWindow; kontrakty
+HTTP/realtime, backend i wersja pozostają bez zmian. OC-01/OC-02 tylko w regresjach.
+
+307 testów Rust PASS (17 domyślnie ignored), 2 testy rzeczywistego mobilnego UI
+na Linux PASS, syntetyczny E2E Hub/HTTP/verified download/fake SAF PASS, końcowy
+Clippy exit 0 z istniejącymi ostrzeżeniami. Windows i natywny Android APK/SAF
+NOT RUN. Pełny rustfmt FAIL także na plikach bazy; nowe pliki i mobilny zapis PASS.
+[Raport, Test Evidence i kontynuacja B–F](../../screenshare/docs/ANDROID_ATTACHMENTS_STAGE_A.md).
+
+## 2026-10-17 — Android media lifecycle, Stage D
+
+OC-08/09/10: source-specific camera/screen generations span Rust/JNI/Kotlin,
+immutable consent tickets, bounded serialized controls and confirmed UI states.
+Microphone gain changes outgoing PCM before playback mixing and remains independent
+of mute. SDK-owned room/track boundaries, consent, codec policy and existing screen
+audio are preserved. No backend, contracts, version, deployment or OC-06 change.
+See [Stage D implementation and Test Evidence](../../screenshare/docs/ANDROID_MEDIA_STAGE_D.md).
+Physical Android/RTP and Windows acceptance remain NOT RUN; PR221 is not included.
+
+
+## 2026-10-17 — PR #221: promotion A+C from the tested trial
+
+Merge `8e8f288` preserves original C `16f2163`/`13a8b91` and integration `14a5b5a`.
+A+C keeps sorted/bounded four-request preload with explicit Preview/Save intent,
+indexed actions, per-extra-card Android geometry/prefetch and retained aspect ratio.
+Real desktop/Android Slint covers 40 cards, >30 indices, eviction and 100/500 images.
+Local Rust: 354 PASS / 0 FAIL / 17 default ignored; Android preview 15 PASS;
+ARM64 check and Linux/Android Clippy PASS. Gradle compiles Java/Kotlin; JUnit
+NO-SOURCE. Local C+#225 app suite: 118 PASS; its fixture is not in C's PR scope.
+D/E/F branches are untouched. Future JNI must keep C thumbnailImage/thumbnailVideo
+separate while E introduces process CallSession and F introduces static import ownership;
+keep explicit mute alongside F Back. Exact order: #222 D, then #223 E, then #224 F.
+[Polish report, SHA/diff manifest, receipts and platform limits](../../screenshare/docs/STAGE_C_PROMOTION.md).
+No PR merge, deployment, release, version or CI change.
+
+
+## 2026-10-17 — PR #222: tested C+D promotion
+
+Code merge `9eab971` preserves D `d05a559`/`2de1980` and current C `75d95d3`.
+PR222 is prepared as a stacked child of C while PR221 remains open. Source owners,
+confirmed capture phases, camera/screen generation fencing and outgoing PCM gain
+coexist with C viewport/cache, indexed actions and sorted preload ≤4 preserving
+Preview/Save. New actual scheduler/UI + Android adapter regression covers blocked
+decode, camera toggles and late results before/after reconnect/thumbnail epoch.
+Local full Rust359 PASS (17 default ignored), mobile Slint16 PASS, JVM24 PASS,
+ARM64 check/dev JNI link/unsigned APK and Clippy Linux/Android PASS. Global fmt
+retains inherited debt; scoped comparison finds zero new debt. Temporary C+D+#225
+app118 PASS and ACK standard/load/overlap100 each (300/300) PASS; fixture stays out
+of D. No E/F sources or branch updates, no PR merge/release/deployment/version/CI
+change. E must preserve C thumbnail JNI methods while moving RTC to process owner;
+F later preserves E ownership and explicit mute alongside import lifetime/Back.
+[Polish report, exact SHA, ABI, receipts and native/CI limits](../../screenshare/docs/STAGE_D_PROMOTION.md).
+
+## 2026-10-17 — etap F: OC-11/13/15
+
+Osobna gałąź od integration 14a5b5a, bez niescalonych C/D/E. Deadline complete
+już poprawny; dodano testy rzeczywistego HTTP i uzgadnianie niepewnego POST przez
+GET. Android Attachment ma współdzielony lease prywatnego importu; trwały journal
+resume jest osobnym właścicielem. Statyczne JNI import* działa także bez Activity;
+reset sesji niszczy callback/receiver pickera. Back respektuje stos warstw i zamyka
+Friend requests. Kontrakty HTTP/realtime i wersja bez zmian. Zachować te lifetime
+przy integracji FGS/Room z E i dekoderów z C/D.
+
+ARM64, Gradle/JUnit i Clippy Linux/Android PASS; końcowa regresja Rust: 326 PASS,
+1 FAIL snapshot ACK z B, 16 ignored. Wcześniejszy test kontrolny PASS, problem
+intermittent nie jest naprawiony w F. Windows i natywny Android NOT RUN.
+[Raport i Test Evidence](../../screenshare/docs/STAGE_F_UPLOAD_IMPORT_BACK.md).
+
+
+## 2026-10-20 — Stage F: integracja z E po merge #223
+
+Merge kodu `81a982a181d75b3f05b072f2f2aeae8bfa7451f2` zachowuje F `e5aeabf`
+oraz integration/E `dc66df4`, razem z C/D i #225/#226. Sześć konfliktów rozwiązano
+semantycznie; procesowy CallSession/FGS/Room i static ImportStore/leases współistnieją.
+Nowa regresja: Rust377 PASS/17 ignored, JVM110 PASS, Slint21 PASS, ACK140/140;
+ARM64/JNI, Gradle, Clippy i aktualny APK16KiB exit0. Android runtime/Windows NOT RUN.
+[Raport, nazwy konfliktów i nowe dowody](../../screenshare/docs/STAGE_F_CONFLICT_RESOLUTION.md).
+PR #224 nadal do oceny; ten etap nie scala go do integration ani nie wdraża produktu.
+
+
+## 2026-10-25 — shared audio controls
+
+Windows/Linux now scale decoded stereo PCM before playback; Android retains native per-track volume. Microphone preferences persist `audio_processing` with echo/noise/high-pass switches, bounded automatic gain strength, and a soft noise gate (-80..-20 dB threshold, 0..100% strength). `rtcConnect` carries initial processing/input gain; `rtcProcessing` updates the current Android owner without unmuting. Desktop processing uses explicit APM and bounded render references. Android screen mixing keeps HPF/gate/gain before the mixer and requires platform-only AEC/NS; unavailable or unconfirmed hardware activation is visible rather than falling back to processing shared music. No backend contract, version or release change. Test commands/results and native-device limits: `screenshare/docs/audio-controls-test-evidence.json`.

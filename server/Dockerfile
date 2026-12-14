@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-FROM python:3.12.13-alpine3.23@sha256:601d3d3797e90e2534782e69c85fafb7971b43f24c7b1b079b7e48dd435e458d AS builder
+FROM python:3.12.16-alpine3.25@sha256:5d6f524024bca435ef0e1202bdc601fa883718491fc0a53bd139d08aeef2d419 AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -8,20 +8,31 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     UV_NO_PROGRESS=1
 WORKDIR /app
 RUN --mount=type=cache,target=/root/.cache/pip \
-    python -m pip install --disable-pip-version-check "uv==0.11.8"
-COPY pyproject.toml uv.lock README.md ./
+    python -m pip install --disable-pip-version-check "pip==26.3.1" "uv==0.13.14"
+COPY pyproject.toml uv.lock README.md LICENSE ./
+# Source-only edits must not reinstall the complete third-party environment.
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-dev --no-install-project --no-editable
 COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-editable
 
-FROM python:3.12.13-alpine3.23@sha256:601d3d3797e90e2534782e69c85fafb7971b43f24c7b1b079b7e48dd435e458d AS runtime
+FROM python:3.12.16-alpine3.25@sha256:5d6f524024bca435ef0e1202bdc601fa883718491fc0a53bd139d08aeef2d419 AS runtime
+
+RUN apk add --no-cache ffmpeg=9.1-r0 \
+    && python -m pip uninstall --yes pip
 
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    TMPDIR=/var/lib/orbitchat/upload-spool \
+    ORBITCHAT_UPLOAD_SPOOL_DIRECTORY=/var/lib/orbitchat/upload-spool
 WORKDIR /app
 RUN addgroup --system --gid 10001 app \
-    && adduser --system --disabled-password --no-create-home --uid 10001 --ingroup app app
+    && adduser --system --disabled-password --no-create-home --uid 10001 --ingroup app app \
+    && mkdir -p /var/lib/orbitchat/upload-spool \
+    && chown app:app /var/lib/orbitchat/upload-spool \
+    && chmod 0700 /var/lib/orbitchat/upload-spool
 COPY --from=builder --chown=app:app /app/.venv /app/.venv
 COPY --chown=app:app alembic.ini ./
 COPY --chown=app:app migrations ./migrations

@@ -1,0 +1,73 @@
+// Zoom is relative to the fitted original. Never substitute a thumbnail here.
+export component ZoomImage inherits Rectangle {
+    in property <image> source;
+    in property <float> pixel-ratio: 1;
+    in-out property <float> zoom: 1;
+    callback dismissed();
+    private property <float> fit: min(self.width / max(1px, source.width * 1px / max(1, pixel-ratio)), self.height / max(1px, source.height * 1px / max(1, pixel-ratio)));
+    private property <length> picture-width: source.width * 1px / max(1, pixel-ratio) * fit * zoom;
+    private property <length> picture-height: source.height * 1px / max(1, pixel-ratio) * fit * zoom;
+    private property <length> pan-x;
+    private property <length> pan-y;
+    // Pan relative to center, leaving a small edge to grab even after a long drag.
+    private property <length> limit-x: max(0px, (self.width + picture-width) / 2 - min(32px, picture-width / 2));
+    private property <length> limit-y: max(0px, (self.height + picture-height) / 2 - min(32px, picture-height / 2));
+    private property <length> picture-x: (self.width - picture-width) / 2 + max(-limit-x, min(limit-x, pan-x));
+    private property <length> picture-y: (self.height - picture-height) / 2 + max(-limit-y, min(limit-y, pan-y));
+    private property <length> press-x;
+    private property <length> press-y;
+    private property <length> press-pan-x;
+    private property <length> press-pan-y;
+    private property <bool> dragged;
+    clip: true;
+    public function zoom-at(next: float, anchor-x: length, anchor-y: length) {
+        // Read both old coordinates before changing any reactive geometry.
+        let bounded = max(min(1, 1 / max(0.001, root.fit)), min(32, next));
+        let next-x = anchor-x - (anchor-x - root.picture-x) * bounded / root.zoom;
+        let next-y = anchor-y - (anchor-y - root.picture-y) * bounded / root.zoom;
+        root.zoom = bounded;
+        root.pan-x = bounded == 1 ? 0px : next-x - (root.width - root.picture-width) / 2;
+        root.pan-y = bounded == 1 ? 0px : next-y - (root.height - root.picture-height) / 2;
+    }
+    public function zoom-center(next: float) { root.zoom-at(next, self.width / 2, self.height / 2); }
+    public function original() { root.zoom-center(1 / max(0.001, root.fit)); }
+    Image {
+        x: root.picture-x; y: root.picture-y;
+        width: root.picture-width; height: root.picture-height;
+        source: root.source; image-fit: contain; image-rendering: smooth;
+    }
+    touch := TouchArea {
+        mouse-cursor: self.pressed || root.zoom > 1 ? move : pointer;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                root.press-x = self.mouse-x; root.press-y = self.mouse-y;
+                root.press-pan-x = max(-root.limit-x, min(root.limit-x, root.pan-x));
+                root.press-pan-y = max(-root.limit-y, min(root.limit-y, root.pan-y));
+                root.dragged = false;
+            }
+            EventResult.accept
+        }
+        moved => {
+            if self.pressed {
+                if abs(self.mouse-x - root.press-x) > 6px || abs(self.mouse-y - root.press-y) > 6px { root.dragged = true; }
+                if root.dragged {
+                    root.pan-x = root.press-pan-x + self.mouse-x - root.press-x;
+                    root.pan-y = root.press-pan-y + self.mouse-y - root.press-y;
+                }
+            }
+        }
+        clicked => {
+            if root.dragged { return; }
+            if self.mouse-x < root.picture-x || self.mouse-x > root.picture-x + root.picture-width
+                || self.mouse-y < root.picture-y || self.mouse-y > root.picture-y + root.picture-height {
+                root.dismissed();
+            } else {
+                root.zoom-at(root.zoom > 1 ? 1 : 2, self.mouse-x, self.mouse-y);
+            }
+        }
+        scroll-event(event) => {
+            if event.delta-y != 0 { root.zoom-at(root.zoom * (event.delta-y > 0 ? 1.25 : 0.8), self.mouse-x, self.mouse-y); return accept; }
+            reject
+        }
+    }
+}

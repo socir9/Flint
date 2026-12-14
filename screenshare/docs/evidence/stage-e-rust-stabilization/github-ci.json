@@ -1,0 +1,98 @@
+{
+  "checked_head": "bc798cff2aef9a4d54896539b6c327004e7b1a53",
+  "observation": "GitHub Actions jobs failed before runner allocation; no Rust/format/compose test process executed. No Actions configuration or budget was changed.",
+  "checks": [
+    {
+      "id": 117507299274,
+      "name": "evidence-format",
+      "status": "completed",
+      "conclusion": "failure",
+      "html_url": "https://github.com/socir9/OrbitChat/actions/runs/39070628468/job/117507299274",
+      "head_sha": "bc798cff2aef9a4d54896539b6c327004e7b1a53",
+      "annotations": [
+        {
+          "annotation_level": "failure",
+          "message": "The job was not started because an Actions budget is preventing further use."
+        }
+      ],
+      "runner_name": "",
+      "steps": []
+    },
+    {
+      "id": 117507139838,
+      "name": "evidence-format",
+      "status": "completed",
+      "conclusion": "failure",
+      "html_url": "https://github.com/socir9/OrbitChat/actions/runs/39070573755/job/117507139838",
+      "head_sha": "bc798cff2aef9a4d54896539b6c327004e7b1a53",
+      "annotations": [
+        {
+          "annotation_level": "failure",
+          "message": "The job was not started because an Actions budget is preventing further use."
+        }
+      ],
+      "runner_name": "",
+      "steps": []
+    },
+    {
+      "id": 117507139419,
+      "name": "Headless ubuntu-24.04",
+      "status": "completed",
+      "conclusion": "failure",
+      "html_url": "https://github.com/socir9/OrbitChat/actions/runs/39070573643/job/117507139419",
+      "head_sha": "bc798cff2aef9a4d54896539b6c327004e7b1a53",
+      "annotations": [
+        {
+          "annotation_level": "failure",
+          "message": "The job was not started because an Actions budget is preventing further use."
+        }
+      ],
+      "runner_name": "",
+      "steps": []
+    },
+    {
+      "id": 117507139299,
+      "name": "compose-validation",
+      "status": "completed",
+      "conclusion": "failure",
+      "html_url": "https://github.com/socir9/OrbitChat/actions/runs/39070573640/job/117507139299",
+      "head_sha": "bc798cff2aef9a4d54896539b6c327004e7b1a53",
+      "annotations": [
+        {
+          "annotation_level": "failure",
+          "message": "The job was not started because an Actions budget is preventing further use."
+        },
+        {
+          "annotation_level": "notice",
+          "message": "\"The ubuntu-latest label will migrate to Ubuntu 26 beginning October 19, 2026. For more information, see https://github.com/actions/runner-images/issues/14748\""
+        }
+      ],
+      "runner_name": "",
+      "steps": []
+    },
+    {
+      "id": 117507139189,
+      "name": "Headless windows-2022",
+      "status": "completed",
+      "conclusion": "failure",
+      "html_url": "https://github.com/socir9/OrbitChat/actions/runs/39070573643/job/117507139189",
+      "head_sha": "bc798cff2aef9a4d54896539b6c327004e7b1a53",
+      "annotations": [
+        {
+          "annotation_level": "failure",
+          "message": "The job was not started because an Actions budget is preventing further use."
+        }
+      ],
+      "runner_name": "",
+      "steps": []
+    },
+    {
+      "id": 117507137443,
+      "name": "GitGuardian Security Checks",
+      "status": "completed",
+      "conclusion": "success",
+      "html_url": "https://github.com/socir9/OrbitChat/runs/117507137443",
+      "head_sha": "bc798cff2aef9a4d54896539b6c327004e7b1a53"
+    }
+  ]
+}

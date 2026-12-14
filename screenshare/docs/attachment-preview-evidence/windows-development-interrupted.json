@@ -1,0 +1,17 @@
+{
+  "platform": "Windows",
+  "command": [
+    "cargo",
+    "build",
+    "--offline",
+    "--locked",
+    "--manifest-path",
+    "screenshare/Cargo.toml",
+    "--bin",
+    "screenshare"
+  ],
+  "exit_code": 1,
+  "result": "FAIL",
+  "source": "self-reported",
+  "reason": "Initial development build deliberately interrupted to use the existing release cache and build the deliverable directly. No tests were invoked."
+}

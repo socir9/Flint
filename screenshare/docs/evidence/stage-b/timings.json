@@ -1,0 +1,212 @@
+{
+  "started": "2026-10-16T21:58:52.206489+00:00",
+  "finished": "2026-10-16T22:42:14.514644+00:00",
+  "boundary_basis": "explicit task boundaries",
+  "wall_seconds": 2602.308155,
+  "command_seconds_sum": 1730.61352,
+  "measured_wall_seconds": 1638.770809,
+  "unmeasured_wall_seconds": 963.537346,
+  "note": "Unmeasured time includes analysis, editing, transfers and unrecorded operations; it is not idle time.",
+  "slowest": [
+    {
+      "name": "b4-rust-workspace-first",
+      "seconds": 304.908046,
+      "result": "FAIL"
+    },
+    {
+      "name": "b4-rust-workspace-final2",
+      "seconds": 259.141672,
+      "result": "PASS"
+    },
+    {
+      "name": "b4-clippy-first",
+      "seconds": 194.728805,
+      "result": "PASS"
+    },
+    {
+      "name": "b1-red-online",
+      "seconds": 163.03824,
+      "result": "FAIL"
+    },
+    {
+      "name": "b4-app-regressions-final",
+      "seconds": 92.122355,
+      "result": "PASS"
+    },
+    {
+      "name": "b4-clippy-final",
+      "seconds": 70.710061,
+      "result": "PASS"
+    },
+    {
+      "name": "b3-complete-third",
+      "seconds": 58.661013,
+      "result": "PASS"
+    },
+    {
+      "name": "b4-clippy-post-lock-review",
+      "seconds": 53.857352,
+      "result": "PASS"
+    },
+    {
+      "name": "b3-expanded-second",
+      "seconds": 53.373335,
+      "result": "FAIL"
+    },
+    {
+      "name": "b4-benchmark-before-final",
+      "seconds": 51.468795,
+      "result": "PASS"
+    },
+    {
+      "name": "b4-benchmark-before",
+      "seconds": 50.612733,
+      "result": "PASS"
+    },
+    {
+      "name": "b1-final-measurements",
+      "seconds": 49.639316,
+      "result": "PASS"
+    },
+    {
+      "name": "b1-final-fixed-fixture",
+      "seconds": 47.933638,
+      "result": "PASS"
+    },
+    {
+      "name": "b3-expanded-first",
+      "seconds": 45.21487,
+      "result": "FAIL"
+    },
+    {
+      "name": "b4-benchmark-after-final",
+      "seconds": 43.495857,
+      "result": "PASS"
+    },
+    {
+      "name": "b3-overload-diagnostic",
+      "seconds": 38.916495,
+      "result": "FAIL"
+    },
+    {
+      "name": "b4-rust-workspace-final",
+      "seconds": 37.383207,
+      "result": "FAIL"
+    },
+    {
+      "name": "b3-focused-second",
+      "seconds": 34.37387,
+      "result": "PASS"
+    },
+    {
+      "name": "b4-focused-all",
+      "seconds": 24.321491,
+      "result": "FAIL"
+    },
+    {
+      "name": "b3-focused-first",
+      "seconds": 20.190728,
+      "result": "FAIL"
+    },
+    {
+      "name": "b3-expanded-compile",
+      "seconds": 16.76493,
+      "result": "FAIL"
+    },
+    {
+      "name": "b1-benchmark",
+      "seconds": 7.998817,
+      "result": "PASS"
+    },
+    {
+      "name": "b4-fmt-workspace",
+      "seconds": 3.837773,
+      "result": "FAIL"
+    },
+    {
+      "name": "b4-microphone-pcm",
+      "seconds": 1.626381,
+      "result": "PASS"
+    },
+    {
+      "name": "b4-format-frozen",
+      "seconds": 0.706526,
+      "result": "FAIL"
+    },
+    {
+      "name": "b4-format-residual-final",
+      "seconds": 0.701265,
+      "result": "PASS"
+    },
+    {
+      "name": "b4-format-changed-hunks",
+      "seconds": 0.665784,
+      "result": "PASS"
+    },
+    {
+      "name": "b4-overload-after-exact",
+      "seconds": 0.616734,
+      "result": "PASS"
+    },
+    {
+      "name": "b4-overload-after-final",
+      "seconds": 0.61548,
+      "result": "PASS"
+    },
+    {
+      "name": "b4-fmt-base",
+      "seconds": 0.607349,
+      "result": "FAIL"
+    },
+    {
+      "name": "b4-format-residual-scan",
+      "seconds": 0.508579,
+      "result": "PASS"
+    },
+    {
+      "name": "b4-format-final",
+      "seconds": 0.418897,
+      "result": "PASS"
+    },
+    {
+      "name": "b1-red",
+      "seconds": 0.364849,
+      "result": "FAIL"
+    },
+    {
+      "name": "b4-format-epoch",
+      "seconds": 0.236885,
+      "result": "PASS"
+    },
+    {
+      "name": "b4-format-new-final",
+      "seconds": 0.235517,
+      "result": "PASS"
+    },
+    {
+      "name": "b4-fmt-new",
+      "seconds": 0.20527,
+      "result": "PASS"
+    },
+    {
+      "name": "b4-fmt-final-test",
+      "seconds": 0.118083,
+      "result": "PASS"
+    },
+    {
+      "name": "b4-last-format",
+      "seconds": 0.114276,
+      "result": "PASS"
+    },
+    {
+      "name": "b4-final-fmt-new",
+      "seconds": 0.114051,
+      "result": "PASS"
+    },
+    {
+      "name": "b4-environment",
+      "seconds": 0.064195,
+      "result": "PASS"
+    }
+  ]
+}

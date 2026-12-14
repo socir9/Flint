@@ -21,7 +21,7 @@ class EphemeralRedis:
     async def get(self, _key: str) -> str | None:
         return self.existing
 
-    async def values_for_pattern(self, _pattern: str) -> list[str]:
+    async def presence_values(self, _pattern: str) -> list[str]:
         return self.payloads
 
     async def set_if_absent(self, key: str, value: str, _ttl: int) -> bool:
@@ -88,3 +88,39 @@ async def test_typing_target_validation_and_throttle_suppress_duplicate_event() 
     assert await service.start(auth, target) is False
     assert len(redis.published) == 1
     assert redis.published[0][0].startswith("orbitchat:typing-throttle:")
+
+
+async def test_heartbeat_refreshes_device_ttl_without_republishing_current_status() -> None:
+    import json
+    from datetime import UTC, datetime, timedelta
+
+    auth = context()
+    now = datetime.now(UTC)
+    redis = AsyncMock()
+    redis.presence_values.return_value = ['{"status":"invisible"}']
+    redis.get.side_effect = [
+        '{"status":"invisible"}',
+        json.dumps({"status": "invisible", "emitted_at": now.isoformat()}),
+    ]
+    service = PresenceService(cast(Any, None), redis, Settings(environment="test"))
+    service._publish = AsyncMock()  # type: ignore[method-assign]
+    assert await service.heartbeat(auth) is PresenceStatus.INVISIBLE
+    redis.set_presence.assert_awaited_once()
+    service._publish.assert_not_awaited()
+    redis.get.side_effect = [
+        '{"status":"invisible"}',
+        json.dumps(
+            {"status": "invisible", "emitted_at": (now - timedelta(seconds=46)).isoformat()}
+        ),
+    ]
+    assert await service.heartbeat(auth) is PresenceStatus.INVISIBLE
+    service._publish.assert_awaited_once()
+    # A different device's status has priority and causes an immediate transition.
+    service._publish.reset_mock()
+    redis.presence_values.return_value = ['{"status":"invisible"}', '{"status":"online"}']
+    redis.get.side_effect = [
+        '{"status":"invisible"}',
+        json.dumps({"status": "invisible", "emitted_at": now.isoformat()}),
+    ]
+    assert await service.heartbeat(auth) is PresenceStatus.ONLINE
+    service._publish.assert_awaited_once()

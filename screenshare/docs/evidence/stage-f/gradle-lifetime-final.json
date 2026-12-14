@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"work/stage-f/toolchains/gradle-8.11.1/bin/gradle\", \"-p\", \"screenshare/android/platform\", \"--no-daemon\", \"--console=plain\", \"--max-workers=2\", \":app:testReleaseUnitTest\", \":app:compileReleaseJavaWithJavac\", \":app:compileReleaseKotlin\"]",
+  "started": "2026-10-17T14:34:48.300159+00:00",
+  "finished": "2026-10-17T14:35:25.362858+00:00",
+  "duration_seconds": 37.062208,
+  "exitCode": 0,
+  "result": "PASS",
+  "container_cpu": {
+    "limit": "200000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 73903532,
+    "nr_periods_delta": 371,
+    "nr_throttled_delta": 367,
+    "throttled_usec_delta": 31206481
+  }
+}

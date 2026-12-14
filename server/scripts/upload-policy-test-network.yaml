@@ -1,0 +1,5 @@
+networks:
+  test:
+    ipam:
+      config:
+        - subnet: ${UPLOAD_POLICY_TEST_SUBNET:-10.253.79.0/24}

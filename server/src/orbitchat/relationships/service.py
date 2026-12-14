@@ -23,6 +23,7 @@ from orbitchat.db.models import (
     UserBlock,
     UserProfile,
 )
+from orbitchat.moderation.evictions import schedule_direct_media_evictions
 from orbitchat.realtime.outbox import enqueue_event, enqueue_events
 from orbitchat.relationships.schemas import (
     BlockResponse,
@@ -99,6 +100,21 @@ class RelationshipService:
             raise ApiError(404, "user_not_found", "User not found")
         return _user_response(*row)
 
+    async def _user_summaries(self, user_ids: set[UUID]) -> dict[UUID, UserResponse]:
+        if not user_ids:
+            return {}
+        rows = (
+            await self.session.execute(
+                select(User, UserProfile)
+                .join(UserProfile, UserProfile.user_id == User.id)
+                .where(User.id.in_(user_ids))
+            )
+        ).all()
+        summaries = {user.id: _user_response(user, profile) for user, profile in rows}
+        if summaries.keys() != user_ids:
+            raise ApiError(404, "user_not_found", "User not found")
+        return summaries
+
     async def create_friend_request(
         self, context: AuthContext, recipient_id: UUID, request_id: str
     ) -> FriendRequestResponse:
@@ -157,12 +173,23 @@ class RelationshipService:
         return await self._friend_request_response(friend_request, sender_id)
 
     async def _friend_request_response(
-        self, friend_request: FriendRequest, requester_id: UUID
+        self,
+        friend_request: FriendRequest,
+        requester_id: UUID,
+        summaries: dict[UUID, UserResponse] | None = None,
     ) -> FriendRequestResponse:
         return FriendRequestResponse(
             id=friend_request.id,
-            sender=await self._user_summary(friend_request.sender_id),
-            recipient=await self._user_summary(friend_request.recipient_id),
+            sender=(
+                summaries[friend_request.sender_id]
+                if summaries is not None
+                else await self._user_summary(friend_request.sender_id)
+            ),
+            recipient=(
+                summaries[friend_request.recipient_id]
+                if summaries is not None
+                else await self._user_summary(friend_request.recipient_id)
+            ),
             direction="incoming" if friend_request.recipient_id == requester_id else "outgoing",
             state=friend_request.state,
             created_at=friend_request.created_at,
@@ -185,7 +212,10 @@ class RelationshipService:
                 )
             ).all()
         )
-        return [await self._friend_request_response(item, user_id) for item in requests]
+        summaries = await self._user_summaries(
+            {user for item in requests for user in (item.sender_id, item.recipient_id)}
+        )
+        return [await self._friend_request_response(item, user_id, summaries) for item in requests]
 
     async def respond_to_friend_request(
         self,
@@ -262,6 +292,12 @@ class RelationshipService:
                 )
             ).all()
         )
+        summaries = await self._user_summaries(
+            {
+                item.user_high_id if item.user_low_id == user_id else item.user_low_id
+                for item in friendships
+            }
+        )
         items: list[FriendResponse] = []
         for friendship in friendships:
             friend_id = (
@@ -270,9 +306,7 @@ class RelationshipService:
                 else friendship.user_low_id
             )
             items.append(
-                FriendResponse(
-                    user=await self._user_summary(friend_id), created_at=friendship.created_at
-                )
+                FriendResponse(user=summaries[friend_id], created_at=friendship.created_at)
             )
         return items
 
@@ -313,10 +347,9 @@ class RelationshipService:
                 )
             ).all()
         )
+        summaries = await self._user_summaries({block.blocked_id for block in blocks})
         return [
-            BlockResponse(
-                user=await self._user_summary(block.blocked_id), created_at=block.created_at
-            )
+            BlockResponse(user=summaries[block.blocked_id], created_at=block.created_at)
             for block in blocks
         ]
 
@@ -324,6 +357,18 @@ class RelationshipService:
         low, high = canonical_friendship(context.user.id, blocked_id)
         await self._lock_pair(context.user.id, blocked_id)
         now = datetime.now(UTC)
+        conversations = select(DirectConversationParticipant.conversation_id).where(
+            DirectConversationParticipant.user_id == context.user.id,
+            DirectConversationParticipant.conversation_id.in_(
+                select(DirectConversationParticipant.conversation_id).where(
+                    DirectConversationParticipant.user_id == blocked_id
+                )
+            ),
+        )
+        for conversation_id in await self.session.scalars(conversations):
+            await schedule_direct_media_evictions(
+                self.session, conversation_id=conversation_id, now=now
+            )
         await self.session.execute(
             insert(UserBlock)
             .values(blocker_id=context.user.id, blocked_id=blocked_id, created_at=now)
@@ -476,7 +521,31 @@ class RelationshipService:
                 )
             ).all()
         )
-        return [await self._direct_response(conversation) for conversation in conversations]
+        participants: dict[UUID, list[UUID]] = {item.id: [] for item in conversations}
+        if participants:
+            for conversation_id, participant in (
+                await self.session.execute(
+                    select(
+                        DirectConversationParticipant.conversation_id,
+                        DirectConversationParticipant.user_id,
+                    )
+                    .where(DirectConversationParticipant.conversation_id.in_(participants))
+                    .order_by(DirectConversationParticipant.user_id)
+                )
+            ).all():
+                participants[conversation_id].append(participant)
+        summaries = await self._user_summaries(
+            {user for ids in participants.values() for user in ids}
+        )
+        return [
+            DirectConversationResponse(
+                id=item.id,
+                participants=[summaries[user] for user in participants[item.id]],
+                created_at=item.created_at,
+                last_activity_at=item.last_activity_at,
+            )
+            for item in conversations
+        ]
 
     async def get_direct_conversation(
         self, user_id: UUID, conversation_id: UUID

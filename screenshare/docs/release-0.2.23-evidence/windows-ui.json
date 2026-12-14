@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"I:\\\\flint-release-0.2.23\\\\screenshare\\\\artifacts\\\\release-0.2.23\\\\windows-runtime\\\\orbitchat.exe\",\"--verify-ui\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-14T16:52:42.840Z",
+  "finished": "2026-10-14T16:52:43.209Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

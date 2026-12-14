@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"docker\", \"run\", \"--rm\", \"--network\", \"none\", \"-v\", \"/home/scr/flint-social-media-20261012/backend-source/server:/work:ro\", \"-w\", \"/work\", \"flint-social-backend-test:0.2.10\", \"ruff\", \"check\", \"--no-cache\", \"src/orbitchat/users\", \"src/orbitchat/api/users.py\", \"src/orbitchat/db/models.py\", \"src/orbitchat/uploads/service.py\", \"migrations/versions/20261012_0014_profile_appearance.py\", \"tests/integration/test_public_profiles.py\"]",
+  "started": "2026-10-12T18:54:45.124491+00:00",
+  "finished": "2026-10-12T18:54:46.553266+00:00",
+  "duration_seconds": 1.427025,
+  "exitCode": 0,
+  "result": "PASS"
+}

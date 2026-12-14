@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-14T08:10:00.158048+00:00",
+  "finished": "2026-10-14T08:10:21.417327+00:00",
+  "child_wall_seconds": 21.219,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "android-apk.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

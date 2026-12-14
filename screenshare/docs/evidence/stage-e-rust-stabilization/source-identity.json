@@ -1,0 +1,19 @@
+{
+  "fix": {
+    "source_equivalent_to_commit": "3e7b8b6a6a8ed0a76709372b8b24b82d1f937a17",
+    "source_files_verified": 245,
+    "binaries": {
+      "emoji-tests": "34111b47b338ab3861a015ae20c5106d181c4cdce254cd5adea6e920f91420d4",
+      "gui-tests": "33a04c1dadb29f34fa454154771905753fbcfdc015ec10cb3e0a4e0dd4dacf53"
+    }
+  },
+  "final": {
+    "source_equivalent_to_commit": "de74f6d61598544b8946ed322078827acdd805d0",
+    "source_files_verified": 251,
+    "binaries": {
+      "main-tests": "00fc04e78deda14cdc3f1fd39030ed895be392b098d7d1174164e08828a9aaa3",
+      "emoji-tests": "5359f8f9763ea869e7c12d0108d7c7f51db78eb5a4f07c644c62ab841338b135",
+      "gui-tests": "33a04c1dadb29f34fa454154771905753fbcfdc015ec10cb3e0a4e0dd4dacf53"
+    }
+  }
+}

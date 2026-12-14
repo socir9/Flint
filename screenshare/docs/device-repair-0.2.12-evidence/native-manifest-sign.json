@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"pwsh\", \"-NoProfile\", \"-File\", \"I:/orbi chat/.codex/device-media-call/sign-manifest.ps1\"]",
+  "started": "2026-10-12T21:57:42.258541+00:00",
+  "finished": "2026-10-12T21:57:47.094076+00:00",
+  "duration_seconds": 4.797,
+  "exitCode": 0,
+  "result": "PASS"
+}

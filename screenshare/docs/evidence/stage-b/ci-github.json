@@ -1,0 +1,75 @@
+{
+  "commit": "fab1bc8da353d51edc71da5f7521d0f8aab0610b",
+  "pull_request": "https://github.com/socir9/OrbitChat/pull/220",
+  "classification": "NOT RUN \u2014 admission failure, not executed product tests",
+  "jobs": [
+    {
+      "run": 38977438942,
+      "job": 117230162253,
+      "platform": "Windows",
+      "name": "Headless windows-2022",
+      "url": "https://github.com/socir9/OrbitChat/actions/runs/38977438942/job/117230162253",
+      "status": "completed",
+      "conclusion": "failure",
+      "steps": [],
+      "annotations": [
+        {
+          "annotation_level": "failure",
+          "message": "The job was not started because an Actions budget is preventing further use."
+        }
+      ]
+    },
+    {
+      "run": 38977438942,
+      "job": 117230162777,
+      "platform": "Linux",
+      "name": "Headless ubuntu-24.04",
+      "url": "https://github.com/socir9/OrbitChat/actions/runs/38977438942/job/117230162777",
+      "status": "completed",
+      "conclusion": "failure",
+      "steps": [],
+      "annotations": [
+        {
+          "annotation_level": "failure",
+          "message": "The job was not started because an Actions budget is preventing further use."
+        }
+      ]
+    },
+    {
+      "run": 38977438974,
+      "job": 117230162823,
+      "platform": "Linux",
+      "name": "compose-validation",
+      "url": "https://github.com/socir9/OrbitChat/actions/runs/38977438974/job/117230162823",
+      "status": "completed",
+      "conclusion": "failure",
+      "steps": [],
+      "annotations": [
+        {
+          "annotation_level": "failure",
+          "message": "The job was not started because an Actions budget is preventing further use."
+        },
+        {
+          "annotation_level": "notice",
+          "message": "\"The ubuntu-latest label will migrate to Ubuntu 26 beginning October 19, 2026. For more information, see https://github.com/actions/runner-images/issues/14748\""
+        }
+      ]
+    },
+    {
+      "run": 38977439053,
+      "job": 117230162515,
+      "platform": "Linux",
+      "name": "evidence-format",
+      "url": "https://github.com/socir9/OrbitChat/actions/runs/38977439053/job/117230162515",
+      "status": "completed",
+      "conclusion": "failure",
+      "steps": [],
+      "annotations": [
+        {
+          "annotation_level": "failure",
+          "message": "The job was not started because an Actions budget is preventing further use."
+        }
+      ]
+    }
+  ]
+}

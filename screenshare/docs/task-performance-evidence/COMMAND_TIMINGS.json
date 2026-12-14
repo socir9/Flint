@@ -1,0 +1,127 @@
+{
+  "started": "2026-10-12T16:31:56.458337+00:00",
+  "finished": "2026-10-12T16:49:12.633414+00:00",
+  "boundary_basis": "first/last recorded commands, not the whole task",
+  "wall_seconds": 1036.175077,
+  "command_seconds_sum": 809.583268,
+  "measured_wall_seconds": 782.718605,
+  "unmeasured_wall_seconds": 253.456472,
+  "note": "Unmeasured time includes analysis, editing, transfers and unrecorded operations; it is not idle time.",
+  "slowest": [
+    {
+      "name": "linux-release-profile",
+      "seconds": 590.955,
+      "result": "PASS"
+    },
+    {
+      "name": "helper-dev-cold",
+      "seconds": 75.645833,
+      "result": "PASS"
+    },
+    {
+      "name": "helper-release-rebuild",
+      "seconds": 38.981056,
+      "result": "PASS"
+    },
+    {
+      "name": "helper-release-controlled",
+      "seconds": 31.918554,
+      "result": "PASS"
+    },
+    {
+      "name": "helper-release-repair",
+      "seconds": 30.265018,
+      "result": "PASS"
+    },
+    {
+      "name": "windows-helper-profile-check",
+      "seconds": 19.265,
+      "result": "PASS"
+    },
+    {
+      "name": "helper-dev-controlled",
+      "seconds": 2.970439,
+      "result": "PASS"
+    },
+    {
+      "name": "workflow-windows-freshness",
+      "seconds": 2.969,
+      "result": "PASS"
+    },
+    {
+      "name": "workflow-linux-final",
+      "seconds": 2.318156,
+      "result": "PASS"
+    },
+    {
+      "name": "helper-dev-rebuild",
+      "seconds": 2.218449,
+      "result": "PASS"
+    },
+    {
+      "name": "windows-fingerprint-repair-build",
+      "seconds": 2.0,
+      "result": "PASS"
+    },
+    {
+      "name": "windows-fingerprint-before",
+      "seconds": 1.281,
+      "result": "PASS"
+    },
+    {
+      "name": "windows-helper-warm-check",
+      "seconds": 1.063,
+      "result": "PASS"
+    },
+    {
+      "name": "workflow-windows-final",
+      "seconds": 1.062,
+      "result": "PASS"
+    },
+    {
+      "name": "workflow-windows",
+      "seconds": 1.051,
+      "result": "PASS"
+    },
+    {
+      "name": "workflow-windows-cpu",
+      "seconds": 1.031,
+      "result": "PASS"
+    },
+    {
+      "name": "workflow-windows-python",
+      "seconds": 1.031,
+      "result": "PASS"
+    },
+    {
+      "name": "workflow-linux",
+      "seconds": 0.965663,
+      "result": "PASS"
+    },
+    {
+      "name": "windows-fingerprint-after",
+      "seconds": 0.781,
+      "result": "PASS"
+    },
+    {
+      "name": "timing-html-windows",
+      "seconds": 0.75,
+      "result": "PASS"
+    },
+    {
+      "name": "old-runner-node-missing",
+      "seconds": 0.521,
+      "result": "FAIL"
+    },
+    {
+      "name": "helper-dev-fresh",
+      "seconds": 0.4151,
+      "result": "PASS"
+    },
+    {
+      "name": "automatic-retrospective",
+      "seconds": 0.125,
+      "result": "PASS"
+    }
+  ]
+}

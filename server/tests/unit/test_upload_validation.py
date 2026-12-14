@@ -8,12 +8,14 @@ import wave
 from collections.abc import Callable
 
 import pytest
+from PIL import Image
 
 from orbitchat.config import Settings
 from orbitchat.db.models import UploadPurpose
 from orbitchat.uploads.scanner import (
     ClamAVScanner,
     DevelopmentAllowScanner,
+    ScanLimitExceeded,
     ScanStatus,
     create_scanner,
 )
@@ -110,9 +112,9 @@ def test_filename_claim_and_content_validation() -> None:
         "image/png",
     )
     with pytest.raises(UploadValidationError, match="not allowed"):
-        validate_claim("payload.exe", "application/x-msdownload", UploadPurpose.ATTACHMENT)
+        validate_claim("payload.exe", "application/x-msdownload", UploadPurpose.AVATAR)
     with pytest.raises(UploadValidationError, match="extension"):
-        validate_claim("payload.exe", "image/png", UploadPurpose.ATTACHMENT)
+        validate_claim("payload.exe", "image/png", UploadPurpose.AVATAR)
     with pytest.raises(UploadValidationError, match="Voice messages"):
         validate_claim("voice.mp3", "audio/mpeg", UploadPurpose.VOICE_MESSAGE)
 
@@ -141,6 +143,32 @@ def test_filename_claim_and_content_validation() -> None:
     assert (gif.image_width, gif.image_height) == (2, 3)
     jpeg = inspect_upload(_jpeg(), "image/jpeg", UploadPurpose.ATTACHMENT)
     assert (jpeg.image_width, jpeg.image_height) == (2, 1)
+
+
+@pytest.mark.parametrize(("image_format", "mime"), [("PNG", "image/png"), ("JPEG", "image/jpeg")])
+def test_avatar_decoder_accepts_regular_images_and_rejects_truncation(
+    image_format: str, mime: str
+) -> None:
+    with Image.new("RGB", (8, 5), (21, 67, 93)) as image, io.BytesIO() as output:
+        options = {}
+        if image_format == "JPEG":
+            exif = Image.Exif()
+            exif[274] = 1  # Normal orientation.
+            options["exif"] = exif
+        image.save(output, format=image_format, **options)
+        payload = output.getvalue()
+
+    avatar = inspect_upload(payload, mime, UploadPurpose.AVATAR)
+    assert (avatar.image_width, avatar.image_height) == (8, 5)
+    with pytest.raises(UploadValidationError):
+        inspect_upload(payload[: len(payload) // 2], mime, UploadPurpose.AVATAR)
+
+
+def test_avatar_decoder_enforces_dimension_limit() -> None:
+    with Image.new("RGB", (4097, 1)) as image, io.BytesIO() as output:
+        image.save(output, format="PNG")
+        with pytest.raises(UploadValidationError, match="4096 by 4096"):
+            inspect_upload(output.getvalue(), "image/png", UploadPurpose.AVATAR)
 
 
 def test_jpeg_and_audio_parser_reject_malformed_metadata() -> None:
@@ -276,7 +304,7 @@ async def test_clamav_protocol_and_development_scanner() -> None:
 
     server, port = await _scanner_server(replies)
     async with server:
-        scanner = ClamAVScanner("127.0.0.1", port, 1)
+        scanner = ClamAVScanner("127.0.0.1", port, 1, limits_verified=True)
         await scanner.ping()
         assert (await scanner.scan(b"clean")).status is ScanStatus.CLEAN
         infected = await scanner.scan(b"infected")
@@ -286,12 +314,12 @@ async def test_clamav_protocol_and_development_scanner() -> None:
     unknown, unknown_port = await _scanner_server(lambda request: b"stream: ERROR\0")
     async with unknown:
         with pytest.raises(ConnectionError, match="indeterminate"):
-            await ClamAVScanner("127.0.0.1", unknown_port, 1).scan(b"sample")
+            await ClamAVScanner("127.0.0.1", unknown_port, 1, limits_verified=True).scan(b"sample")
 
     unsupported, unsupported_port = await _scanner_server(lambda request: b"ClamAV 1.x\0")
     async with unsupported:
         with pytest.raises(ConnectionError, match="INSTREAM"):
-            await ClamAVScanner("127.0.0.1", unsupported_port, 1).ping()
+            await ClamAVScanner("127.0.0.1", unsupported_port, 1, limits_verified=True).ping()
 
 
 async def test_clamav_transport_failures_and_scanner_factory() -> None:
@@ -303,14 +331,53 @@ async def test_clamav_transport_failures_and_scanner_factory() -> None:
     server = await asyncio.start_server(disconnect, "127.0.0.1", 0)
     port = int(server.sockets[0].getsockname()[1])
     async with server:
-        scanner = ClamAVScanner("127.0.0.1", port, 1)
+        scanner = ClamAVScanner("127.0.0.1", port, 1, limits_verified=True)
         with pytest.raises(ConnectionError, match="compatibility"):
             await scanner.ping()
         with pytest.raises(ConnectionError, match="scan failed"):
             await scanner.scan(b"sample")
 
-    assert isinstance(create_scanner(Settings(environment="test")), DevelopmentAllowScanner)
+    assert isinstance(
+        create_scanner(Settings(environment="test", malware_scanner_mode="development_allow")),
+        DevelopmentAllowScanner,
+    )
     assert isinstance(
         create_scanner(Settings(environment="test", malware_scanner_mode="clamav")),
         ClamAVScanner,
     )
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        b"INSTREAM size limit exceeded. ERROR\0",
+        b"stream: Heuristics.Limits.Exceeded.MaxFileSize FOUND\0",
+        b"stream: Heuristics.Limits.Exceeded.MaxScanSize FOUND\0",
+    ],
+)
+async def test_known_scanner_size_limits_are_distinct_from_clean_and_malware(reply: bytes) -> None:
+    server, port = await _scanner_server(lambda _: reply)
+    async with server:
+        with pytest.raises(ScanLimitExceeded):
+            await ClamAVScanner("127.0.0.1", port, 1, limits_verified=True).scan(
+                io.BytesIO(b"payload")
+            )
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        b"stream: Heuristics.Limits.Exceeded.MaxRecursion FOUND\0",
+        b"stream: Heuristics.Limits.Exceeded.MaxFiles FOUND\0",
+        b"stream: Heuristics.Limits.Exceeded.MaxScanTime FOUND\0",
+        b"stream: Heuristics.Limits.Exceeded FOUND\0",
+    ],
+)
+async def test_non_size_scanner_limits_cannot_bypass_inspection(reply: bytes) -> None:
+    server, port = await _scanner_server(lambda _: reply)
+    async with server:
+        with pytest.raises(ConnectionError) as error:
+            await ClamAVScanner("127.0.0.1", port, 1, limits_verified=True).scan(
+                io.BytesIO(b"payload")
+            )
+        assert not isinstance(error.value, ScanLimitExceeded)

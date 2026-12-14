@@ -10,7 +10,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from orbitchat.adapters.livekit import LiveKitAdapter
+from orbitchat.adapters.livekit import LiveKitAdapter, participant_publish_sources
 from orbitchat.adapters.redis import RedisAdapter
 from orbitchat.audit.service import add_audit_event
 from orbitchat.auth.service import AuthContext
@@ -20,6 +20,8 @@ from orbitchat.core.ids import uuid7
 from orbitchat.db.models import (
     Channel,
     ChannelType,
+    DirectCall,
+    DirectConversation,
     MediaParticipant,
     MediaParticipantState,
     MediaResourceType,
@@ -27,6 +29,7 @@ from orbitchat.db.models import (
     MediaWebhookEvent,
     Permission,
 )
+from orbitchat.media.calls import DirectCallResponse
 from orbitchat.media.rooms import (
     ParsedMediaRoom,
     direct_call_room,
@@ -36,7 +39,12 @@ from orbitchat.media.rooms import (
     voice_channel_room,
 )
 from orbitchat.media.schemas import MediaPublishSource, MediaTokenRequest, MediaTokenResponse
-from orbitchat.messages.service import MessageService
+from orbitchat.messages.service import MessageService, member_timed_out
+from orbitchat.moderation.evictions import (
+    attempt_after_commit,
+    media_participant_allowed,
+    schedule_participant_eviction,
+)
 from orbitchat.permissions.service import evaluate_permissions, users_with_permission
 from orbitchat.realtime.outbox import enqueue_events
 
@@ -72,6 +80,7 @@ class MediaService:
         self.redis = redis
         self.livekit = livekit
         self.settings = settings
+        self._unauthorized_joins: list[UUID] = []
 
     async def issue_token(
         self,
@@ -93,6 +102,11 @@ class MediaService:
             participant_name=context.user.display_name,
             publish_sources=source_values,
             attributes={
+                **(
+                    {"orbitchat_video_receive_codecs": ",".join(payload.video_receive_codecs)}
+                    if payload.video_receive_codecs is not None
+                    else {}
+                ),
                 "orbitchat_grant_id": str(grant_id),
                 "orbitchat_user_id": str(context.user.id),
                 "orbitchat_session_id": str(context.session.id),
@@ -179,8 +193,12 @@ class MediaService:
                 event_id,
                 PARTICIPANT_EVENT_STATES[event_type],
                 occurred_at,
+                participant_publish_sources(event.participant),
             )
         await self.session.commit()
+        # A still-valid join token must not outlive a kick, ban or timeout.
+        pending, self._unauthorized_joins = self._unauthorized_joins, []
+        await attempt_after_commit(self.session, self.livekit, pending)
         return True
 
     async def _rate_limit(self, user_id: UUID) -> None:
@@ -214,8 +232,21 @@ class MediaService:
             )
             if scope.conversation is None:  # pragma: no cover - direct scope invariant
                 raise RuntimeError("direct call scope is unavailable")
+            # Share the signaling lock: a token must belong to the invitation
+            # observed here, even if another device starts/ends a call concurrently.
+            await self.session.scalar(
+                select(DirectConversation)
+                .where(DirectConversation.id == scope.conversation.id)
+                .with_for_update()
+            )
+            call = await self.session.get(DirectCall, scope.conversation.id, populate_existing=True)
+            if call is not None and (
+                call.state != "accepted" or call.expires_at <= datetime.now(UTC)
+            ):
+                raise ApiError(409, "call_unavailable", "This call is no longer available")
+            call_id = call.call_id if call is not None and call.state == "accepted" else None
             return AuthorizedMediaResource(
-                direct_call_room(scope.conversation.id),
+                direct_call_room(scope.conversation.id, call_id),
                 MediaResourceType.DIRECT_CALL,
                 scope.conversation.id,
             )
@@ -227,6 +258,8 @@ class MediaService:
         )
         if not permissions.has(Permission.VIEW_CHANNEL):
             raise ApiError(404, "voice_channel_not_found", "Voice channel not found")
+        if permissions.timeout_until is not None:
+            raise member_timed_out(permissions.timeout_until)
         if not permissions.has(Permission.CONNECT):
             raise ApiError(403, "media_connect_denied", "Voice channel connection denied")
         source_set = set(sources)
@@ -265,6 +298,7 @@ class MediaService:
         event_id: str,
         state: MediaParticipantState,
         occurred_at: datetime,
+        publish_sources: frozenset[str],
     ) -> None:
         try:
             parsed_identity = parse_participant_identity(identity)
@@ -283,6 +317,29 @@ class MediaService:
             .order_by(MediaRoomGrant.expires_at.desc())
             .limit(1)
         )
+        if state is MediaParticipantState.JOINED:
+            allowed = await media_participant_allowed(
+                self.session,
+                room_name,
+                identity,
+                publish_sources,
+            )
+            if not allowed:
+                # Signed webhooks can arrive after grant retention or revocation.
+                # Persist the removal even if this token has already expired.
+                from orbitchat.db.models import User
+
+                if await self.session.get(User, parsed_identity.user_id) is not None:
+                    eviction_id = await schedule_participant_eviction(
+                        self.session,
+                        user_id=parsed_identity.user_id,
+                        room_name=room_name,
+                        participant_identity=identity,
+                        now=datetime.now(UTC),
+                    )
+                    if eviction_id is not None:
+                        self._unauthorized_joins.append(eviction_id)
+                return
         if grant is None:
             return
         if state is MediaParticipantState.JOINED and occurred_at > grant.expires_at + timedelta(
@@ -291,6 +348,19 @@ class MediaService:
             return
         recipients = await self._authorized_recipients(room, parsed_identity.user_id)
         if not recipients:
+            if (
+                state is MediaParticipantState.JOINED
+                and room.resource_type is MediaResourceType.VOICE_CHANNEL
+            ):
+                eviction_id = await schedule_participant_eviction(
+                    self.session,
+                    user_id=parsed_identity.user_id,
+                    room_name=room_name,
+                    participant_identity=identity,
+                    now=datetime.now(UTC),
+                )
+                if eviction_id is not None:
+                    self._unauthorized_joins.append(eviction_id)
             return
         await self.session.execute(
             select(func.pg_advisory_xact_lock(func.hashtextextended(f"{room_name}:{identity}", 0)))
@@ -362,9 +432,23 @@ class MediaService:
     ) -> None:
         if room.resource_type is not MediaResourceType.DIRECT_CALL:
             return
-        recipients = await self._authorized_recipients(room, None)
-        if not recipients:
+        # A room name contains the invitation generation; delayed room_finished
+        # from a previous call cannot end a newer call in the same conversation.
+        await self.session.scalar(
+            select(DirectConversation)
+            .where(DirectConversation.id == room.resource_id)
+            .with_for_update()
+        )
+        grant = await self.session.scalar(
+            select(MediaRoomGrant)
+            .where(MediaRoomGrant.room_name == room_name)
+            .order_by(MediaRoomGrant.issued_at.desc())
+            .limit(1)
+        )
+        if grant is None:
             return
+        call = await self.session.get(DirectCall, room.resource_id, populate_existing=True)
+        call_data = None
         state = "started" if event_type == "room_started" else "ended"
         if state == "ended":
             await self.session.execute(
@@ -375,6 +459,26 @@ class MediaService:
                 )
                 .values(state=MediaParticipantState.LEFT, left_at=occurred_at)
             )
+            if room.call_id is not None:
+                if call is None or call.call_id != room.call_id or call.state != "accepted":
+                    return
+                call.state = "ended"
+                call_data = DirectCallResponse.model_validate(call).model_dump(mode="json")
+            elif (
+                call is not None
+                and call.state == "accepted"
+                and grant.issued_at >= call.expires_at - timedelta(hours=24)
+            ):
+                # Compatibility for a call already connected before this upgrade.
+                # The accepted-state TTL encodes its start; an older room grant
+                # cannot retire a newly accepted invitation.
+                call.state = "ended"
+                call_data = DirectCallResponse.model_validate(call).model_dump(mode="json")
+        elif room.call_id is not None and (call is None or call.call_id != room.call_id):
+            return
+        recipients = await self._authorized_recipients(room, None)
+        if not recipients:
+            return
         await enqueue_events(
             self.session,
             recipient_user_ids=recipients,
@@ -386,6 +490,7 @@ class MediaService:
                 "resource_id": str(room.resource_id),
                 "conversation_id": str(room.resource_id),
                 "state": state,
+                **({"call": call_data} if call_data is not None else {}),
             },
         )
 

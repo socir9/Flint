@@ -1,0 +1,41 @@
+{
+  "result": "PASS",
+  "paths": [
+    {
+      "path": "/var/www/html",
+      "uid": 1000,
+      "gid": 1001,
+      "mode": "0o755"
+    },
+    {
+      "path": "/var/www/html/orbitchat-native",
+      "uid": 0,
+      "gid": 0,
+      "mode": "0o755"
+    },
+    {
+      "path": "/var/www/html/orbitchat-native/releases/0.2.5",
+      "uid": 0,
+      "gid": 0,
+      "mode": "0o755"
+    },
+    {
+      "path": "/var/www/html/orbitchat-native/android/releases/0.2.5",
+      "uid": 0,
+      "gid": 0,
+      "mode": "0o755"
+    },
+    {
+      "path": "/var/www/html/orbitchat-native/native-update-manifest.json",
+      "uid": 0,
+      "gid": 0,
+      "mode": "0o644"
+    },
+    {
+      "path": "/var/www/html/orbitchat-native/android/mobile-update-manifest.json",
+      "uid": 0,
+      "gid": 0,
+      "mode": "0o644"
+    }
+  ]
+}

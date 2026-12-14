@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-17T17:23:56.271550+00:00",
+  "finished": "2026-10-17T17:29:30.554574+00:00",
+  "child_wall_seconds": 334.234197,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 1,
+  "receipt": "gradle-jvm-jdk17.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

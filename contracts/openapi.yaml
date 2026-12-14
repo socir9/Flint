@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: OrbitChat API
-  version: 0.7.0
+  version: 0.8.0
   description: Versioned REST contract for the OrbitChat desktop MVP.
 paths:
   /health/live:
@@ -650,8 +650,8 @@ paths:
                 bio: Computing pioneer
                 banner_storage_id: 019f5b20-0000-7000-8000-000000000001
                 accent_color: '#A1B2C3'
-                presence_preference: everyone
                 status_text: Building the Analytical Engine
+                presence_preference: everyone
         '401':
           description: Authentication required
           content:
@@ -693,8 +693,8 @@ paths:
                 bio: Computing pioneer
                 banner_storage_id: 019f5b20-0000-7000-8000-000000000001
                 accent_color: '#A1B2C3'
-                presence_preference: everyone
                 status_text: Building the Analytical Engine
+                presence_preference: everyone
         '401':
           description: Authentication required
           content:
@@ -812,6 +812,68 @@ paths:
                   message: Unprocessable Entity
                   request_id: 019f5b20-0000-7000-8000-000000000001
           description: Unprocessable Entity
+  /users/{user_id}/profile:
+    get:
+      tags:
+      - users
+      summary: Get Public Profile
+      operationId: usersGetPublicProfile
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: User Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicUserProfileResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                username: ada.lovelace
+                display_name: Ada Lovelace
+                avatar_storage_id: 019f5b20-0000-7000-8000-000000000001
+                created_at: '2026-07-13T10:00:00Z'
+                bio: Computing pioneer
+                banner_storage_id: 019f5b20-0000-7000-8000-000000000001
+                accent_color: '#A1B2C3'
+                status_text: Building the Analytical Engine
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: User not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+              example: {}
   /users/{user_id}:
     get:
       tags:
@@ -2366,7 +2428,192 @@ paths:
               example:
                 create_invites: false
                 manage_channels: false
+                manage_roles: false
                 manage_invites: false
+                manage_messages: false
+                manage_messages_channel_ids:
+                - 019f5b20-0000-7000-8000-000000000001
+                kick_members: false
+                ban_members: false
+                moderate_members: false
+                view_audit_log: false
+                timeout_until: '2026-07-13T10:00:00Z'
+                server_time: '2026-07-13T10:00:00Z'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Permission denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Resource not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Resource state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /servers/{server_id}/audit-logs:
+    get:
+      tags:
+      - moderation
+      summary: List Server Audit
+      operationId: serverAuditList
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: server_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Server Id
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 2048
+          - type: 'null'
+          title: Cursor
+      - name: action
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 100
+            pattern: ^[a-z][a-z0-9_.]*$
+          - type: 'null'
+          title: Action
+      - name: actor_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Actor Id
+      - name: target_type
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 50
+            pattern: ^[a-z_]+$
+          - type: 'null'
+          title: Target Type
+      - name: target_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Target Id
+      - name: after
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: After
+      - name: before
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Before
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerAuditPage'
+              example:
+                items:
+                - id: 019f5b20-0000-7000-8000-000000000001
+                  server_id: 019f5b20-0000-7000-8000-000000000001
+                  actor_id: 019f5b20-0000-7000-8000-000000000001
+                  actor_username: example
+                  action: example
+                  target_type: example
+                  target_id: 019f5b20-0000-7000-8000-000000000001
+                  occurred_at: '2026-07-13T10:00:00Z'
+                  metadata_safe: {}
+                next_cursor: example
+        '400':
+          description: Invalid cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: invalid_request
+                  message: Invalid cursor
+                  request_id: 019f5b20-0000-7000-8000-000000000001
         '401':
           description: Authentication required
           content:
@@ -2460,6 +2707,7 @@ paths:
                   state: active
                   role_ids:
                   - 019f5b20-0000-7000-8000-000000000001
+                  timeout_until: '2026-07-13T10:00:00Z'
         '401':
           description: Authentication required
           content:
@@ -2515,6 +2763,130 @@ paths:
                   code: validation_failed
                   message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
+  /servers/{server_id}/members/page:
+    get:
+      tags:
+      - server-members
+      summary: Page Server Members
+      operationId: serverMembersPage
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: server_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Server Id
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 1024
+          - type: 'null'
+          title: Cursor
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerMembersPage'
+              example:
+                items:
+                - id: 019f5b20-0000-7000-8000-000000000001
+                  server_id: 019f5b20-0000-7000-8000-000000000001
+                  user:
+                    id: 019f5b20-0000-7000-8000-000000000001
+                    username: ada.lovelace
+                    display_name: Ada Lovelace
+                    avatar_storage_id: 019f5b20-0000-7000-8000-000000000001
+                    created_at: '2026-07-13T10:00:00Z'
+                  nickname: example
+                  joined_at: '2026-07-13T10:00:00Z'
+                  state: active
+                  role_ids:
+                  - 019f5b20-0000-7000-8000-000000000001
+                  timeout_until: '2026-07-13T10:00:00Z'
+                next_cursor: example
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Permission denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Resource not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Resource state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '400':
+          description: Invalid member cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: invalid_request
+                  message: Invalid member cursor
+                  request_id: 019f5b20-0000-7000-8000-000000000001
   /servers/{server_id}/members/{member_id}:
     patch:
       tags:
@@ -2566,6 +2938,7 @@ paths:
                 state: active
                 role_ids:
                 - 019f5b20-0000-7000-8000-000000000001
+                timeout_until: '2026-07-13T10:00:00Z'
         '401':
           description: Authentication required
           content:
@@ -2657,6 +3030,668 @@ paths:
       responses:
         '204':
           description: Successful Response
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Permission denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Resource not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Resource state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /servers/{server_id}/members/{member_id}/kick:
+    post:
+      tags:
+      - moderation
+      summary: Kick Server Member
+      description: Remove an active member. Requires `KICK_MEMBERS`, a strictly higher role than the target
+        (unless the caller owns the server) and never targets the owner or the caller.
+      operationId: moderationKick
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: server_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Server Id
+      - name: member_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Member Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberKickRequest'
+            example: {}
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Permission denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Resource not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Resource state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /servers/{server_id}/members/{member_id}/ban:
+    post:
+      tags:
+      - moderation
+      summary: Ban Server Member
+      description: Persist a server ban for a current or former member, revoke access and block rejoining
+        through any invitation. Requires `BAN_MEMBERS` and role hierarchy.
+      operationId: moderationBan
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: server_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Server Id
+      - name: member_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Member Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberBanRequest'
+            example: {}
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Permission denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Resource not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Resource state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /servers/{server_id}/bans:
+    get:
+      tags:
+      - moderation
+      summary: List Server Bans
+      operationId: moderationBansList
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: server_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Server Id
+      - name: search
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 64
+          - type: 'null'
+          title: Search
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 2048
+          - type: 'null'
+          title: Cursor
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerBanPage'
+              example:
+                items:
+                - id: 019f5b20-0000-7000-8000-000000000001
+                  server_id: 019f5b20-0000-7000-8000-000000000001
+                  user:
+                    id: 019f5b20-0000-7000-8000-000000000001
+                    username: ada.lovelace
+                    display_name: Ada Lovelace
+                  moderator:
+                    id: 019f5b20-0000-7000-8000-000000000001
+                    username: ada.lovelace
+                    display_name: Ada Lovelace
+                  reason: example
+                  created_at: '2026-07-13T10:00:00Z'
+                next_cursor: example
+        '400':
+          description: Invalid cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: invalid_request
+                  message: Invalid cursor
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Permission denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Resource not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Resource state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /servers/{server_id}/bans/{user_id}/unban:
+    post:
+      tags:
+      - moderation
+      summary: Unban Server User
+      operationId: moderationUnban
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: server_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Server Id
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: User Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberUnbanRequest'
+            example: {}
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Permission denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Resource not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Resource state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /servers/{server_id}/members/{member_id}/timeout:
+    put:
+      tags:
+      - moderation
+      summary: Timeout Server Member
+      description: Restrict an active member to read-only access until server time plus the duration.
+        Requires `MODERATE_MEMBERS` and role hierarchy; replaces any current timeout.
+      operationId: moderationTimeoutSet
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: server_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Server Id
+      - name: member_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Member Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberTimeoutRequest'
+            example:
+              duration_seconds: 3600
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerMemberResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                server_id: 019f5b20-0000-7000-8000-000000000001
+                user:
+                  id: 019f5b20-0000-7000-8000-000000000001
+                  username: ada.lovelace
+                  display_name: Ada Lovelace
+                  avatar_storage_id: 019f5b20-0000-7000-8000-000000000001
+                  created_at: '2026-07-13T10:00:00Z'
+                nickname: example
+                joined_at: '2026-07-13T10:00:00Z'
+                state: active
+                role_ids:
+                - 019f5b20-0000-7000-8000-000000000001
+                timeout_until: '2026-07-13T10:00:00Z'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Permission denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Resource not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Resource state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Resource state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+    delete:
+      tags:
+      - moderation
+      summary: Remove Server Member Timeout
+      description: End a member's timeout early. Idempotent when no timeout is active.
+      operationId: moderationTimeoutRemove
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: server_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Server Id
+      - name: member_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Member Id
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/MemberTimeoutRemoveRequest'
+              - type: 'null'
+              title: Payload
+            example: {}
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerMemberResponse'
+              example:
+                id: 019f5b20-0000-7000-8000-000000000001
+                server_id: 019f5b20-0000-7000-8000-000000000001
+                user:
+                  id: 019f5b20-0000-7000-8000-000000000001
+                  username: ada.lovelace
+                  display_name: Ada Lovelace
+                  avatar_storage_id: 019f5b20-0000-7000-8000-000000000001
+                  created_at: '2026-07-13T10:00:00Z'
+                nickname: example
+                joined_at: '2026-07-13T10:00:00Z'
+                state: active
+                role_ids:
+                - 019f5b20-0000-7000-8000-000000000001
+                timeout_until: '2026-07-13T10:00:00Z'
         '401':
           description: Authentication required
           content:
@@ -3293,6 +4328,7 @@ paths:
                   position: 1
                   is_private: false
                   media_settings: {}
+                  slowmode_seconds: 1
                   created_at: '2026-07-13T10:00:00Z'
                   updated_at: '2026-07-13T10:00:00Z'
         '401':
@@ -3375,6 +4411,7 @@ paths:
               type: text
               name: Orbital Station
               is_private: false
+              slowmode_seconds: 0
       responses:
         '201':
           description: Successful Response
@@ -3392,6 +4429,7 @@ paths:
                 position: 1
                 is_private: false
                 media_settings: {}
+                slowmode_seconds: 1
                 created_at: '2026-07-13T10:00:00Z'
                 updated_at: '2026-07-13T10:00:00Z'
         '401':
@@ -3493,6 +4531,7 @@ paths:
                 position: 1
                 is_private: false
                 media_settings: {}
+                slowmode_seconds: 1
                 created_at: '2026-07-13T10:00:00Z'
                 updated_at: '2026-07-13T10:00:00Z'
         '401':
@@ -3589,6 +4628,7 @@ paths:
                 position: 1
                 is_private: false
                 media_settings: {}
+                slowmode_seconds: 1
                 created_at: '2026-07-13T10:00:00Z'
                 updated_at: '2026-07-13T10:00:00Z'
         '401':
@@ -4324,6 +5364,7 @@ paths:
                   state: active
                   role_ids:
                   - 019f5b20-0000-7000-8000-000000000001
+                  timeout_until: '2026-07-13T10:00:00Z'
         '401':
           description: Authentication required
           content:
@@ -4528,6 +5569,8 @@ paths:
                   deleted_at: '2026-07-13T10:00:00Z'
                   idempotency_key: 019f5b20-message-send-1
                   client_nonce: optimistic-message-1
+                  reactions_revision: 0
+                  is_pinned: false
                   reactions:
                   - user_id: 019f5b20-0000-7000-8000-000000000001
                     emoji: example
@@ -4540,6 +5583,7 @@ paths:
                     content_type: image/png
                     size: 1
                     checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                    scan_status: not_scanned
                     image_width: null
                     image_height: null
                     voice: null
@@ -4661,6 +5705,8 @@ paths:
                 deleted_at: '2026-07-13T10:00:00Z'
                 idempotency_key: 019f5b20-message-send-1
                 client_nonce: optimistic-message-1
+                reactions_revision: 0
+                is_pinned: false
                 reactions:
                 - user_id: 019f5b20-0000-7000-8000-000000000001
                   emoji: example
@@ -4673,6 +5719,7 @@ paths:
                   content_type: image/png
                   size: 1
                   checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                  scan_status: not_scanned
                   image_width: 1
                   image_height: 1
                   voice:
@@ -4746,6 +5793,33 @@ paths:
                   code: validation_failed
                   message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Account message budget exceeded. Retry-After is in seconds.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: rate_limited
+                  message: Account message budget exceeded. Retry-After is in seconds.
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Account message budget unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Account message budget unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
         '200':
           description: Exact idempotent replay
           content:
@@ -4764,6 +5838,8 @@ paths:
                 deleted_at: '2026-07-13T10:00:00Z'
                 idempotency_key: 019f5b20-message-send-1
                 client_nonce: optimistic-message-1
+                reactions_revision: 0
+                is_pinned: false
                 reactions:
                 - user_id: 019f5b20-0000-7000-8000-000000000001
                   emoji: example
@@ -4776,6 +5852,7 @@ paths:
                   content_type: image/png
                   size: 1
                   checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                  scan_status: not_scanned
                   image_width: 1
                   image_height: 1
                   voice:
@@ -4847,6 +5924,8 @@ paths:
                   deleted_at: '2026-07-13T10:00:00Z'
                   idempotency_key: 019f5b20-message-send-1
                   client_nonce: optimistic-message-1
+                  reactions_revision: 0
+                  is_pinned: false
                   reactions:
                   - user_id: 019f5b20-0000-7000-8000-000000000001
                     emoji: example
@@ -4859,6 +5938,7 @@ paths:
                     content_type: image/png
                     size: 1
                     checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                    scan_status: not_scanned
                     image_width: null
                     image_height: null
                     voice: null
@@ -4980,6 +6060,8 @@ paths:
                 deleted_at: '2026-07-13T10:00:00Z'
                 idempotency_key: 019f5b20-message-send-1
                 client_nonce: optimistic-message-1
+                reactions_revision: 0
+                is_pinned: false
                 reactions:
                 - user_id: 019f5b20-0000-7000-8000-000000000001
                   emoji: example
@@ -4992,6 +6074,7 @@ paths:
                   content_type: image/png
                   size: 1
                   checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                  scan_status: not_scanned
                   image_width: 1
                   image_height: 1
                   voice:
@@ -5065,6 +6148,33 @@ paths:
                   code: validation_failed
                   message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Account message budget or channel slowmode. Retry-After is in seconds.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: rate_limited
+                  message: Account message budget or channel slowmode. Retry-After is in seconds.
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Account message budget unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Account message budget unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
         '200':
           description: Exact idempotent replay
           content:
@@ -5083,6 +6193,8 @@ paths:
                 deleted_at: '2026-07-13T10:00:00Z'
                 idempotency_key: 019f5b20-message-send-1
                 client_nonce: optimistic-message-1
+                reactions_revision: 0
+                is_pinned: false
                 reactions:
                 - user_id: 019f5b20-0000-7000-8000-000000000001
                   emoji: example
@@ -5095,6 +6207,7 @@ paths:
                   content_type: image/png
                   size: 1
                   checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                  scan_status: not_scanned
                   image_width: 1
                   image_height: 1
                   voice:
@@ -5112,6 +6225,622 @@ paths:
                 error:
                   code: request_too_large
                   message: Request body is too large
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /messages/search:
+    get:
+      tags:
+      - messages
+      summary: Search Messages
+      description: Search non-deleted messages in every channel and direct conversation the caller can
+        currently view. Filters combine with AND. `after` is inclusive and `before` exclusive; both must
+        carry an explicit UTC offset. `has_attachments` restricts results to messages with one or more
+        attachments. Results are newest first.
+      operationId: messagesSearch
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: q
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 200
+          - type: 'null'
+          description: Case-insensitive text
+          title: Q
+        description: Case-insensitive text
+      - name: author_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Author Id
+      - name: channel_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Channel Id
+      - name: conversation_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Conversation Id
+      - name: has_attachments
+        in: query
+        required: false
+        schema:
+          type: boolean
+          description: Only messages containing one or more attachments
+          default: false
+          title: Has Attachments
+        description: Only messages containing one or more attachments
+      - name: after
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: After
+      - name: before
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Before
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 50
+          minimum: 1
+          default: 25
+          title: Limit
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageSearchResponse'
+              example:
+                items:
+                - message_id: 019f5b20-0000-7000-8000-000000000001
+                  channel_id: 019f5b20-0000-7000-8000-000000000001
+                  direct_conversation_id: 019f5b20-0000-7000-8000-000000000001
+                  server_id: 019f5b20-0000-7000-8000-000000000001
+                  scope_name: example
+                  author_id: 019f5b20-0000-7000-8000-000000000001
+                  author:
+                    id: 019f5b20-0000-7000-8000-000000000001
+                    username: ada.lovelace
+                    display_name: Ada Lovelace
+                    avatar_storage_id: null
+                    created_at: '2026-07-13T10:00:00Z'
+                  created_at: '2026-07-13T10:00:00Z'
+                  edited_at: '2026-07-13T10:00:00Z'
+                  excerpt: example
+                  attachment_count: 0
+                next_cursor: example
+        '400':
+          description: Invalid pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: invalid_request
+                  message: Invalid pagination cursor
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Message authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Message authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Message or target not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Message or target not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Idempotency or message-state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Idempotency or message-state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /channels/{channel_id}/pins:
+    get:
+      tags:
+      - messages
+      summary: List Channel Pins
+      operationId: channelMessagePinsList
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: channel_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Channel Id
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PinnedMessagesResponse'
+              example:
+                items:
+                - message_id: 019f5b20-0000-7000-8000-000000000001
+                  scope_id: 019f5b20-0000-7000-8000-000000000001
+                  scope_kind: channel
+                  scope_name: example
+                  server_id: 019f5b20-0000-7000-8000-000000000001
+                  server_name: example
+                  author_id: 019f5b20-0000-7000-8000-000000000001
+                  author:
+                    id: 019f5b20-0000-7000-8000-000000000001
+                    username: ada.lovelace
+                    display_name: Ada Lovelace
+                    avatar_storage_id: null
+                    created_at: '2026-07-13T10:00:00Z'
+                  created_at: '2026-07-13T10:00:00Z'
+                  content: example
+                  deleted_at: '2026-07-13T10:00:00Z'
+                  pinned_at: '2026-07-13T10:00:00Z'
+        '400':
+          description: Invalid pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: invalid_request
+                  message: Invalid pagination cursor
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Message authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Message authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Message or target not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Message or target not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Idempotency or message-state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Idempotency or message-state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /direct-conversations/{conversation_id}/pins:
+    get:
+      tags:
+      - messages
+      summary: List Direct Pins
+      operationId: directMessagePinsList
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: conversation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Conversation Id
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PinnedMessagesResponse'
+              example:
+                items:
+                - message_id: 019f5b20-0000-7000-8000-000000000001
+                  scope_id: 019f5b20-0000-7000-8000-000000000001
+                  scope_kind: channel
+                  scope_name: example
+                  server_id: 019f5b20-0000-7000-8000-000000000001
+                  server_name: example
+                  author_id: 019f5b20-0000-7000-8000-000000000001
+                  author:
+                    id: 019f5b20-0000-7000-8000-000000000001
+                    username: ada.lovelace
+                    display_name: Ada Lovelace
+                    avatar_storage_id: null
+                    created_at: '2026-07-13T10:00:00Z'
+                  created_at: '2026-07-13T10:00:00Z'
+                  content: example
+                  deleted_at: '2026-07-13T10:00:00Z'
+                  pinned_at: '2026-07-13T10:00:00Z'
+        '400':
+          description: Invalid pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: invalid_request
+                  message: Invalid pagination cursor
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Message authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Message authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Message or target not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Message or target not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Idempotency or message-state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Idempotency or message-state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /messages/{message_id}/pin:
+    put:
+      tags:
+      - messages
+      summary: Pin Message
+      description: Pin a message. Channel pins require MANAGE_MESSAGES; direct-conversation participants
+        may pin unless interaction is blocked. Pin changes are delivered through realtime.
+      operationId: messagesPin
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: message_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Message Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessagePinResponse'
+              example:
+                message_id: 019f5b20-0000-7000-8000-000000000001
+                is_pinned: false
+                pinned_at: '2026-07-13T10:00:00Z'
+        '400':
+          description: Invalid pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: invalid_request
+                  message: Invalid pagination cursor
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Message authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Message authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Message or target not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Message or target not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Idempotency or message-state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Idempotency or message-state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+    delete:
+      tags:
+      - messages
+      summary: Unpin Message
+      operationId: messagesUnpin
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: message_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Message Id
+      responses:
+        '204':
+          description: Successful Response
+        '400':
+          description: Invalid pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: invalid_request
+                  message: Invalid pagination cursor
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Message authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Message authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Message or target not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Message or target not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Idempotency or message-state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Idempotency or message-state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /messages/{message_id}:
     get:
@@ -5148,6 +6877,8 @@ paths:
                 deleted_at: '2026-07-13T10:00:00Z'
                 idempotency_key: 019f5b20-message-send-1
                 client_nonce: optimistic-message-1
+                reactions_revision: 0
+                is_pinned: false
                 reactions:
                 - user_id: 019f5b20-0000-7000-8000-000000000001
                   emoji: example
@@ -5160,6 +6891,7 @@ paths:
                   content_type: image/png
                   size: 1
                   checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                  scan_status: not_scanned
                   image_width: 1
                   image_height: 1
                   voice:
@@ -5275,6 +7007,8 @@ paths:
                 deleted_at: '2026-07-13T10:00:00Z'
                 idempotency_key: 019f5b20-message-send-1
                 client_nonce: optimistic-message-1
+                reactions_revision: 0
+                is_pinned: false
                 reactions:
                 - user_id: 019f5b20-0000-7000-8000-000000000001
                   emoji: example
@@ -5287,6 +7021,7 @@ paths:
                   content_type: image/png
                   size: 1
                   checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                  scan_status: not_scanned
                   image_width: 1
                   image_height: 1
                   voice:
@@ -5359,6 +7094,33 @@ paths:
                 error:
                   code: validation_failed
                   message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Account message budget exceeded. Retry-After is in seconds.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: rate_limited
+                  message: Account message budget exceeded. Retry-After is in seconds.
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Account message budget unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Account message budget unavailable
                   request_id: 019f5b20-0000-7000-8000-000000000001
         '413':
           description: Request body exceeds the configured global limit
@@ -5455,6 +7217,138 @@ paths:
                   code: validation_failed
                   message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Account message budget exceeded. Retry-After is in seconds.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: rate_limited
+                  message: Account message budget exceeded. Retry-After is in seconds.
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Account message budget unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Account message budget unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /messages/{message_id}/moderator-delete:
+    post:
+      tags:
+      - moderation
+      summary: Moderator Delete Message
+      description: Delete another member's channel message. Requires channel `MANAGE_MESSAGES` and a strictly
+        higher role than an active author; the audit entry never stores content.
+      operationId: moderationMessageDelete
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: message_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Message Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModeratorMessageDeleteRequest'
+            example: {}
+      responses:
+        '204':
+          description: Successful Response
+        '400':
+          description: Invalid pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: invalid_request
+                  message: Invalid pagination cursor
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Message authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Message authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Message or target not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Message or target not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Idempotency or message-state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Idempotency or message-state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
+                  request_id: 019f5b20-0000-7000-8000-000000000001
   /messages/{message_id}/reactions:
     post:
       tags:
@@ -5478,7 +7372,7 @@ paths:
             schema:
               $ref: '#/components/schemas/ReactionCreate'
             example:
-              emoji: example
+              emoji: 👍
       responses:
         '201':
           description: Successful Response
@@ -5556,6 +7450,33 @@ paths:
                   code: validation_failed
                   message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Account message budget exceeded. Retry-After is in seconds.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: rate_limited
+                  message: Account message budget exceeded. Retry-After is in seconds.
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Account message budget unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Account message budget unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
         '413':
           description: Request body exceeds the configured global limit
           content:
@@ -5566,6 +7487,127 @@ paths:
                 error:
                   code: request_too_large
                   message: Request body is too large
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /messages/{message_id}/reactions/{emoji}/users:
+    get:
+      tags:
+      - reactions
+      summary: List Reaction Users
+      operationId: reactionUsersList
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: message_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Message Id
+      - name: emoji
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Emoji
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 50
+          minimum: 1
+          default: 25
+          title: Limit
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cursor
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReactionUsersResponse'
+              example:
+                items:
+                - user_id: 019f5b20-0000-7000-8000-000000000001
+                  user:
+                    id: 019f5b20-0000-7000-8000-000000000001
+                    username: ada.lovelace
+                    display_name: Ada Lovelace
+                    avatar_storage_id: null
+                    created_at: '2026-07-13T10:00:00Z'
+        '400':
+          description: Invalid pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: invalid_request
+                  message: Invalid pagination cursor
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Message authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Message authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Message or target not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Message or target not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Idempotency or message-state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Idempotency or message-state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /messages/{message_id}/reactions/{emoji}:
     delete:
@@ -5657,6 +7699,33 @@ paths:
                 error:
                   code: validation_failed
                   message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Account message budget exceeded. Retry-After is in seconds.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: rate_limited
+                  message: Account message budget exceeded. Retry-After is in seconds.
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Account message budget unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Account message budget unavailable
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /channels/{channel_id}/read-state:
     get:
@@ -6070,6 +8139,204 @@ paths:
                   code: request_too_large
                   message: Request body is too large
                   request_id: 019f5b20-0000-7000-8000-000000000001
+  /direct-conversations/{conversation_id}/delivery:
+    put:
+      summary: Deliver Direct
+      operationId: directDelivery
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: conversation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Conversation Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryAck'
+            example:
+              message_id: 019f5b20-0000-7000-8000-000000000001
+      responses:
+        '204':
+          description: Successful Response
+        '400':
+          description: Invalid pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: invalid_request
+                  message: Invalid pagination cursor
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Message authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Message authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Message or target not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Message or target not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Idempotency or message-state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Idempotency or message-state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /direct-conversations/{conversation_id}/receipts:
+    get:
+      summary: Direct Receipts
+      operationId: directReceipts
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: conversation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Conversation Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipts'
+              example:
+                user_id: 019f5b20-0000-7000-8000-000000000001
+                delivered:
+                  message_id: 019f5b20-0000-7000-8000-000000000001
+                  created_at: '2026-07-13T10:00:00Z'
+                read:
+                  message_id: 019f5b20-0000-7000-8000-000000000001
+                  created_at: '2026-07-13T10:00:00Z'
+                  read_at: '2026-07-13T10:00:00Z'
+        '400':
+          description: Invalid pagination cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: invalid_request
+                  message: Invalid pagination cursor
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Message authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Message authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Message or target not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Message or target not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Idempotency or message-state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Idempotency or message-state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Input validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Input validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
   /uploads/prepare:
     post:
       tags:
@@ -6084,7 +8351,7 @@ paths:
             example:
               filename: orbit.png
               content_type: image/png
-              size: 1
+              size: 0
               checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
               purpose: attachment
         required: true
@@ -6105,6 +8372,7 @@ paths:
                 expected_size: 1
                 actual_size: 1
                 checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                scan_status: not_scanned
                 created_at: '2026-07-13T10:00:00Z'
                 expires_at: '2026-07-13T10:00:00Z'
                 completed_at: '2026-07-13T10:00:00Z'
@@ -6210,6 +8478,679 @@ paths:
                   request_id: 019f5b20-0000-7000-8000-000000000001
       security:
       - bearerAuth: []
+  /uploads/multipart:
+    post:
+      tags:
+      - uploads
+      summary: Prepare Multipart
+      operationId: uploadsMultipartPrepare
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MultipartPrepareRequest'
+            example:
+              filename: orbit.png
+              content_type: image/png
+              size: 0
+              checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+              purpose: attachment
+              client_nonce: 019f5b20-0000-7000-8000-000000000001
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MultipartResponse'
+              example:
+                protocol: 2
+                upload:
+                  id: 019f5b20-0000-7000-8000-000000000001
+                  state: pending
+                  purpose: attachment
+                  filename: orbit.png
+                  claimed_content_type: image/png
+                  detected_content_type: image/png
+                  expected_size: 1
+                  actual_size: 1
+                  checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                  scan_status: not_scanned
+                  created_at: '2026-07-13T10:00:00Z'
+                  expires_at: '2026-07-13T10:00:00Z'
+                  completed_at: '2026-07-13T10:00:00Z'
+                  image_width: 1
+                  image_height: 1
+                  voice:
+                    duration_ms: 1
+                    codec: opus
+                    mime_type: audio/ogg
+                    waveform:
+                    - null
+                  download_path: /api/v1/uploads/019f5b20-0000-7000-8000-000000000001/content
+                transfer_state: uploading
+                part_size: 1
+                part_count: 1
+                parts:
+                - number: 1
+                  size: 0
+                  etag: example
+                verified_bytes: 1
+                error_code: example
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Upload target authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Upload target authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Upload not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Upload not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Upload state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Upload state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '410':
+          description: Upload authorization expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_failed
+                  message: Upload authorization expired
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Upload or quota limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Upload or quota limit exceeded
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Upload validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Upload validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Storage or scanner unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Storage or scanner unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+      security:
+      - bearerAuth: []
+  /uploads/{upload_id}/multipart:
+    get:
+      tags:
+      - uploads
+      summary: Multipart Status
+      operationId: uploadsMultipartStatus
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: upload_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Upload Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MultipartResponse'
+              example:
+                protocol: 2
+                upload:
+                  id: 019f5b20-0000-7000-8000-000000000001
+                  state: pending
+                  purpose: attachment
+                  filename: orbit.png
+                  claimed_content_type: image/png
+                  detected_content_type: image/png
+                  expected_size: 1
+                  actual_size: 1
+                  checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                  scan_status: not_scanned
+                  created_at: '2026-07-13T10:00:00Z'
+                  expires_at: '2026-07-13T10:00:00Z'
+                  completed_at: '2026-07-13T10:00:00Z'
+                  image_width: 1
+                  image_height: 1
+                  voice:
+                    duration_ms: 1
+                    codec: opus
+                    mime_type: audio/ogg
+                    waveform:
+                    - null
+                  download_path: /api/v1/uploads/019f5b20-0000-7000-8000-000000000001/content
+                transfer_state: uploading
+                part_size: 1
+                part_count: 1
+                parts:
+                - number: 1
+                  size: 0
+                  etag: example
+                verified_bytes: 1
+                error_code: example
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Upload target authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Upload target authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Upload not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Upload not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Upload state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Upload state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '410':
+          description: Upload authorization expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_failed
+                  message: Upload authorization expired
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Upload or quota limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Upload or quota limit exceeded
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Upload validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Upload validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Storage or scanner unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Storage or scanner unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+    delete:
+      tags:
+      - uploads
+      summary: Cancel Multipart
+      operationId: uploadsMultipartCancel
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: upload_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Upload Id
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Upload target authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Upload target authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Upload not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Upload not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Upload state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Upload state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '410':
+          description: Upload authorization expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_failed
+                  message: Upload authorization expired
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Upload or quota limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Upload or quota limit exceeded
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Upload validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Upload validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Storage or scanner unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Storage or scanner unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /uploads/{upload_id}/multipart/parts:
+    post:
+      tags:
+      - uploads
+      summary: Multipart Urls
+      operationId: uploadsMultipartPartUrls
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: upload_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Upload Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MultipartUrlsRequest'
+            example:
+              numbers:
+              - 1
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MultipartUrl'
+                title: Response Uploadsmultipartparturls
+              example:
+              - number: 1
+                url: example
+                expires_at: '2026-07-13T10:00:00Z'
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Upload target authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Upload target authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Upload not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Upload not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Upload state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Upload state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '410':
+          description: Upload authorization expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_failed
+                  message: Upload authorization expired
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Upload or quota limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Upload or quota limit exceeded
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Upload validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Upload validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Storage or scanner unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Storage or scanner unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /uploads/{upload_id}/multipart/finalize:
+    post:
+      tags:
+      - uploads
+      summary: Finalize Multipart
+      operationId: uploadsMultipartFinalize
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: upload_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Upload Id
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MultipartResponse'
+              example:
+                protocol: 2
+                upload:
+                  id: 019f5b20-0000-7000-8000-000000000001
+                  state: pending
+                  purpose: attachment
+                  filename: orbit.png
+                  claimed_content_type: image/png
+                  detected_content_type: image/png
+                  expected_size: 1
+                  actual_size: 1
+                  checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                  scan_status: not_scanned
+                  created_at: '2026-07-13T10:00:00Z'
+                  expires_at: '2026-07-13T10:00:00Z'
+                  completed_at: '2026-07-13T10:00:00Z'
+                  image_width: 1
+                  image_height: 1
+                  voice:
+                    duration_ms: 1
+                    codec: opus
+                    mime_type: audio/ogg
+                    waveform:
+                    - null
+                  download_path: /api/v1/uploads/019f5b20-0000-7000-8000-000000000001/content
+                transfer_state: uploading
+                part_size: 1
+                part_count: 1
+                parts:
+                - number: 1
+                  size: 0
+                  etag: example
+                verified_bytes: 1
+                error_code: example
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Upload target authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Upload target authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Upload not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Upload not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Upload state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Upload state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '410':
+          description: Upload authorization expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_failed
+                  message: Upload authorization expired
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Upload or quota limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Upload or quota limit exceeded
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Upload validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Upload validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Storage or scanner unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Storage or scanner unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
   /uploads/{upload_id}/complete:
     post:
       tags:
@@ -6250,6 +9191,7 @@ paths:
                 expected_size: 1
                 actual_size: 1
                 checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                scan_status: not_scanned
                 created_at: '2026-07-13T10:00:00Z'
                 expires_at: '2026-07-13T10:00:00Z'
                 completed_at: '2026-07-13T10:00:00Z'
@@ -6383,6 +9325,7 @@ paths:
                 expected_size: 1
                 actual_size: 1
                 checksum_sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+                scan_status: not_scanned
                 created_at: '2026-07-13T10:00:00Z'
                 expires_at: '2026-07-13T10:00:00Z'
                 completed_at: '2026-07-13T10:00:00Z'
@@ -6589,6 +9532,431 @@ paths:
                   code: service_unavailable
                   message: Storage or scanner unavailable
                   request_id: 019f5b20-0000-7000-8000-000000000001
+  /uploads/{upload_id}/playback:
+    get:
+      tags:
+      - uploads
+      summary: Playback Metadata
+      operationId: uploadsPlayback
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: upload_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Upload Id
+      - name: compatible
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+          title: Compatible
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaybackMetadataResponse'
+              example:
+                size: 0
+                filename: orbit.png
+                mode: faststart
+                etag: example
+                block_size: 1048576
+                duration_ms: 0
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Upload target authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Upload target authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Upload not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Upload not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Upload state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Upload state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '410':
+          description: Upload authorization expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_failed
+                  message: Upload authorization expired
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Upload or quota limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Upload or quota limit exceeded
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Upload validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Upload validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Storage or scanner unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Storage or scanner unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /uploads/{upload_id}/playback/transcode:
+    get:
+      tags:
+      - uploads
+      summary: Playback Compatible
+      operationId: uploadsPlaybackCompatible
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: upload_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Upload Id
+      - name: start
+        in: query
+        required: false
+        schema:
+          type: number
+          maximum: 31536000
+          minimum: 0
+          default: 0
+          title: Start
+      - name: quality
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 1080
+          minimum: 480
+          default: 720
+          title: Quality
+      responses:
+        '200':
+          description: Compatible fragmented MP4; closing the response releases its decoder
+          content:
+            video/mp4:
+              schema:
+                type: string
+                format: binary
+              example: example
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Upload target authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Upload target authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Upload not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Upload not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Upload state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Upload state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '410':
+          description: Upload authorization expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_failed
+                  message: Upload authorization expired
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Upload or quota limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Upload or quota limit exceeded
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Upload validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Upload validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Storage or scanner unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Storage or scanner unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+  /uploads/{upload_id}/playback/content:
+    get:
+      tags:
+      - uploads
+      summary: Playback Block
+      operationId: uploadsPlaybackBlock
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: upload_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Upload Id
+      - name: Range
+        in: header
+        required: true
+        description: One byte range, at most 1 MiB.
+        schema:
+          type: string
+      - name: If-Range
+        in: header
+        required: false
+        description: Playback ETag from metadata or a previous block.
+        schema:
+          type: string
+      responses:
+        '206':
+          description: One playback block, at most 1 MiB; X-Block-SHA256 verifies its bytes
+          headers:
+            Content-Range:
+              required: true
+              description: Returned byte range and representation size.
+              schema:
+                type: string
+            ETag:
+              required: true
+              description: Strong validator for this playback representation.
+              schema:
+                type: string
+            X-Block-SHA256:
+              required: true
+              description: Lowercase hexadecimal SHA-256 of the response body.
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{64}$
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+              example: example
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '403':
+          description: Upload target authorization denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: permission_denied
+                  message: Upload target authorization denied
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '404':
+          description: Upload not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: not_found
+                  message: Upload not found
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '409':
+          description: Upload state conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: resource_conflict
+                  message: Upload state conflict
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '410':
+          description: Upload authorization expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_failed
+                  message: Upload authorization expired
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Upload or quota limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Upload or quota limit exceeded
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Upload validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Upload validation failed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '503':
+          description: Storage or scanner unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: service_unavailable
+                  message: Storage or scanner unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '412':
+          description: Playback validator changed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_failed
+                  message: Playback validator changed
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '416':
+          description: Unsatisfiable byte range
+          headers:
+            Content-Range:
+              schema:
+                type: string
+              required: true
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_failed
+                  message: Unsatisfiable byte range
+                  request_id: 019f5b20-0000-7000-8000-000000000001
   /uploads/{upload_id}/content:
     get:
       tags:
@@ -6704,6 +10072,25 @@ paths:
                 error:
                   code: service_unavailable
                   message: Storage or scanner unavailable
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '206':
+          description: Authorized single byte range of the original attachment
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+              example: example
+        '416':
+          description: Authorized byte range is unsatisfiable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_failed
+                  message: Authorized byte range is unsatisfiable
                   request_id: 019f5b20-0000-7000-8000-000000000001
   /media/direct-calls:
     get:
@@ -7124,6 +10511,24 @@ components:
       - expires_in
       - session
       title: AuthResponse
+    BanIdentity:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        username:
+          type: string
+          title: Username
+        display_name:
+          type: string
+          title: Display Name
+      type: object
+      required:
+      - id
+      - username
+      - display_name
+      title: BanIdentity
     BlockResponse:
       properties:
         user:
@@ -7160,7 +10565,7 @@ components:
         new_password:
           type: string
           maxLength: 1024
-          minLength: 12
+          minLength: 8
           format: password
           title: New Password
           writeOnly: true
@@ -7202,6 +10607,12 @@ components:
           default: false
         media_settings:
           $ref: '#/components/schemas/ChannelMediaSettings'
+        slowmode_seconds:
+          type: integer
+          maximum: 21600.0
+          minimum: 0.0
+          title: Slowmode Seconds
+          default: 0
       additionalProperties: false
       type: object
       required:
@@ -7271,6 +10682,9 @@ components:
           additionalProperties: true
           type: object
           title: Media Settings
+        slowmode_seconds:
+          type: integer
+          title: Slowmode Seconds
         created_at:
           type: string
           format: date-time
@@ -7290,6 +10704,7 @@ components:
       - position
       - is_private
       - media_settings
+      - slowmode_seconds
       - created_at
       - updated_at
       title: ChannelResponse
@@ -7336,6 +10751,19 @@ components:
           anyOf:
           - $ref: '#/components/schemas/ChannelMediaSettings'
           - type: 'null'
+        slowmode_seconds:
+          anyOf:
+          - type: integer
+            maximum: 21600.0
+            minimum: 0.0
+          - type: 'null'
+          title: Slowmode Seconds
+        reason:
+          anyOf:
+          - type: string
+            maxLength: 1024
+          - type: 'null'
+          title: Reason
       additionalProperties: false
       type: object
       title: ChannelUpdate
@@ -7368,6 +10796,16 @@ components:
       required:
       - status
       title: ComponentHealth
+    DeliveryAck:
+      properties:
+        message_id:
+          type: string
+          format: uuid
+          title: Message Id
+      type: object
+      required:
+      - message_id
+      title: DeliveryAck
     DirectCallCommand:
       properties:
         call_id:
@@ -7794,6 +11232,21 @@ components:
           maxItems: 4
           title: Publish Sources
           description: Exact LiveKit track sources requested; empty creates a subscribe-only token
+        video_receive_codecs:
+          anyOf:
+          - items:
+              type: string
+              enum:
+              - h264
+              - h265
+              - av1
+              - vp8
+              - vp9
+            type: array
+            maxItems: 5
+          - type: 'null'
+          title: Video Receive Codecs
+          description: Optional native decoder capabilities, relayed in scoped LiveKit attributes
       additionalProperties: false
       type: object
       required:
@@ -7842,6 +11295,91 @@ components:
       - publish_sources
       - expires_at
       title: MediaTokenResponse
+    MemberBanRequest:
+      properties:
+        reason:
+          anyOf:
+          - type: string
+            maxLength: 1024
+          - type: 'null'
+          title: Reason
+          description: Optional moderator note; whitespace is collapsed and control characters are rejected.
+            Stored for moderators, never delivered to the target.
+          examples:
+          - Repeated spam after a warning
+      additionalProperties: false
+      type: object
+      title: MemberBanRequest
+    MemberKickRequest:
+      properties:
+        reason:
+          anyOf:
+          - type: string
+            maxLength: 1024
+          - type: 'null'
+          title: Reason
+          description: Optional moderator note; whitespace is collapsed and control characters are rejected.
+            Stored for moderators, never delivered to the target.
+          examples:
+          - Repeated spam after a warning
+      additionalProperties: false
+      type: object
+      title: MemberKickRequest
+    MemberTimeoutRemoveRequest:
+      properties:
+        reason:
+          anyOf:
+          - type: string
+            maxLength: 1024
+          - type: 'null'
+          title: Reason
+          description: Optional moderator note; whitespace is collapsed and control characters are rejected.
+            Stored for moderators, never delivered to the target.
+          examples:
+          - Repeated spam after a warning
+      additionalProperties: false
+      type: object
+      title: MemberTimeoutRemoveRequest
+    MemberTimeoutRequest:
+      properties:
+        reason:
+          anyOf:
+          - type: string
+            maxLength: 1024
+          - type: 'null'
+          title: Reason
+          description: Optional moderator note; whitespace is collapsed and control characters are rejected.
+            Stored for moderators, never delivered to the target.
+          examples:
+          - Repeated spam after a warning
+        duration_seconds:
+          type: integer
+          maximum: 2419200.0
+          minimum: 60.0
+          title: Duration Seconds
+          description: Timeout length; expiry is computed from server time
+          examples:
+          - 3600
+      additionalProperties: false
+      type: object
+      required:
+      - duration_seconds
+      title: MemberTimeoutRequest
+    MemberUnbanRequest:
+      properties:
+        reason:
+          anyOf:
+          - type: string
+            maxLength: 1024
+          - type: 'null'
+          title: Reason
+          description: Optional moderator note; whitespace is collapsed and control characters are rejected.
+            Stored for moderators, never delivered to the target.
+          examples:
+          - Repeated spam after a warning
+      additionalProperties: false
+      type: object
+      title: MemberUnbanRequest
     MembershipState:
       type: string
       enum:
@@ -7874,6 +11412,15 @@ components:
         checksum_sha256:
           type: string
           title: Checksum Sha256
+        scan_status:
+          type: string
+          enum:
+          - clean
+          - not_scanned_size
+          - not_scanned
+          - pending
+          title: Scan Status
+          default: not_scanned
         image_width:
           anyOf:
           - type: integer
@@ -7934,6 +11481,27 @@ components:
       additionalProperties: false
       type: object
       title: MessageCreate
+    MessagePinResponse:
+      properties:
+        message_id:
+          type: string
+          format: uuid
+          title: Message Id
+        is_pinned:
+          type: boolean
+          title: Is Pinned
+        pinned_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Pinned At
+      type: object
+      required:
+      - message_id
+      - is_pinned
+      - pinned_at
+      title: MessagePinResponse
     MessageResponse:
       properties:
         id:
@@ -7993,6 +11561,18 @@ components:
           - type: string
           - type: 'null'
           title: Client Nonce
+        reply:
+          anyOf:
+          - $ref: '#/components/schemas/ReplyPreview'
+          - type: 'null'
+        reactions_revision:
+          type: integer
+          title: Reactions Revision
+          default: 0
+        is_pinned:
+          type: boolean
+          title: Is Pinned
+          default: false
         reactions:
           items:
             $ref: '#/components/schemas/ReactionResponse'
@@ -8019,6 +11599,122 @@ components:
       - reactions
       - attachments
       title: MessageResponse
+    MessageSearchAttachmentSummary:
+      properties:
+        filename:
+          type: string
+          title: Filename
+        kind:
+          type: string
+          enum:
+          - image
+          - audio
+          - video
+          - file
+          title: Kind
+      type: object
+      required:
+      - filename
+      - kind
+      title: MessageSearchAttachmentSummary
+    MessageSearchResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/MessageSearchResult'
+          type: array
+          title: Items
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next Cursor
+      type: object
+      required:
+      - items
+      - next_cursor
+      title: MessageSearchResponse
+    MessageSearchResult:
+      properties:
+        message_id:
+          type: string
+          format: uuid
+          title: Message Id
+        channel_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Channel Id
+        direct_conversation_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Direct Conversation Id
+        server_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Server Id
+          description: Community server of a channel result
+        server_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Server Name
+        scope_name:
+          type: string
+          title: Scope Name
+          description: Channel name or the other conversation participants
+        author_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Author Id
+        author:
+          anyOf:
+          - $ref: '#/components/schemas/UserResponse'
+          - type: 'null'
+          description: Null for deleted, inactive or blocked authors
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        edited_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Edited At
+        excerpt:
+          type: string
+          title: Excerpt
+          description: Plain-text window around the first match, max 200 chars
+        attachment_count:
+          type: integer
+          title: Attachment Count
+          default: 0
+        attachment_summaries:
+          items:
+            $ref: '#/components/schemas/MessageSearchAttachmentSummary'
+          type: array
+          title: Attachment Summaries
+      type: object
+      required:
+      - message_id
+      - channel_id
+      - direct_conversation_id
+      - server_id
+      - scope_name
+      - author_id
+      - author
+      - created_at
+      - edited_at
+      - excerpt
+      title: MessageSearchResult
     MessageUpdate:
       properties:
         content:
@@ -8048,6 +11744,202 @@ components:
       - items
       - next_cursor
       title: MessagesResponse
+    ModeratorMessageDeleteRequest:
+      properties:
+        reason:
+          anyOf:
+          - type: string
+            maxLength: 1024
+          - type: 'null'
+          title: Reason
+          description: Optional moderator note; whitespace is collapsed and control characters are rejected.
+            Stored for moderators, never delivered to the target.
+          examples:
+          - Repeated spam after a warning
+      additionalProperties: false
+      type: object
+      title: ModeratorMessageDeleteRequest
+    MultipartPart:
+      properties:
+        number:
+          type: integer
+          maximum: 10000.0
+          minimum: 1.0
+          title: Number
+        size:
+          type: integer
+          minimum: 0.0
+          title: Size
+        etag:
+          type: string
+          title: Etag
+      type: object
+      required:
+      - number
+      - size
+      - etag
+      title: MultipartPart
+    MultipartPrepareRequest:
+      properties:
+        filename:
+          type: string
+          maxLength: 512
+          minLength: 1
+          title: Filename
+          description: Display filename; the server sanitizes it and never uses it as an object key
+        content_type:
+          type: string
+          maxLength: 127
+          minLength: 1
+          title: Content Type
+          description: Claimed MIME type; unsupported or invalid attachment media is stored as an opaque
+            application/octet-stream download. Attachments have no application byte/type caps. Exact size
+            and checksum are verified; malware scanning is disabled by default. Avatars and voice messages
+            require their supported media types.
+        size:
+          type: integer
+          minimum: 0.0
+          title: Size
+          description: Exact byte length; empty attachments are allowed; checked on completion
+        checksum_sha256:
+          type: string
+          pattern: ^[0-9A-Fa-f]{64}$
+          title: Checksum Sha256
+          description: Hex SHA-256 digest verified before the upload becomes ready
+        purpose:
+          type: string
+          enum:
+          - attachment
+          - voice_message
+          - avatar
+          title: Purpose
+        channel_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Channel Id
+          description: Authorized channel target
+        conversation_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Conversation Id
+          description: Authorized direct-conversation target
+        client_nonce:
+          type: string
+          format: uuid
+          title: Client Nonce
+          description: Stable per-selection idempotency key; persist without credentials
+        part_size:
+          anyOf:
+          - type: integer
+            maximum: 134217728.0
+            minimum: 5242880.0
+          - type: 'null'
+          title: Part Size
+      additionalProperties: false
+      type: object
+      required:
+      - filename
+      - content_type
+      - size
+      - checksum_sha256
+      - purpose
+      - client_nonce
+      title: MultipartPrepareRequest
+    MultipartResponse:
+      properties:
+        protocol:
+          type: integer
+          const: 2
+          title: Protocol
+          default: 2
+        upload:
+          $ref: '#/components/schemas/UploadResponse'
+        transfer_state:
+          type: string
+          enum:
+          - uploading
+          - verifying
+          - ready
+          - failed
+          - cancelled
+          title: Transfer State
+        part_size:
+          type: integer
+          title: Part Size
+        part_count:
+          type: integer
+          title: Part Count
+        parts:
+          items:
+            $ref: '#/components/schemas/MultipartPart'
+          type: array
+          title: Parts
+        verified_bytes:
+          type: integer
+          title: Verified Bytes
+        error_code:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error Code
+      type: object
+      required:
+      - upload
+      - transfer_state
+      - part_size
+      - part_count
+      - parts
+      - verified_bytes
+      - error_code
+      title: MultipartResponse
+    MultipartUrl:
+      properties:
+        number:
+          type: integer
+          title: Number
+        url:
+          type: string
+          title: Url
+        expires_at:
+          type: string
+          format: date-time
+          title: Expires At
+      type: object
+      required:
+      - number
+      - url
+      - expires_at
+      title: MultipartUrl
+    MultipartUrlsRequest:
+      properties:
+        numbers:
+          items:
+            type: integer
+            maximum: 10000.0
+            minimum: 1.0
+          type: array
+          maxItems: 32
+          minItems: 1
+          title: Numbers
+        retry_reason:
+          anyOf:
+          - type: string
+            enum:
+            - network
+            - timeout
+            - storage_http
+          - type: 'null'
+          title: Retry Reason
+          description: Client-reported part retry telemetry; never used as integrity proof
+      additionalProperties: false
+      type: object
+      required:
+      - numbers
+      title: MultipartUrlsRequest
     OverrideTargetType:
       type: string
       enum:
@@ -8058,13 +11950,13 @@ components:
       properties:
         allow_permissions:
           type: integer
-          maximum: 1073745919.0
+          maximum: 1073758207.0
           minimum: 0.0
           title: Allow Permissions
           default: 0
         deny_permissions:
           type: integer
-          maximum: 1073745919.0
+          maximum: 1073758207.0
           minimum: 0.0
           title: Deny Permissions
           default: 0
@@ -8102,6 +11994,148 @@ components:
       - allow_permissions
       - deny_permissions
       title: PermissionOverrideResponse
+    PinnedMessageResult:
+      properties:
+        message_id:
+          type: string
+          format: uuid
+          title: Message Id
+        scope_id:
+          type: string
+          format: uuid
+          title: Scope Id
+        scope_kind:
+          type: string
+          enum:
+          - channel
+          - conversation
+          title: Scope Kind
+        scope_name:
+          type: string
+          title: Scope Name
+        server_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Server Id
+        server_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Server Name
+        author_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Author Id
+        author:
+          anyOf:
+          - $ref: '#/components/schemas/UserResponse'
+          - type: 'null'
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        content:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Content
+        deleted_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Deleted At
+        pinned_at:
+          type: string
+          format: date-time
+          title: Pinned At
+      type: object
+      required:
+      - message_id
+      - scope_id
+      - scope_kind
+      - scope_name
+      - server_id
+      - server_name
+      - author_id
+      - author
+      - created_at
+      - content
+      - deleted_at
+      - pinned_at
+      title: PinnedMessageResult
+    PinnedMessagesResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/PinnedMessageResult'
+          type: array
+          title: Items
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next Cursor
+      type: object
+      required:
+      - items
+      title: PinnedMessagesResponse
+    PlaybackMetadataResponse:
+      properties:
+        size:
+          type: integer
+          minimum: 0.0
+          title: Size
+          description: Length of the seekable playback representation
+        filename:
+          type: string
+          title: Filename
+        mode:
+          type: string
+          enum:
+          - faststart
+          - range
+          - transcode
+          title: Mode
+        etag:
+          type: string
+          title: Etag
+          description: Playback representation validator; not the original SHA-256
+        block_size:
+          type: integer
+          const: 1048576
+          title: Block Size
+          default: 1048576
+        duration_ms:
+          type: integer
+          title: Duration Ms
+          default: 0
+      type: object
+      required:
+      - size
+      - filename
+      - mode
+      - etag
+      title: PlaybackMetadataResponse
+    Position:
+      properties:
+        message_id:
+          type: string
+          format: uuid
+          title: Message Id
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - message_id
+      - created_at
+      title: Position
     PresencePreference:
       type: string
       enum:
@@ -8109,6 +12143,71 @@ components:
       - friends
       - hidden
       title: PresencePreference
+    PublicUserProfileResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        username:
+          type: string
+          title: Username
+        display_name:
+          type: string
+          title: Display Name
+        avatar_storage_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Avatar Storage Id
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        bio:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Bio
+        banner_storage_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Banner Storage Id
+        accent_color:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Accent Color
+        status_text:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Status Text
+        pill_style:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Pill Style
+        pill_secondary_color:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Pill Secondary Color
+      type: object
+      required:
+      - id
+      - username
+      - display_name
+      - avatar_storage_id
+      - created_at
+      - bio
+      - banner_storage_id
+      - accent_color
+      - status_text
+      title: PublicUserProfileResponse
     ReactionCreate:
       properties:
         emoji:
@@ -8116,6 +12215,10 @@ components:
           maxLength: 64
           minLength: 1
           title: Emoji
+          description: 'Unicode palette: ✨ 🌿 💫 👍 ❤️ 🎉 😺 🚀 👋 🔥 😂 👎. Whitespace is stripped and ❤ is normalized
+            to ❤️.'
+          examples:
+          - 👍
       additionalProperties: false
       type: object
       required:
@@ -8140,6 +12243,57 @@ components:
       - emoji
       - created_at
       title: ReactionResponse
+    ReactionUserResponse:
+      properties:
+        user_id:
+          type: string
+          format: uuid
+          title: User Id
+        user:
+          anyOf:
+          - $ref: '#/components/schemas/UserResponse'
+          - type: 'null'
+      type: object
+      required:
+      - user_id
+      - user
+      title: ReactionUserResponse
+    ReactionUsersResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ReactionUserResponse'
+          type: array
+          title: Items
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next Cursor
+      type: object
+      required:
+      - items
+      title: ReactionUsersResponse
+    ReadPosition:
+      properties:
+        message_id:
+          type: string
+          format: uuid
+          title: Message Id
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        read_at:
+          type: string
+          format: date-time
+          title: Read At
+      type: object
+      required:
+      - message_id
+      - created_at
+      - read_at
+      title: ReadPosition
     ReadStateResponse:
       properties:
         id:
@@ -8192,6 +12346,26 @@ components:
       required:
       - last_read_message_id
       title: ReadStateUpdate
+    Receipts:
+      properties:
+        user_id:
+          type: string
+          format: uuid
+          title: User Id
+        delivered:
+          anyOf:
+          - $ref: '#/components/schemas/Position'
+          - type: 'null'
+        read:
+          anyOf:
+          - $ref: '#/components/schemas/ReadPosition'
+          - type: 'null'
+      type: object
+      required:
+      - user_id
+      - delivered
+      - read
+      title: Receipts
     RegisterRequest:
       properties:
         username:
@@ -8212,7 +12386,7 @@ components:
         password:
           type: string
           maxLength: 1024
-          minLength: 12
+          minLength: 8
           format: password
           title: Password
           writeOnly: true
@@ -8230,6 +12404,34 @@ components:
       - password
       - device_name
       title: RegisterRequest
+    ReplyPreview:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        author_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Author Id
+        author_name:
+          type: string
+          title: Author Name
+          default: Unavailable user
+        excerpt:
+          type: string
+          title: Excerpt
+          default: ''
+        unavailable:
+          type: boolean
+          title: Unavailable
+          default: false
+      type: object
+      required:
+      - id
+      title: ReplyPreview
     RoleCreate:
       properties:
         name:
@@ -8239,7 +12441,7 @@ components:
           title: Name
         permissions:
           type: integer
-          maximum: 1073745919.0
+          maximum: 1073758207.0
           minimum: 0.0
           title: Permissions
           default: 0
@@ -8301,7 +12503,7 @@ components:
         permissions:
           anyOf:
           - type: integer
-            maximum: 1073745919.0
+            maximum: 1073758207.0
             minimum: 0.0
           - type: 'null'
           title: Permissions
@@ -8325,6 +12527,129 @@ components:
       required:
       - items
       title: RolesResponse
+    ServerAuditEntry:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        server_id:
+          type: string
+          format: uuid
+          title: Server Id
+        actor_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Actor Id
+        actor_username:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Actor Username
+        action:
+          type: string
+          title: Action
+        target_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Target Type
+        target_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Target Id
+        occurred_at:
+          type: string
+          format: date-time
+          title: Occurred At
+        metadata_safe:
+          additionalProperties: true
+          type: object
+          title: Metadata Safe
+      type: object
+      required:
+      - id
+      - server_id
+      - actor_id
+      - actor_username
+      - action
+      - target_type
+      - target_id
+      - occurred_at
+      - metadata_safe
+      title: ServerAuditEntry
+    ServerAuditPage:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ServerAuditEntry'
+          type: array
+          title: Items
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next Cursor
+      type: object
+      required:
+      - items
+      - next_cursor
+      title: ServerAuditPage
+    ServerBanPage:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ServerBanResponse'
+          type: array
+          title: Items
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next Cursor
+      type: object
+      required:
+      - items
+      - next_cursor
+      title: ServerBanPage
+    ServerBanResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        server_id:
+          type: string
+          format: uuid
+          title: Server Id
+        user:
+          $ref: '#/components/schemas/BanIdentity'
+        moderator:
+          anyOf:
+          - $ref: '#/components/schemas/BanIdentity'
+          - type: 'null'
+        reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Reason
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - id
+      - server_id
+      - user
+      - moderator
+      - reason
+      - created_at
+      title: ServerBanResponse
     ServerCapabilities:
       properties:
         create_invites:
@@ -8333,14 +12658,60 @@ components:
         manage_channels:
           type: boolean
           title: Manage Channels
+        manage_roles:
+          type: boolean
+          title: Manage Roles
         manage_invites:
           type: boolean
           title: Manage Invites
+        manage_messages:
+          type: boolean
+          title: Manage Messages
+        manage_messages_channel_ids:
+          items:
+            type: string
+            format: uuid
+          type: array
+          title: Manage Messages Channel Ids
+          description: Channels where the caller may delete other members' messages
+        kick_members:
+          type: boolean
+          title: Kick Members
+        ban_members:
+          type: boolean
+          title: Ban Members
+        moderate_members:
+          type: boolean
+          title: Moderate Members
+        view_audit_log:
+          type: boolean
+          title: View Audit Log
+        timeout_until:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Timeout Until
+          description: Server-time expiry of the caller's active timeout
+        server_time:
+          type: string
+          format: date-time
+          title: Server Time
+          description: Server clock when evaluated, so clients can schedule timeout refreshes
       type: object
       required:
       - create_invites
       - manage_channels
+      - manage_roles
       - manage_invites
+      - manage_messages
+      - manage_messages_channel_ids
+      - kick_members
+      - ban_members
+      - moderate_members
+      - view_audit_log
+      - timeout_until
+      - server_time
       title: ServerCapabilities
     ServerCreate:
       properties:
@@ -8391,6 +12762,13 @@ components:
             format: uuid
           type: array
           title: Role Ids
+        timeout_until:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Timeout Until
+          description: Server-time expiry of an active timeout; null when not restricted
       type: object
       required:
       - id
@@ -8400,6 +12778,7 @@ components:
       - joined_at
       - state
       - role_ids
+      - timeout_until
       title: ServerMemberResponse
     ServerMemberUpdate:
       properties:
@@ -8416,6 +12795,23 @@ components:
       additionalProperties: false
       type: object
       title: ServerMemberUpdate
+    ServerMembersPage:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ServerMemberResponse'
+          type: array
+          title: Items
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next Cursor
+      type: object
+      required:
+      - items
+      - next_cursor
+      title: ServerMembersPage
     ServerMembersResponse:
       properties:
         items:
@@ -8566,6 +12962,12 @@ components:
             format: uuid
           - type: 'null'
           title: Avatar Upload Id
+        banner_upload_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Banner Upload Id
         display_name:
           anyOf:
           - type: string
@@ -8585,6 +12987,19 @@ components:
             pattern: ^#[0-9A-Fa-f]{6}$
           - type: 'null'
           title: Accent Color
+        pill_style:
+          anyOf:
+          - type: integer
+            maximum: 2.0
+            minimum: 0.0
+          - type: 'null'
+          title: Pill Style
+        pill_secondary_color:
+          anyOf:
+          - type: string
+            pattern: ^#[0-9A-Fa-f]{6}$
+          - type: 'null'
+          title: Pill Secondary Color
         presence_preference:
           anyOf:
           - $ref: '#/components/schemas/PresencePreference'
@@ -8626,12 +13041,15 @@ components:
           maxLength: 127
           minLength: 1
           title: Content Type
-          description: Claimed MIME type from the allowlist; bytes are inspected on completion
+          description: Claimed MIME type; unsupported or invalid attachment media is stored as an opaque
+            application/octet-stream download. Attachments have no application byte/type caps. Exact size
+            and checksum are verified; malware scanning is disabled by default. Avatars and voice messages
+            require their supported media types.
         size:
           type: integer
-          exclusiveMinimum: 0.0
+          minimum: 0.0
           title: Size
-          description: Exact byte length enforced by upload policy and completion
+          description: Exact byte length; empty attachments are allowed; checked on completion
         checksum_sha256:
           type: string
           pattern: ^[0-9A-Fa-f]{64}$
@@ -8701,6 +13119,16 @@ components:
           - type: string
           - type: 'null'
           title: Checksum Sha256
+        scan_status:
+          type: string
+          enum:
+          - clean
+          - not_scanned_size
+          - not_scanned
+          - pending
+          title: Scan Status
+          description: Malware inspection provenance; size-exempt and unknown files are not clean
+          default: not_scanned
         created_at:
           type: string
           format: date-time
@@ -8812,6 +13240,16 @@ components:
           - type: string
           - type: 'null'
           title: Checksum Sha256
+        scan_status:
+          type: string
+          enum:
+          - clean
+          - not_scanned_size
+          - not_scanned
+          - pending
+          title: Scan Status
+          description: Malware inspection provenance; size-exempt and unknown files are not clean
+          default: not_scanned
         created_at:
           type: string
           format: date-time
@@ -8913,13 +13351,23 @@ components:
           - type: string
           - type: 'null'
           title: Accent Color
-        presence_preference:
-          $ref: '#/components/schemas/PresencePreference'
         status_text:
           anyOf:
           - type: string
           - type: 'null'
           title: Status Text
+        pill_style:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Pill Style
+        pill_secondary_color:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Pill Secondary Color
+        presence_preference:
+          $ref: '#/components/schemas/PresencePreference'
       type: object
       required:
       - id
@@ -8930,8 +13378,8 @@ components:
       - bio
       - banner_storage_id
       - accent_color
-      - presence_preference
       - status_text
+      - presence_preference
       title: UserProfileResponse
     UserResponse:
       properties:

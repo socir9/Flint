@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-14T14:08:34.096731+00:00",
+  "finished": "2026-10-14T14:08:48.450551+00:00",
+  "child_wall_seconds": 14.297,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "avatar-check.json",
+  "cargo_timing_report": "avatar-check.cargo-timing.html",
+  "release_test_reason": null
+}

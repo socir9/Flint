@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"python\", \"I:\\\\flint-installer-0.2.22\\\\screenshare\\\\scripts\\\\build-windows-installer.py\", \"--package\", \"I:\\\\flint-gui-integration\\\\screenshare\\\\artifacts\\\\release-0.2.22\\\\OrbitChat-Rust-0.2.22-native-runtime-windows-x86_64.zip\", \"--public-trust\", \"I:\\\\flint-installer-0.2.22\\\\screenshare\\\\update-core\\\\update-trust.json\", \"--authority-tool\", \"I:\\\\flint-build-cache\\\\windows\\\\release\\\\orbitchat-release.exe\", \"--output\", \"I:\\\\flint-gui-integration\\\\screenshare\\\\artifacts\\\\release-0.2.22\\\\installer\", \"--source-sha\", \"c26bc08028ab8e7f062aadc33dbb835871691181\"]",
+  "started": "2026-10-14T15:02:29.432963+00:00",
+  "finished": "2026-10-14T15:02:33.830011+00:00",
+  "duration_seconds": 4.359,
+  "exitCode": 1,
+  "result": "FAIL"
+}

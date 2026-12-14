@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-12T19:18:24.715222+00:00",
+  "finished": "2026-10-12T19:18:37.800282+00:00",
+  "child_wall_seconds": 13.083315,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "native-activate.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

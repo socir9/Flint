@@ -1,0 +1,23 @@
+{
+  "base": "8bcbf9ca28b57cf2a4c44b53ab10b8fe3058cfbc",
+  "reference_zip_sha256": "b6494d4eb457deac7e86055ee9f7c0ad69e3502bdd6b8363c88a6d51d6bbc2a6",
+  "files": {
+    "screenshare/android/.gitignore": "3e919aac098bf28d976c95f47403e88afb5ff030df0c43d802c6bb6ad2bb524d",
+    "screenshare/android/Cargo.lock": "a30e0c57ca3e625231bc8cd3d9ecab0a9839b7ccd881c36f8b59396602212070",
+    "screenshare/android/Cargo.toml": "efc327c2e1415231c14c206182b37caff960c47adfd8cbd3c718289cb5de339e",
+    "screenshare/android/platform/app/build.gradle": "15eac5743691050dc7963e1e70b52059e496850aa21f28f31477fe7a9842ba1f",
+    "screenshare/android/platform/app/src/main/AndroidManifest.xml": "df22d9e03a6dce68808deabaaaf875e3eba27f85fc0510e296834614ca09583f",
+    "screenshare/android/platform/app/src/main/java/dev/flint/FlintActivity.java": "8aaa222afa6da36ee7113ed887ded280ddc99a4fe4ffb6a4f6e5ff5c3dacc315",
+    "screenshare/android/scripts/build-native.ps1": "0ae64160c2bf9ef7f6ea36496b09fcc3a59144127935fe2dbf76a33beb32ab19",
+    "screenshare/android/src/lib.rs": "0ce1c71c3abeda507eb0d8b37784fdf82ca38cbc8c935f670902601b95e01413",
+    "screenshare/android/src/mobile.rs": "528925a8081474f2bee93ebadfc2a911fed3fe6bc8c873a143ebb1623f102a24",
+    "screenshare/android/ui/app.slint": "252099c4cd4d0c0f16a0604b3563b34cab74798c12bdde75a2f8ce5cee0dafbf",
+    "screenshare/android/ui/chat.slint": "d380e78e1b0dd2808e01cb6f59ee162758f37d269ddffc45f12db32bec5c763b",
+    "screenshare/android/ui/login.slint": "369819b23cd1c40aa3cef58aadaeb6589a81626e1acc222ff32516ef4e58fe03",
+    "screenshare/android/ui/media.slint": "9dc38f5896b9bafbcf946b69dd2af11acf8f76c9d1b3946589244185e612363b",
+    "screenshare/android/ui/profile.slint": "e4176cdf9b457cbd6b485ef32aa82c7a54170ca0651f998c0739ad192dd3717d",
+    "screenshare/android/ui/settings.slint": "80bccd17f3656d7400637cff38bc50611f65f0cb859cae695f4d94974217dd06",
+    "screenshare/android/ui/widgets.slint": "5c56e88dd9565f4dba8573ad240d8fd444bfe4912ba8054e9045186af7c264da",
+    "screenshare/android/src/ui_preview.rs": "369d6490d8f49bb4ef43da37ef4eba7154feb6ff3eb60272a7fdc3016b215a1e"
+  }
+}

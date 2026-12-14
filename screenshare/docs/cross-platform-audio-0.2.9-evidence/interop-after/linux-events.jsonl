@@ -1,0 +1,11 @@
+{"app_version":"0.2.9","event":"media_connect_started","fields":{"connection":1,"microphone":false,"synthetic":true},"schema":1,"time_utc":"2026-10-12T14:42:27.575Z"}
+{"app_version":"0.2.9","event":"media_connected","fields":{"connection":1},"schema":1,"time_utc":"2026-10-12T14:42:27.693Z"}
+{"app_version":"0.2.9","event":"media_audio_subscribed","fields":{"connection":1,"source":"screen_audio"},"schema":1,"time_utc":"2026-10-12T14:42:27.694Z"}
+{"app_version":"0.2.9","event":"media_audio_subscribed","fields":{"connection":1,"source":"microphone"},"schema":1,"time_utc":"2026-10-12T14:42:27.694Z"}
+{"app_version":"0.2.9","event":"media_audio_received","fields":{"connection":1,"enabled":true,"frames":501,"nonzero_frames":189,"publisher_muted":false,"rms_s16":2127,"source":"microphone"},"schema":1,"time_utc":"2026-10-12T14:42:32.696Z"}
+{"app_version":"0.2.9","event":"media_audio_received","fields":{"connection":1,"enabled":true,"frames":500,"nonzero_frames":500,"publisher_muted":false,"rms_s16":3536,"source":"screen_audio"},"schema":1,"time_utc":"2026-10-12T14:42:37.696Z"}
+{"app_version":"0.2.9","event":"media_audio_received","fields":{"connection":1,"enabled":true,"frames":501,"nonzero_frames":0,"publisher_muted":false,"rms_s16":0,"source":"microphone"},"schema":1,"time_utc":"2026-10-12T14:42:37.706Z"}
+{"app_version":"0.2.9","event":"media_audio_received","fields":{"connection":1,"enabled":true,"frames":500,"nonzero_frames":500,"publisher_muted":false,"rms_s16":3535,"source":"screen_audio"},"schema":1,"time_utc":"2026-10-12T14:42:42.696Z"}
+{"app_version":"0.2.9","event":"media_audio_received","fields":{"connection":1,"enabled":true,"frames":501,"nonzero_frames":0,"publisher_muted":false,"rms_s16":0,"source":"microphone"},"schema":1,"time_utc":"2026-10-12T14:42:42.716Z"}
+{"app_version":"0.2.9","event":"media_audio_received","fields":{"connection":1,"enabled":true,"frames":501,"nonzero_frames":501,"publisher_muted":false,"rms_s16":3536,"source":"screen_audio"},"schema":1,"time_utc":"2026-10-12T14:42:47.706Z"}
+{"app_version":"0.2.9","event":"media_audio_received","fields":{"connection":1,"enabled":true,"frames":501,"nonzero_frames":0,"publisher_muted":false,"rms_s16":0,"source":"microphone"},"schema":1,"time_utc":"2026-10-12T14:42:47.726Z"}

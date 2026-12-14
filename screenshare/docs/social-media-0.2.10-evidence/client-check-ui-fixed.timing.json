@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-12T17:29:18.077192+00:00",
+  "finished": "2026-10-12T17:29:38.418908+00:00",
+  "child_wall_seconds": 20.281,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 101,
+  "receipt": "client-check-ui-fixed.json",
+  "cargo_timing_report": "client-check-ui-fixed.cargo-timing.html",
+  "release_test_reason": null
+}

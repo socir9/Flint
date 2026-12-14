@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x64",
+  "command": "[\"docker\",\"run\",\"--rm\",\"--user\",\"1000:1000\",\"--network\",\"container:flintzip-chat-api-1\",\"-v\",\"/workspace:/workspace\",\"-v\",\"/etc/ssl/certs/ca-certificates.crt:/run/combined-ca.pem:ro\",\"-e\",\"SSL_CERT_FILE=/run/combined-ca.pem\",\"-e\",\"CARGO_HTTP_CAINFO=/run/combined-ca.pem\",\"-e\",\"CARGO_BUILD_JOBS=4\",\"-e\",\"CC=clang-21\",\"-e\",\"CXX=clang++-21\",\"-e\",\"SCREENSHARE_TEST_DISPOSABLE=1\",\"-e\",\"SCREENSHARE_TEST_API=http://127.0.0.1:8000/api/v1/\",\"-e\",\"SCREENSHARE_TEST_STORAGE_ORIGIN=http://127.0.0.1:9000/\",\"-e\",\"SCREENSHARE_TEST_MEDIA_ORIGIN=ws://127.0.0.1:7880/\",\"flint-ui-tests\",\"cargo\",\"run\",\"--locked\",\"--manifest-path\",\"screenshare/Cargo.toml\",\"--example\",\"backend-preview\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-11T20:36:10.358Z",
+  "finished": "2026-10-11T20:37:44.919Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

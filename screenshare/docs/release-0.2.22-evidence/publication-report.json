@@ -1,0 +1,8 @@
+{
+  "result": "PASS",
+  "action": "activate",
+  "version": "0.2.22",
+  "web_parent_restored": true,
+  "native_manifest_sha256": "5cab2416ac2ac53e047ba55a4430eb349e744a0b3fb2ab91db97c1f9db439f68",
+  "previous_native_and_android_release_retained": true
+}

@@ -1,0 +1,26 @@
+{
+  "name": "attachment-probe-progress-before",
+  "command": [
+    "cargo",
+    "test",
+    "--offline",
+    "--locked",
+    "--manifest-path",
+    "screenshare/Cargo.toml",
+    "--features",
+    "synthetic-media-tests",
+    "--bin",
+    "screenshare",
+    "cached_image_video_and_audio_decode_from_owned_fixtures",
+    "--",
+    "--nocapture",
+    "--test-threads=1"
+  ],
+  "platform": "Windows",
+  "source": "local-process",
+  "exit_code": 101,
+  "result": "FAIL",
+  "started_at": "2026-10-12T11:01:44.968547+00:00",
+  "duration_seconds": 29.87,
+  "log": "attachment-probe-progress-before.log"
+}

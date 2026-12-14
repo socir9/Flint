@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x64",
+  "command": "[\"cargo\",\"test\",\"--offline\",\"--locked\",\"--workspace\",\"--manifest-path\",\"screenshare/Cargo.toml\",\"--lib\",\"--bins\",\"--tests\",\"--features\",\"synthetic-media-tests\",\"--release\"]",
+  "result": "FAIL",
+  "exitCode": 101,
+  "started": "2026-10-11T12:59:29.350Z",
+  "finished": "2026-10-11T13:12:11.834Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

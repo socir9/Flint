@@ -1,0 +1,340 @@
+[
+  {
+    "baseRefName": "integration",
+    "headRefName": "fix/stage-c-bounded-media",
+    "headRefOid": "75d95d32d484fa9f209e9707598348e0ba9cfb4b",
+    "isDraft": false,
+    "mergeable": "MERGEABLE",
+    "number": 221,
+    "state": "OPEN",
+    "statusCheckRollup": [
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-17T16:13:53Z",
+        "conclusion": "FAILURE",
+        "detailsUrl": "https://github.com/socir9/OrbitChat/actions/runs/39048494033/job/117441974061",
+        "name": "compose-validation",
+        "startedAt": "2026-10-17T16:13:51Z",
+        "status": "COMPLETED",
+        "workflowName": "Integration"
+      },
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-17T16:13:53Z",
+        "conclusion": "FAILURE",
+        "detailsUrl": "https://github.com/socir9/OrbitChat/actions/runs/39048493933/job/117441973703",
+        "name": "Headless windows-2022",
+        "startedAt": "2026-10-17T16:13:51Z",
+        "status": "COMPLETED",
+        "workflowName": "ScreenShare"
+      },
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-17T16:13:53Z",
+        "conclusion": "FAILURE",
+        "detailsUrl": "https://github.com/socir9/OrbitChat/actions/runs/39048494036/job/117441973974",
+        "name": "evidence-format",
+        "startedAt": "2026-10-17T16:13:51Z",
+        "status": "COMPLETED",
+        "workflowName": "Test evidence structure"
+      },
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-17T16:15:02Z",
+        "conclusion": "FAILURE",
+        "detailsUrl": "https://github.com/socir9/OrbitChat/actions/runs/39048576708/job/117442219432",
+        "name": "evidence-format",
+        "startedAt": "2026-10-17T16:15:01Z",
+        "status": "COMPLETED",
+        "workflowName": "Test evidence structure"
+      },
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-17T16:13:53Z",
+        "conclusion": "FAILURE",
+        "detailsUrl": "https://github.com/socir9/OrbitChat/actions/runs/39048493933/job/117441973844",
+        "name": "Headless ubuntu-24.04",
+        "startedAt": "2026-10-17T16:13:51Z",
+        "status": "COMPLETED",
+        "workflowName": "ScreenShare"
+      },
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-17T16:14:31Z",
+        "conclusion": "SKIPPED",
+        "detailsUrl": "https://app.graphite.com/github/pr/socir9/OrbitChat/221",
+        "name": "Graphite / AI Reviews",
+        "startedAt": "2026-10-17T16:14:20Z",
+        "status": "COMPLETED",
+        "workflowName": ""
+      },
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-17T16:13:50Z",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://dashboard.gitguardian.com",
+        "name": "GitGuardian Security Checks",
+        "startedAt": "2026-10-17T16:13:48Z",
+        "status": "COMPLETED",
+        "workflowName": ""
+      }
+    ],
+    "url": "https://github.com/socir9/OrbitChat/pull/221"
+  },
+  {
+    "baseRefName": "fix/stage-c-bounded-media",
+    "headRefName": "fix/android-stage-d-media-lifecycle",
+    "headRefOid": "b6f9173071344f98f5fb322e3668e5e1f877f8fe",
+    "isDraft": false,
+    "mergeable": "MERGEABLE",
+    "number": 222,
+    "state": "OPEN",
+    "statusCheckRollup": [
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-17T17:06:39Z",
+        "conclusion": "FAILURE",
+        "detailsUrl": "https://github.com/socir9/OrbitChat/actions/runs/39052310301/job/117453196003",
+        "name": "compose-validation",
+        "startedAt": "2026-10-17T17:06:38Z",
+        "status": "COMPLETED",
+        "workflowName": "Integration"
+      },
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-17T17:06:41Z",
+        "conclusion": "FAILURE",
+        "detailsUrl": "https://github.com/socir9/OrbitChat/actions/runs/39052310253/job/117453196194",
+        "name": "Headless windows-2022",
+        "startedAt": "2026-10-17T17:06:38Z",
+        "status": "COMPLETED",
+        "workflowName": "ScreenShare"
+      },
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-17T17:06:40Z",
+        "conclusion": "FAILURE",
+        "detailsUrl": "https://github.com/socir9/OrbitChat/actions/runs/39052310251/job/117453195799",
+        "name": "evidence-format",
+        "startedAt": "2026-10-17T17:06:38Z",
+        "status": "COMPLETED",
+        "workflowName": "Test evidence structure"
+      },
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-17T17:06:56Z",
+        "conclusion": "FAILURE",
+        "detailsUrl": "https://github.com/socir9/OrbitChat/actions/runs/39052328303/job/117453249714",
+        "name": "evidence-format",
+        "startedAt": "2026-10-17T17:06:54Z",
+        "status": "COMPLETED",
+        "workflowName": "Test evidence structure"
+      },
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-17T17:06:57Z",
+        "conclusion": "FAILURE",
+        "detailsUrl": "https://github.com/socir9/OrbitChat/actions/runs/39052329778/job/117453254219",
+        "name": "evidence-format",
+        "startedAt": "2026-10-17T17:06:55Z",
+        "status": "COMPLETED",
+        "workflowName": "Test evidence structure"
+      },
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-17T17:08:01Z",
+        "conclusion": "FAILURE",
+        "detailsUrl": "https://github.com/socir9/OrbitChat/actions/runs/39052410089/job/117453480123",
+        "name": "evidence-format",
+        "startedAt": "2026-10-17T17:08:00Z",
+        "status": "COMPLETED",
+        "workflowName": "Test evidence structure"
+      },
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-17T17:06:40Z",
+        "conclusion": "FAILURE",
+        "detailsUrl": "https://github.com/socir9/OrbitChat/actions/runs/39052310253/job/117453196053",
+        "name": "Headless ubuntu-24.04",
+        "startedAt": "2026-10-17T17:06:38Z",
+        "status": "COMPLETED",
+        "workflowName": "ScreenShare"
+      },
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-17T17:07:13Z",
+        "conclusion": "SKIPPED",
+        "detailsUrl": "https://app.graphite.com/github/pr/socir9/OrbitChat/222",
+        "name": "Graphite / AI Reviews",
+        "startedAt": "2026-10-17T17:07:01Z",
+        "status": "COMPLETED",
+        "workflowName": ""
+      },
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-17T17:06:54Z",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://dashboard.gitguardian.com",
+        "name": "GitGuardian Security Checks",
+        "startedAt": "2026-10-17T17:06:53Z",
+        "status": "COMPLETED",
+        "workflowName": ""
+      }
+    ],
+    "url": "https://github.com/socir9/OrbitChat/pull/222"
+  },
+  {
+    "baseRefName": "fix/android-stage-d-media-lifecycle",
+    "headRefName": "fix/android-stage-e-background-call",
+    "headRefOid": "3ed6c6d57cfc7adfef223f71c006095c2e7e2e9a",
+    "isDraft": true,
+    "mergeable": "CONFLICTING",
+    "number": 223,
+    "state": "OPEN",
+    "statusCheckRollup": [
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-17T11:43:08Z",
+        "conclusion": "FAILURE",
+        "detailsUrl": "https://github.com/socir9/OrbitChat/actions/runs/39029763161/job/117387696574",
+        "name": "compose-validation",
+        "startedAt": "2026-10-17T11:43:06Z",
+        "status": "COMPLETED",
+        "workflowName": "Integration"
+      },
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-17T11:43:07Z",
+        "conclusion": "FAILURE",
+        "detailsUrl": "https://github.com/socir9/OrbitChat/actions/runs/39029763163/job/117387697202",
+        "name": "Headless windows-2022",
+        "startedAt": "2026-10-17T11:43:06Z",
+        "status": "COMPLETED",
+        "workflowName": "ScreenShare"
+      },
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-17T11:43:07Z",
+        "conclusion": "FAILURE",
+        "detailsUrl": "https://github.com/socir9/OrbitChat/actions/runs/39029763165/job/117387696486",
+        "name": "evidence-format",
+        "startedAt": "2026-10-17T11:43:06Z",
+        "status": "COMPLETED",
+        "workflowName": "Test evidence structure"
+      },
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-17T11:43:07Z",
+        "conclusion": "FAILURE",
+        "detailsUrl": "https://github.com/socir9/OrbitChat/actions/runs/39029763533/job/117387697534",
+        "name": "evidence-format",
+        "startedAt": "2026-10-17T11:43:06Z",
+        "status": "COMPLETED",
+        "workflowName": "Test evidence structure"
+      },
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-17T11:43:07Z",
+        "conclusion": "FAILURE",
+        "detailsUrl": "https://github.com/socir9/OrbitChat/actions/runs/39029763163/job/117387696921",
+        "name": "Headless ubuntu-24.04",
+        "startedAt": "2026-10-17T11:43:06Z",
+        "status": "COMPLETED",
+        "workflowName": "ScreenShare"
+      },
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-17T11:43:28Z",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://dashboard.gitguardian.com",
+        "name": "GitGuardian Security Checks",
+        "startedAt": "2026-10-17T11:43:05Z",
+        "status": "COMPLETED",
+        "workflowName": ""
+      }
+    ],
+    "url": "https://github.com/socir9/OrbitChat/pull/223"
+  },
+  {
+    "baseRefName": "integration",
+    "headRefName": "fix/realtime-snapshot-ack",
+    "headRefOid": "38df381e17f217371e45e32d84ab5afa29591ef9",
+    "isDraft": false,
+    "mergeable": "MERGEABLE",
+    "number": 225,
+    "state": "OPEN",
+    "statusCheckRollup": [
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-17T15:11:00Z",
+        "conclusion": "FAILURE",
+        "detailsUrl": "https://github.com/socir9/OrbitChat/actions/runs/39043917815/job/117428745950",
+        "name": "compose-validation",
+        "startedAt": "2026-10-17T15:10:58Z",
+        "status": "COMPLETED",
+        "workflowName": "Integration"
+      },
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-17T15:11:00Z",
+        "conclusion": "FAILURE",
+        "detailsUrl": "https://github.com/socir9/OrbitChat/actions/runs/39043917792/job/117428745884",
+        "name": "Headless windows-2022",
+        "startedAt": "2026-10-17T15:10:58Z",
+        "status": "COMPLETED",
+        "workflowName": "ScreenShare"
+      },
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-17T15:11:00Z",
+        "conclusion": "FAILURE",
+        "detailsUrl": "https://github.com/socir9/OrbitChat/actions/runs/39043917694/job/117428745162",
+        "name": "evidence-format",
+        "startedAt": "2026-10-17T15:10:58Z",
+        "status": "COMPLETED",
+        "workflowName": "Test evidence structure"
+      },
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-17T15:19:19Z",
+        "conclusion": "FAILURE",
+        "detailsUrl": "https://github.com/socir9/OrbitChat/actions/runs/39044517367/job/117430481986",
+        "name": "evidence-format",
+        "startedAt": "2026-10-17T15:19:17Z",
+        "status": "COMPLETED",
+        "workflowName": "Test evidence structure"
+      },
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-17T15:11:00Z",
+        "conclusion": "FAILURE",
+        "detailsUrl": "https://github.com/socir9/OrbitChat/actions/runs/39043917792/job/117428746049",
+        "name": "Headless ubuntu-24.04",
+        "startedAt": "2026-10-17T15:10:58Z",
+        "status": "COMPLETED",
+        "workflowName": "ScreenShare"
+      },
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-17T15:10:59Z",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://dashboard.gitguardian.com",
+        "name": "GitGuardian Security Checks",
+        "startedAt": "2026-10-17T15:10:59Z",
+        "status": "COMPLETED",
+        "workflowName": ""
+      },
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-17T15:11:35Z",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://app.graphite.com/github/pr/socir9/OrbitChat/225",
+        "name": "Graphite / AI Reviews",
+        "startedAt": "2026-10-17T15:11:23Z",
+        "status": "COMPLETED",
+        "workflowName": ""
+      }
+    ],
+    "url": "https://github.com/socir9/OrbitChat/pull/225"
+  }
+]

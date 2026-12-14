@@ -1,0 +1,38 @@
+{
+  "result": "PASS",
+  "image": "orbitchat-api:flint-0.2.1-capabilities",
+  "source": "reviewed PR155 at 57863ee",
+  "before_maintenance": {
+    "rooms": 0,
+    "participants": 0
+  },
+  "readiness": {
+    "status": "ready",
+    "components": {
+      "database": {
+        "status": "ready",
+        "detail": null
+      },
+      "redis": {
+        "status": "ready",
+        "detail": null
+      },
+      "storage": {
+        "status": "ready",
+        "detail": null
+      },
+      "livekit": {
+        "status": "ready",
+        "detail": null
+      }
+    }
+  },
+  "receiver_capabilities_field": true,
+  "unchanged_services": [
+    "livekit",
+    "postgres",
+    "minio",
+    "redis"
+  ],
+  "rollback_override": "/home/scr/flint-backend-0.2.1-20261011/rollback.override.json"
+}

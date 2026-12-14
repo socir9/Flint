@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"git\", \"diff\", \"--check\"]",
+  "started": "2026-10-14T14:29:42.688699+00:00",
+  "finished": "2026-10-14T14:29:42.800082+00:00",
+  "duration_seconds": 0.078,
+  "exitCode": 0,
+  "result": "PASS"
+}

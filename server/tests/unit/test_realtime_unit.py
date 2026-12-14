@@ -421,6 +421,40 @@ async def test_typing_timeout_handles_removed_and_newly_unauthorized_targets(
 
     monkeypatch.setattr(gateway, "TypingService", DeniedTyping)
     connection.typing_targets[target.key] = target
-    await connection._typing_timeout(target.key)
+    task = asyncio.create_task(connection._typing_timeout(target.key))
+    connection.typing_timers[target.key] = task
+    await task
     assert target.key not in connection.typing_targets
     assert target.key not in connection.typing_timers
+
+
+async def test_session_guard_cancellation_finishes_owned_database_check() -> None:
+    import asyncio
+
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    finished = False
+    connection = RealtimeConnection(
+        cast(Any, None),
+        cast(Any, None),
+        Settings(realtime_session_check_seconds=0.05),
+        _context(),
+        after=0,
+    )
+
+    async def check() -> None:
+        nonlocal finished
+        entered.set()
+        await release.wait()
+        finished = True
+
+    connection._check_session = check  # type: ignore[method-assign]
+    task = asyncio.create_task(connection._session_guard())
+    await asyncio.wait_for(entered.wait(), timeout=1)
+    task.cancel()
+    await asyncio.sleep(0)
+    assert not task.done()
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert finished

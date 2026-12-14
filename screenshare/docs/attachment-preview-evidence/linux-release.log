@@ -1,0 +1,5 @@
+   Compiling orbitchat-update-core v0.2.7 (/source/screenshare/update-core)
+   Compiling screenshare v0.2.7 (/source/screenshare)
+   Compiling orbitchat-update v0.2.7 (/source/screenshare/update-helper)
+   Compiling orbitchat-release v0.2.7 (/source/screenshare/release-tool)
+    Finished `release` profile [optimized] target(s) in 9m 40s

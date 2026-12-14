@@ -22,29 +22,43 @@ from orbitchat.realtime.ephemeral import publish_ephemeral_event
 from orbitchat.realtime.schemas import PresenceStatus
 
 
-def presence_session_key(user_id: UUID, session_id: UUID) -> str:
-    return f"orbitchat:presence:{user_id}:{session_id}"
+def presence_session_key(user_id: UUID, session_id: UUID, connection_id: UUID | None = None) -> str:
+    base = f"orbitchat:presence:{user_id}:{session_id}"
+    return f"{base}:{connection_id}" if connection_id else base
+
+
+def presence_registry_key(user_id: UUID) -> str:
+    return f"orbitchat:presence-index:{user_id}"
 
 
 class PresenceService:
-    def __init__(self, session: AsyncSession, redis: RedisAdapter, settings: Settings) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        redis: RedisAdapter,
+        settings: Settings,
+        *,
+        connection_id: UUID | None = None,
+    ) -> None:
         self.session = session
         self.redis = redis
         self.settings = settings
+        self.connection_id = connection_id
 
     async def set(self, context: AuthContext, status: PresenceStatus) -> PresenceStatus:
         now = datetime.now(UTC)
         await self.redis.set_presence(
-            presence_session_key(context.user.id, context.session.id),
+            presence_session_key(context.user.id, context.session.id, self.connection_id),
             json.dumps({"status": status.value, "updated_at": now.isoformat()}),
             self.settings.presence_ttl_seconds,
+            registry_key=presence_registry_key(context.user.id),
         )
         aggregate = await self.aggregate(context.user.id)
         await self._publish(context.user.id, aggregate, now)
         return aggregate
 
     async def heartbeat(self, context: AuthContext) -> PresenceStatus:
-        key = presence_session_key(context.user.id, context.session.id)
+        key = presence_session_key(context.user.id, context.session.id, self.connection_id)
         existing = await self.redis.get(key)
         if existing is not None:
             try:
@@ -55,21 +69,42 @@ class PresenceService:
                 key,
                 json.dumps({"status": status.value, "updated_at": datetime.now(UTC).isoformat()}),
                 self.settings.presence_ttl_seconds,
+                registry_key=presence_registry_key(context.user.id),
             )
             aggregate = await self.aggregate(context.user.id)
-            await self._publish(context.user.id, aggregate, datetime.now(UTC))
+            now = datetime.now(UTC)
+            last = await self.redis.get(f"orbitchat:presence-broadcast:{context.user.id}")
+            renew = True
+            if last is not None:
+                try:
+                    previous = json.loads(last)
+                    emitted_at = datetime.fromisoformat(previous["emitted_at"])
+                    renew = (
+                        previous["status"] != aggregate.value
+                        or (now - emitted_at).total_seconds()
+                        >= self.settings.presence_ttl_seconds / 2
+                    )
+                except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+                    pass
+            # Refresh device TTL on every heartbeat. Renew the wire expires_at
+            # before it expires, or publish immediately on an aggregate change.
+            if renew:
+                await self._publish(context.user.id, aggregate, now)
             return aggregate
         return await self.set(context, PresenceStatus.ONLINE)
 
     async def disconnect(self, context: AuthContext) -> PresenceStatus:
-        await self.redis.delete(presence_session_key(context.user.id, context.session.id))
+        await self.redis.delete(
+            presence_session_key(context.user.id, context.session.id, self.connection_id),
+            registry_key=presence_registry_key(context.user.id),
+        )
         now = datetime.now(UTC)
         aggregate = await self.aggregate(context.user.id)
         await self._publish(context.user.id, aggregate, now)
         return aggregate
 
     async def aggregate(self, user_id: UUID) -> PresenceStatus:
-        payloads = await self.redis.values_for_pattern(f"orbitchat:presence:{user_id}:*")
+        payloads = await self.redis.presence_values(presence_registry_key(user_id))
         statuses: set[PresenceStatus] = set()
         for payload in payloads:
             try:
@@ -174,3 +209,8 @@ class PresenceService:
                     "expires_at": expires_at.isoformat() if expires_at is not None else None,
                 },
             )
+        await self.redis.set_presence(
+            f"orbitchat:presence-broadcast:{user_id}",
+            json.dumps({"status": aggregate.value, "emitted_at": occurred_at.isoformat()}),
+            self.settings.presence_ttl_seconds,
+        )

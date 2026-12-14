@@ -2,8 +2,12 @@ from __future__ import annotations
 
 import json
 import logging
+from typing import Any
+
+from fastapi import Request
 
 from orbitchat.config import Settings
+from orbitchat.core.errors import internal_error_handler
 from orbitchat.core.logging import (
     JsonFormatter,
     RedactingFormatter,
@@ -65,6 +69,9 @@ def test_json_formatter_emits_safe_structured_http_fields() -> None:
     record.http_status = 404
     record.latency_ms = 1.25
     record.error_class = "4xx"
+    record.error_code = "media_connect_denied"
+    record.operation_phase = "media_token"
+    record.publish_source_count = 1
 
     payload = json.loads(JsonFormatter().format(record))
     assert payload["message"] == "completed"
@@ -72,6 +79,28 @@ def test_json_formatter_emits_safe_structured_http_fields() -> None:
     assert payload["http_route"] == "/api/v1/invites/{code}"
     assert payload["http_status"] == 404
     assert "invite-code" not in str(payload)
+    assert payload["error_code"] == "media_connect_denied"
+    assert payload["operation_phase"] == "media_token"
+    assert payload["publish_source_count"] == 1
+
+
+async def test_media_sdk_failure_logs_technical_class_without_exception_payload(
+    caplog: Any,
+) -> None:
+    request = Request(
+        {"type": "http", "path": "/api/v1/media/token", "headers": [], "query_string": b""}
+    )
+    request.state.request_id = "safe-request-id"
+    with caplog.at_level(logging.ERROR):
+        response = await internal_error_handler(
+            request, RuntimeError("private-sfu-url?token=raw-private-value")
+        )
+    assert response.status_code == 500
+    assert "RuntimeError" in caplog.text
+    assert "safe-request-id" in caplog.text
+    assert "private-sfu" not in caplog.text
+    assert "raw-private-value" not in caplog.text
+    assert request.state.error_code == "internal_error"
 
 
 def test_json_logging_configuration_installs_structured_redacting_handler() -> None:

@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x64",
+  "command": "[\"docker\",\"exec\",\"flint-native-verification\",\"cargo\",\"check\",\"--locked\",\"--all-targets\",\"--manifest-path\",\"screenshare/Cargo.toml\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-11T22:20:16.810Z",
+  "finished": "2026-10-11T22:25:22.608Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

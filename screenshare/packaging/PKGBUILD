@@ -1,0 +1,31 @@
+pkgname=flint-chat
+pkgver=0.2.48
+pkgrel=1
+provides=("orbitchat-rust=$pkgver")
+conflicts=('orbitchat-rust')
+replaces=('orbitchat-rust')
+pkgdesc='Flint native desktop chat client'
+arch=('x86_64')
+url='https://github.com/socir9/OrbitChat'
+license=('custom')
+options=('!strip' '!debug') # Prebuilt Cargo release binaries; retain their exact bytes.
+depends=('qt6-base' 'qt6-wayland' 'gcc-libs' 'glibc' 'libxkbcommon' 'libglvnd' 'mesa' 'wayland' 'libxcb' 'fontconfig' 'polkit' 'ffmpeg' 'zenity' 'dbus' 'alsa-lib' 'libpulse' 'xorg-xrandr' 'wl-clipboard' 'xclip' 'wmctrl' 'libnotify' 'wf-recorder' 'pipewire' 'pipewire-audio' 'xdg-desktop-portal')
+source=('orbitchat-rust' 'orbitchat-update' 'build-identity.json' 'screenshare.desktop' 'LICENSE' 'THIRD-PARTY-NOTICES.md' 'licenses.tar' 'icons.tar')
+sha256sums=()
+
+package() {
+  install -Dm755 "$srcdir/orbitchat-rust" "$pkgdir/usr/bin/flint"
+  install -Dm755 "$srcdir/orbitchat-update" "$pkgdir/usr/bin/flint-update"
+  # Regular-file aliases keep existing updater/profile identities compatible.
+  install -Dm755 "$srcdir/orbitchat-rust" "$pkgdir/usr/bin/orbitchat-rust"
+  install -Dm755 "$srcdir/orbitchat-update" "$pkgdir/usr/bin/orbitchat-update"
+  install -Dm644 "$srcdir/build-identity.json" "$pkgdir/usr/share/flint-chat/build-identity.json"
+  install -Dm644 "$srcdir/build-identity.json" "$pkgdir/usr/share/orbitchat-rust/build-identity.json"
+  install -d "$pkgdir/usr/share/icons"
+  cp -r "$srcdir/hicolor" "$pkgdir/usr/share/icons/hicolor"
+  install -Dm644 "$srcdir/screenshare.desktop" "$pkgdir/usr/share/applications/flint.desktop"
+  install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/flint-chat/LICENSE"
+  install -Dm644 "$srcdir/THIRD-PARTY-NOTICES.md" "$pkgdir/usr/share/licenses/flint-chat/THIRD-PARTY-NOTICES.md"
+  mkdir -p "$pkgdir/usr/share/licenses/flint-chat"
+  cp -r "$srcdir/licenses" "$pkgdir/usr/share/licenses/flint-chat/dependencies"
+}

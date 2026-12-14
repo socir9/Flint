@@ -1,17 +1,21 @@
 from __future__ import annotations
 
+import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from orbitchat.app import create_app
 from orbitchat.config import Settings
 from orbitchat.db.models import (
     Invite,
+    OutboxEvent,
     Permission,
     ServerMember,
     ServerRole,
@@ -36,6 +40,55 @@ def _server(client: TestClient, token: str, name: str = "Orbital Station") -> di
     )
     assert response.status_code == 201, response.text
     return response.json()
+
+
+def test_concurrent_different_invites_create_one_membership(
+    api_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner_token, _ = _account(api_client, "invite_owner")
+    member_token, _ = _account(api_client, "invite_member")
+    owner_headers = authorization(owner_token)
+    server_id = str(_server(api_client, owner_token)["id"])
+    invites = [
+        api_client.post(
+            f"/api/v1/servers/{server_id}/invites", headers=owner_headers, json={}
+        ).json()
+        for _ in range(2)
+    ]
+    original_scalar = AsyncSession.scalar
+    both_missing = asyncio.Event()
+    missing_reads = 0
+
+    async def synchronized_scalar(
+        session: AsyncSession, statement: Any, *args: Any, **kwargs: Any
+    ) -> Any:
+        nonlocal missing_reads
+        result = await original_scalar(session, statement, *args, **kwargs)
+        columns = getattr(statement, "column_descriptions", [])
+        if result is None and columns and columns[0].get("entity") is ServerMember:
+            missing_reads += 1
+            if missing_reads == 2:
+                both_missing.set()
+            await asyncio.wait_for(both_missing.wait(), timeout=5)
+        return result
+
+    monkeypatch.setattr(AsyncSession, "scalar", synchronized_scalar)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(
+            executor.map(
+                lambda invite: api_client.post(
+                    f"/api/v1/invites/{invite['code']}/join", headers=authorization(member_token)
+                ),
+                invites,
+            )
+        )
+    assert missing_reads == 2, "both requests must observe the missing membership"
+    assert [response.status_code for response in results] == [200, 200]
+    assert results[0].json()["member"]["id"] == results[1].json()["member"]["id"]
+    listed = api_client.get(f"/api/v1/servers/{server_id}/invites", headers=owner_headers)
+    assert sorted(invite["uses"] for invite in listed.json()["items"]) == [0, 1]
+    members = api_client.get(f"/api/v1/servers/{server_id}/members", headers=owner_headers)
+    assert len(members.json()["items"]) == 2
 
 
 def test_server_membership_invite_and_owner_boundaries(api_client: TestClient) -> None:
@@ -153,6 +206,14 @@ def test_role_hierarchy_channel_visibility_and_overrides(api_client: TestClient)
     ).json()
     joined = api_client.post(f"/api/v1/invites/{invite['code']}/join", headers=bob_headers).json()
     bob_member_id = joined["member"]["id"]
+    owner_capabilities = api_client.get(
+        f"/api/v1/servers/{server_id}/capabilities", headers=owner_headers
+    )
+    bob_capabilities = api_client.get(
+        f"/api/v1/servers/{server_id}/capabilities", headers=bob_headers
+    )
+    assert owner_capabilities.json()["manage_roles"] is True
+    assert bob_capabilities.json()["manage_roles"] is False
 
     manager_permissions = int(
         Permission.VIEW_CHANNEL | Permission.MANAGE_CHANNELS | Permission.MANAGE_ROLES
@@ -178,6 +239,10 @@ def test_role_hierarchy_channel_visibility_and_overrides(api_client: TestClient)
         ).status_code
         == 204
     )
+    delegated_capabilities = api_client.get(
+        f"/api/v1/servers/{server_id}/capabilities", headers=bob_headers
+    )
+    assert delegated_capabilities.json()["manage_roles"] is True
 
     created_by_bob = api_client.post(
         f"/api/v1/servers/{server_id}/channels",
@@ -376,6 +441,144 @@ async def test_invite_limit_expiry_ban_and_block_restrictions(
     )
 
 
+async def test_role_permission_edits_enforce_subset_hierarchy_idor_and_realtime(
+    api_client: TestClient, integration_settings: Settings
+) -> None:
+    owner_token, owner_id = _account(api_client, "role_owner")
+    manager_token, _ = _account(api_client, "role_manager")
+    member_token, _ = _account(api_client, "role_member")
+    foreign_owner_token, _ = _account(api_client, "role_foreign_owner")
+    owner_headers = authorization(owner_token)
+    manager_headers = authorization(manager_token)
+    member_headers = authorization(member_token)
+    foreign_owner_headers = authorization(foreign_owner_token)
+    server_id = str(_server(api_client, owner_token)["id"])
+    foreign_server_id = str(_server(api_client, foreign_owner_token, "Foreign server")["id"])
+    invite = api_client.post(
+        f"/api/v1/servers/{server_id}/invites", headers=owner_headers, json={}
+    ).json()
+    manager_join = api_client.post(
+        f"/api/v1/invites/{invite['code']}/join", headers=manager_headers
+    ).json()
+    member_join = api_client.post(f"/api/v1/invites/{invite['code']}/join", headers=member_headers)
+    assert member_join.status_code == 200
+
+    lower = api_client.post(
+        f"/api/v1/servers/{server_id}/roles",
+        headers=owner_headers,
+        json={"name": "Lower", "permissions": int(Permission.VIEW_CHANNEL)},
+    )
+    manager = api_client.post(
+        f"/api/v1/servers/{server_id}/roles",
+        headers=owner_headers,
+        json={
+            "name": "Manager",
+            "permissions": int(
+                Permission.VIEW_CHANNEL | Permission.SEND_MESSAGES | Permission.MANAGE_ROLES
+            ),
+        },
+    )
+    assert lower.status_code == manager.status_code == 201
+    lower_id = lower.json()["id"]
+    manager_id = manager.json()["id"]
+    roles = api_client.get(f"/api/v1/servers/{server_id}/roles", headers=owner_headers).json()[
+        "items"
+    ]
+    everyone_id = next(role["id"] for role in roles if role["managed"])
+    assert (
+        api_client.put(
+            f"/api/v1/servers/{server_id}/members/{manager_join['member']['id']}/roles/{manager_id}",
+            headers=owner_headers,
+        ).status_code
+        == 204
+    )
+
+    owner_permissions = int(Permission.VIEW_CHANNEL | Permission.SEND_MESSAGES)
+    owner_edit = api_client.patch(
+        f"/api/v1/roles/{lower_id}",
+        headers=owner_headers,
+        json={"permissions": owner_permissions},
+    )
+    assert owner_edit.status_code == 200
+    assert owner_edit.json()["permissions"] == owner_permissions
+    assert (
+        api_client.get(f"/api/v1/servers/{server_id}/capabilities", headers=manager_headers).json()[
+            "manage_roles"
+        ]
+        is True
+    )
+
+    delegated_edit = api_client.patch(
+        f"/api/v1/roles/{lower_id}",
+        headers=manager_headers,
+        json={"permissions": int(Permission.VIEW_CHANNEL)},
+    )
+    assert delegated_edit.status_code == 200, delegated_edit.text
+    assert delegated_edit.json()["permissions"] == int(Permission.VIEW_CHANNEL)
+    persisted = api_client.get(f"/api/v1/servers/{server_id}/roles", headers=owner_headers).json()[
+        "items"
+    ]
+    assert next(role for role in persisted if role["id"] == lower_id)["permissions"] == int(
+        Permission.VIEW_CHANNEL
+    )
+
+    unauthorized = api_client.patch(
+        f"/api/v1/roles/{lower_id}", headers=member_headers, json={"name": "No access"}
+    )
+    assert unauthorized.status_code == 403
+    assert unauthorized.json()["error"]["code"] == "permission_denied"
+    hierarchy = api_client.patch(
+        f"/api/v1/roles/{manager_id}", headers=manager_headers, json={"name": "Self edit"}
+    )
+    assert hierarchy.status_code == 403
+    assert hierarchy.json()["error"]["code"] == "role_hierarchy_denied"
+    managed = api_client.patch(
+        f"/api/v1/roles/{everyone_id}", headers=manager_headers, json={"name": "Everyone"}
+    )
+    assert managed.status_code == 409
+    assert managed.json()["error"]["code"] == "managed_role"
+
+    for escalation in (Permission.BAN_MEMBERS, Permission.ADMINISTRATOR):
+        rejected = api_client.patch(
+            f"/api/v1/roles/{lower_id}",
+            headers=manager_headers,
+            json={"permissions": int(Permission.VIEW_CHANNEL | escalation)},
+        )
+        assert rejected.status_code == 403
+        assert rejected.json()["error"]["code"] == "permission_escalation_denied"
+
+    foreign_role = api_client.post(
+        f"/api/v1/servers/{foreign_server_id}/roles",
+        headers=foreign_owner_headers,
+        json={"name": "Foreign", "permissions": int(Permission.VIEW_CHANNEL)},
+    ).json()
+    foreign_edit = api_client.patch(
+        f"/api/v1/roles/{foreign_role['id']}",
+        headers=manager_headers,
+        json={"name": "IDOR"},
+    )
+    assert foreign_edit.status_code == 404
+    assert foreign_edit.json()["error"]["code"] == "server_not_found"
+
+    database = Database(integration_settings)
+    try:
+        async with database.sessions() as session:
+            events = list(
+                await session.scalars(
+                    select(OutboxEvent).where(
+                        OutboxEvent.recipient_user_id == UUID(owner_id),
+                        OutboxEvent.event_type == "role.updated",
+                    )
+                )
+            )
+            assert any(
+                event.data["server_id"] == server_id and event.data["role_id"] == lower_id
+                for event in events
+            )
+    finally:
+        await database.close()
+
+
 def test_channel_validation_and_unauthenticated_community_routes(api_client: TestClient) -> None:
     owner_token, _ = _account(api_client, "owner")
     headers = authorization(owner_token)
@@ -395,6 +598,18 @@ def test_channel_validation_and_unauthenticated_community_routes(api_client: Tes
         headers=headers,
         json={"type": "text", "name": "text"},
     ).json()
+    foreign_server_id = str(_server(api_client, owner_token, "Foreign server")["id"])
+    foreign_category = api_client.post(
+        f"/api/v1/servers/{foreign_server_id}/channels",
+        headers=headers,
+        json={"type": "category", "name": "Foreign category"},
+    ).json()
+    foreign_assignment = api_client.patch(
+        f"/api/v1/channels/{text_channel['id']}",
+        headers=headers,
+        json={"category_id": foreign_category["id"]},
+    )
+    assert foreign_assignment.status_code == 422
     updated = api_client.patch(
         f"/api/v1/channels/{text_channel['id']}",
         headers=headers,
@@ -422,6 +637,164 @@ def test_channel_validation_and_unauthenticated_community_routes(api_client: Tes
     )
     assert api_client.get("/api/v1/servers").status_code == 401
     assert api_client.get(f"/api/v1/servers/{server_id}/channels").status_code == 401
+
+
+def test_category_delete_uncategorizes_children_and_requires_manage_channels(
+    api_client: TestClient,
+) -> None:
+    owner_token, _ = _account(api_client, "category_owner")
+    member_token, _ = _account(api_client, "category_member")
+    owner_headers = authorization(owner_token)
+    member_headers = authorization(member_token)
+    server_id = str(_server(api_client, owner_token)["id"])
+    invite = api_client.post(
+        f"/api/v1/servers/{server_id}/invites", headers=owner_headers, json={}
+    ).json()
+    assert (
+        api_client.post(
+            f"/api/v1/invites/{invite['code']}/join", headers=member_headers
+        ).status_code
+        == 200
+    )
+
+    unauthorized_create = api_client.post(
+        f"/api/v1/servers/{server_id}/channels",
+        headers=member_headers,
+        json={"type": "category", "name": "Unauthorized"},
+    )
+    assert unauthorized_create.status_code == 403
+
+    category = api_client.post(
+        f"/api/v1/servers/{server_id}/channels",
+        headers=owner_headers,
+        json={"type": "category", "name": "Voice"},
+    )
+    assert category.status_code == 201, category.text
+    category_id = category.json()["id"]
+    channel = api_client.post(
+        f"/api/v1/servers/{server_id}/channels",
+        headers=owner_headers,
+        json={"type": "voice", "name": "Briefing", "category_id": category_id},
+    )
+    assert channel.status_code == 201, channel.text
+    unauthorized_move = api_client.patch(
+        f"/api/v1/channels/{channel.json()['id']}",
+        headers=member_headers,
+        json={"category_id": None, "position": 0},
+    )
+    assert unauthorized_move.status_code == 403
+    canonical_child = next(
+        item
+        for item in api_client.get(
+            f"/api/v1/servers/{server_id}/channels", headers=owner_headers
+        ).json()["items"]
+        if item["id"] == channel.json()["id"]
+    )
+    assert canonical_child["category_id"] == category_id
+    assert canonical_child["position"] == channel.json()["position"]
+
+    renamed = api_client.patch(
+        f"/api/v1/channels/{category_id}",
+        headers=owner_headers,
+        json={"name": "Operations"},
+    )
+    assert renamed.status_code == 200
+    assert renamed.json()["name"] == "Operations"
+    assert (
+        api_client.patch(
+            f"/api/v1/channels/{category_id}",
+            headers=member_headers,
+            json={"name": "Unauthorized"},
+        ).status_code
+        == 403
+    )
+    assert (
+        api_client.delete(f"/api/v1/channels/{category_id}", headers=member_headers).status_code
+        == 403
+    )
+
+    foreign_server_id = str(_server(api_client, owner_token, "Foreign server")["id"])
+    foreign_category = api_client.post(
+        f"/api/v1/servers/{foreign_server_id}/channels",
+        headers=owner_headers,
+        json={"type": "category", "name": "Foreign category"},
+    )
+    assert foreign_category.status_code == 201, foreign_category.text
+    foreign_category_id = foreign_category.json()["id"]
+    foreign_rename = api_client.patch(
+        f"/api/v1/channels/{foreign_category_id}",
+        headers=member_headers,
+        json={"name": "Unauthorized"},
+    )
+    assert foreign_rename.status_code == 404
+    assert foreign_rename.json()["error"]["code"] == "server_not_found"
+    foreign_delete = api_client.delete(
+        f"/api/v1/channels/{foreign_category_id}", headers=member_headers
+    )
+    assert foreign_delete.status_code == 404
+    assert foreign_delete.json()["error"]["code"] == "server_not_found"
+    foreign_channels = api_client.get(
+        f"/api/v1/servers/{foreign_server_id}/channels", headers=owner_headers
+    ).json()["items"]
+    assert any(
+        item["id"] == foreign_category_id and item["name"] == "Foreign category"
+        for item in foreign_channels
+    )
+
+    deleted = api_client.delete(f"/api/v1/channels/{category_id}", headers=owner_headers)
+    assert deleted.status_code == 204
+    remaining = api_client.get(
+        f"/api/v1/servers/{server_id}/channels", headers=owner_headers
+    ).json()["items"]
+    by_id = {item["id"]: item for item in remaining}
+    assert category_id not in by_id
+    assert channel.json()["id"] in by_id
+    assert by_id[channel.json()["id"]]["category_id"] is None
+
+
+def test_channel_order_lock_serializes_concurrent_moves(api_client: TestClient) -> None:
+    owner_token, _ = _account(api_client, "channel_order_owner")
+    headers = authorization(owner_token)
+    server_id = str(_server(api_client, owner_token)["id"])
+    category_ids = [
+        api_client.post(
+            f"/api/v1/servers/{server_id}/channels",
+            headers=headers,
+            json={"type": "category", "name": name},
+        ).json()["id"]
+        for name in ("Voice", "Text")
+    ]
+    channel_ids = [
+        api_client.post(
+            f"/api/v1/servers/{server_id}/channels",
+            headers=headers,
+            json={"type": "text", "name": name, "category_id": category_ids[0]},
+        ).json()["id"]
+        for name in ("one", "two", "three")
+    ]
+
+    def patch_channel(channel_id: str, payload: dict[str, object]) -> tuple[int, str]:
+        response = api_client.patch(f"/api/v1/channels/{channel_id}", headers=headers, json=payload)
+        return response.status_code, response.text
+
+    operations = [
+        (channel_ids[0], {"category_id": category_ids[1], "position": 3}),
+        (channel_ids[1], {"position": 1}),
+        (category_ids[1], {"position": 0}),
+    ]
+    with ThreadPoolExecutor(max_workers=len(operations)) as executor:
+        results = list(executor.map(lambda item: patch_channel(*item), operations))
+    assert [status for status, _ in results] == [200] * len(operations), results
+
+    channels = api_client.get(f"/api/v1/servers/{server_id}/channels", headers=headers).json()[
+        "items"
+    ]
+    ordered = sorted(channels, key=lambda item: (item["position"], item["id"]))
+    positions = [item["position"] for item in ordered]
+    assert positions == list(range(len(channels)))
+    assert len(positions) == len(set(positions))
+    moved = next(item for item in channels if item["id"] == channel_ids[0])
+    assert moved["category_id"] == category_ids[1]
 
 
 def test_invite_join_abuse_is_rate_limited(integration_settings: Settings) -> None:
@@ -656,7 +1029,7 @@ def test_channel_role_invite_mutations_and_validation_matrix(api_client: TestCli
 
 def test_member_hierarchy_state_and_reactivation_matrix(api_client: TestClient) -> None:
     owner_token, owner_id = _account(api_client, "owner")
-    bob_token, _ = _account(api_client, "bob")
+    bob_token, bob_id = _account(api_client, "bob")
     carol_token, _ = _account(api_client, "carol")
     dave_token, _ = _account(api_client, "dave")
     owner_headers = authorization(owner_token)
@@ -781,8 +1154,15 @@ def test_member_hierarchy_state_and_reactivation_matrix(api_client: TestClient) 
         headers=owner_headers,
         json={"state": "active"},
     )
-    assert banned.status_code == reactivated.status_code == 200
-    assert reactivated.json()["state"] == "active"
+    assert banned.status_code == 200
+    assert reactivated.status_code == 409
+    assert reactivated.json()["error"]["code"] == "unban_requires_rejoin"
+    assert api_client.get(f"/api/v1/servers/{server_id}", headers=bob_headers).status_code == 404
+    unbanned = api_client.post(
+        f"/api/v1/servers/{server_id}/bans/{bob_id}/unban", headers=owner_headers, json={}
+    )
+    assert unbanned.status_code == 204
+    assert join(bob_token)["state"] == "active"
     assert (
         api_client.delete(
             f"/api/v1/servers/{server_id}/members/{bob_member['id']}", headers=owner_headers
@@ -830,3 +1210,35 @@ async def test_join_rolls_back_when_everyone_role_is_missing(
             assert stored_invite is not None and stored_invite.uses == 0
     finally:
         await database.close()
+
+
+def test_member_pages_preserve_legacy_snapshot_and_scope(api_client: TestClient) -> None:
+    owner, _ = _account(api_client, "members.owner")
+    peer, _ = _account(api_client, "members.peer")
+    outsider, _ = _account(api_client, "members.outsider")
+    headers = authorization(owner)
+    server = _server(api_client, owner)["id"]
+    other = _server(api_client, owner, "Other members")["id"]
+    invite = api_client.post(f"/api/v1/servers/{server}/invites", headers=headers, json={})
+    assert invite.status_code == 201
+    joined = api_client.post(
+        f"/api/v1/invites/{invite.json()['code']}/join", headers=authorization(peer)
+    )
+    assert joined.status_code == 200
+    path = f"/api/v1/servers/{server}/members"
+    legacy = api_client.get(path, headers=headers).json()
+    assert set(legacy) == {"items"} and len(legacy["items"]) == 2
+
+    first = api_client.get(path + "/page", headers=headers, params={"limit": 1})
+    assert first.status_code == 200, first.text
+    token = first.json()["next_cursor"]
+    assert token
+    second = api_client.get(path + "/page", headers=headers, params={"limit": 1, "cursor": token})
+    assert second.status_code == 200
+    assert second.json()["next_cursor"] is None
+    assert first.json()["items"] + second.json()["items"] == legacy["items"]
+    assert api_client.get(path + "/page", headers=authorization(outsider)).status_code in {403, 404}
+    foreign = api_client.get(
+        f"/api/v1/servers/{other}/members/page", headers=headers, params={"cursor": token}
+    )
+    assert foreign.status_code == 400

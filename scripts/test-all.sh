@@ -1,4 +1,8 @@
 #!/usr/bin/env sh
 set -eu
-docker compose -f compose.yaml -f compose.test.yaml --profile test run --rm backend-test
-docker compose -f compose.yaml -f compose.e2e.yaml --profile e2e run --rm renderer-test
+cd "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+project="orbitchat-suite-$(date +%s)-$$"
+# Stop only this invocation's services. Preserve volumes and historical reports.
+trap 'docker compose -p "$project" -f compose.test.yaml --profile test down >/dev/null' EXIT
+docker compose -p "$project" -f compose.test.yaml --profile test run --build --rm backend-test \
+  pytest -q -W error --cov=orbitchat --cov-branch --cov-fail-under=90

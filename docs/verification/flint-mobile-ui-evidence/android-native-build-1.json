@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"cargo\",\"build\",\"--manifest-path\",\"screenshare/android/Cargo.toml\",\"--target\",\"aarch64-linux-android\",\"--lib\",\"--release\"]",
+  "result": "FAIL",
+  "exitCode": 101,
+  "started": "2026-10-11T15:06:49.902Z",
+  "finished": "2026-10-11T15:13:38.386Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

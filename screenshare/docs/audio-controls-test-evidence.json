@@ -1,0 +1,402 @@
+{
+  "version": 1,
+  "base_commit": "f783730a79a4d20e04cb6407f627e7ae8d49e1f3",
+  "branch": "fix/cross-platform-audio-controls",
+  "summary": {
+    "rust_client_final": {
+      "passed": 244,
+      "failed": 0,
+      "ignored": 6,
+      "note": "Two ignored synthetic microphone tests and the ignored FFplay dummy-output test also executed separately and passed."
+    },
+    "android_jvm": {
+      "passed": 121,
+      "failed": 0
+    },
+    "android_ui": "PASS: real Android Slint UI compilation via preview checker",
+    "native_apm": "PASS: actual WebRTC noise suppression, high-pass, bypass, gated AGC, reset and bounded reference tests",
+    "stereo": "PASS: continuous PCM scaling/channel separation, SDL dummy FFplay and feature-enabled frequency/energy metrics"
+  },
+  "tests": [
+    {
+      "platform": "Android",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"/workspace/.orbitchat-integration/tools/audio-android/run_gradle.py\", \":app:testReleaseUnitTest\"]",
+      "environment": "Kotlin/Java unit tests on Linux JVM; Gradle8.11.1, Android SDK35, LiveKit2.29.0/WebRTC144.7559.14; no Android device/runtime. Successful runs use verified JDK17.0.20.1.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "/workspace/.orbitchat-integration/evidence/audio-controls/android-jvm-final.json"
+    },
+    {
+      "platform": "Android",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"/workspace/.orbitchat-integration/tools/audio-android/run_gradle.py\", \":app:testReleaseUnitTest\"]",
+      "environment": "Kotlin/Java unit tests on Linux JVM; Gradle8.11.1, Android SDK35, LiveKit2.29.0/WebRTC144.7559.14; no Android device/runtime. Successful runs use verified JDK17.0.20.1.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "/workspace/.orbitchat-integration/evidence/audio-controls/android-jvm-jdk.json"
+    },
+    {
+      "platform": "Android",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"/workspace/.orbitchat-integration/tools/audio-android/run_gradle.py\", \":app:testReleaseUnitTest\"]",
+      "environment": "Kotlin/Java unit tests on Linux JVM; Gradle8.11.1, Android SDK35, LiveKit2.29.0/WebRTC144.7559.14; no Android device/runtime. Successful runs use verified JDK17.0.20.1.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "/workspace/.orbitchat-integration/evidence/audio-controls/android-jvm-readback.json"
+    },
+    {
+      "platform": "Android",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"python3\", \"/workspace/.orbitchat-integration/tools/audio-android/run_gradle.py\", \":app:testReleaseUnitTest\"]",
+      "environment": "Kotlin/Java unit tests on Linux JVM; Gradle8.11.1, Android SDK35, LiveKit2.29.0/WebRTC144.7559.14; no Android device/runtime. Successful runs use verified JDK17.0.20.1.",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "/workspace/.orbitchat-integration/evidence/audio-controls/android-jvm.json",
+      "reason": "First JVM attempt used the environment JRE without javac and lacked SDK platform-tools. Local verified JDK17/SDK tools were then used successfully."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"check\", \"--locked\", \"--manifest-path\", \"screenshare/android/preview/Cargo.toml\", \"--bin\", \"settings-layout\"]",
+      "environment": "Linux amd64; isolated Docker; Rust 1.98.0/Clang21; no host capture/display; SDL dummy for media tests",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "/workspace/.orbitchat-integration/evidence/audio-controls/android-ui.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--lib\", \"audio_playback\"]",
+      "environment": "Linux amd64; isolated Docker; Rust 1.98.0/Clang21; no host capture/display; SDL dummy for media tests",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "/workspace/.orbitchat-integration/evidence/audio-controls/baseline-online.json",
+      "note": "Early playback check ran after the first playback source edits; not a clean baseline."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--lib\", \"audio_playback\"]",
+      "environment": "Linux amd64; isolated Docker; Rust 1.98.0/Clang21; no host capture/display; SDL dummy for media tests",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "/workspace/.orbitchat-integration/evidence/audio-controls/baseline.json",
+      "reason": "Offline dependency resolution lacked md-5; rerun online downloaded dependencies. No compiler result from this attempt."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--lib\", \"--bin\", \"screenshare\", \"--test\", \"audio_preferences\", \"--test\", \"android_microphone_state\", \"--test\", \"live_volume\", \"--test\", \"settings_scroll\", \"--test\", \"call-feedback\"]",
+      "environment": "Linux amd64; isolated Docker; Rust 1.98.0/Clang21; no host capture/display; SDL dummy for media tests",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "/workspace/.orbitchat-integration/evidence/audio-controls/client-final.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--lib\", \"--bin\", \"screenshare\", \"--test\", \"android_microphone_state\", \"--test\", \"live_volume\", \"--test\", \"settings_scroll\", \"--test\", \"call-feedback\"]",
+      "environment": "Linux amd64; isolated Docker; Rust 1.98.0/Clang21; no host capture/display; SDL dummy for media tests",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "/workspace/.orbitchat-integration/evidence/audio-controls/client-regressions.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"clippy\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--lib\"]",
+      "environment": "Linux amd64; isolated Docker; Rust 1.98.0/Clang21; no host capture/display; SDL dummy for media tests",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "/workspace/.orbitchat-integration/evidence/audio-controls/clippy-final.json",
+      "note": "Exit0 with existing warnings outside the newly added processing modules. Initial new constant-chunk suggestions were fixed before clippy-final."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"clippy\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--lib\"]",
+      "environment": "Linux amd64; isolated Docker; Rust 1.98.0/Clang21; no host capture/display; SDL dummy for media tests",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "/workspace/.orbitchat-integration/evidence/audio-controls/clippy.json",
+      "note": "Exit0 with existing warnings outside the newly added processing modules. Initial new constant-chunk suggestions were fixed before clippy-final."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"check\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--all-targets\"]",
+      "environment": "Linux amd64; isolated Docker; Rust 1.98.0/Clang21; no host capture/display; SDL dummy for media tests",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "/workspace/.orbitchat-integration/evidence/audio-controls/desktop-check.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--lib\", \"audio_processing\"]",
+      "environment": "Linux amd64; isolated Docker; Rust 1.98.0/Clang21; no host capture/display; SDL dummy for media tests",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "/workspace/.orbitchat-integration/evidence/audio-controls/desktop-filter-unit.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--test\", \"audio_preferences\"]",
+      "environment": "Linux amd64; isolated Docker; Rust 1.98.0/Clang21; no host capture/display; SDL dummy for media tests",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "/workspace/.orbitchat-integration/evidence/audio-controls/preferences.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--lib\", \"microphone_processing\"]",
+      "environment": "Linux amd64; isolated Docker; Rust 1.98.0/Clang21; no host capture/display; SDL dummy for media tests",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "/workspace/.orbitchat-integration/evidence/audio-controls/review-regressions.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--lib\", \"windows_player_command\", \"--\", \"--ignored\"]",
+      "environment": "Linux amd64; isolated Docker; Rust 1.98.0/Clang21; no host capture/display; SDL dummy for media tests",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "/workspace/.orbitchat-integration/evidence/audio-controls/stereo-ffplay.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--features\", \"synthetic-media-tests\", \"--lib\", \"stereo_metrics\"]",
+      "environment": "Linux amd64; isolated Docker; Rust 1.98.0/Clang21; no host capture/display; SDL dummy for media tests",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "/workspace/.orbitchat-integration/evidence/audio-controls/stereo-metrics.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--lib\", \"microphone::tests::\", \"--\", \"--ignored\"]",
+      "environment": "Linux amd64; isolated Docker; Rust 1.98.0/Clang21; no host capture/display; SDL dummy for media tests",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "/workspace/.orbitchat-integration/evidence/audio-controls/synthetic-microphone-final.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "[\"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--lib\", \"microphone::tests::\", \"--\", \"--ignored\"]",
+      "environment": "Linux amd64; isolated Docker; Rust 1.98.0/Clang21; no host capture/display; SDL dummy for media tests",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "/workspace/.orbitchat-integration/evidence/audio-controls/synthetic-microphone.json",
+      "reason": "Original regression assumed the raw FFmpeg sine peak. Explicit AEC changes that waveform. Regression now measures the same processed 100% baseline, then verifies exact zero and 35% output (4-sample tolerance); final synthetic run passed."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "integration",
+      "command": "NOT RUN: native Windows cargo build/test",
+      "environment": "Not exercised",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none",
+      "reason": "No Windows toolchain/runner used; shared Windows FFplay command tested on Linux using SDL dummy output."
+    },
+    {
+      "platform": "Android",
+      "kind": "automated",
+      "area": "integration",
+      "command": "NOT RUN: ARM64 Rust build/link and APK device execution",
+      "environment": "Not exercised",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none",
+      "reason": "No Android NDK/ARM64 native build or physical Android device used; production Kotlin compiled and 121 JVM tests passed; Android Rust adapter exercised by headless Linux boundary tests."
+    },
+    {
+      "platform": "Linux",
+      "kind": "manual",
+      "area": "integration",
+      "command": "NOT RUN: two-device acoustic call and physical microphone/output test",
+      "environment": "Not exercised",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none",
+      "reason": "Host microphone/audio/display access was not authorized; only generated PCM and headless software UI used."
+    },
+    {
+      "platform": "Windows",
+      "kind": "manual",
+      "area": "integration",
+      "command": "NOT RUN: physical microphone/output call",
+      "environment": "Not exercised",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none",
+      "reason": "No Windows device used."
+    },
+    {
+      "platform": "Android",
+      "kind": "manual",
+      "area": "integration",
+      "command": "NOT RUN: physical hardware AEC/NS during screen-audio sharing",
+      "environment": "Not exercised",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none",
+      "reason": "Hardware availability/activation depends on device. Code rejects unavailable capabilities, disables software fallback on mixed music and reports unknown/failed activation."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "NOT RUN: full backend/SFU cross-platform call matrix and GitHub CI",
+      "environment": "Not exercised",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none",
+      "reason": "No backend/transport contract changes; focused client, native APM, adapter, UI and playback checks used. No push/workflow dispatch."
+    }
+  ],
+  "review": {
+    "standards": "Separate review: bounded reference lifetime, reset per capture generation and actionable Android startup failures addressed.",
+    "spec": "Separate review: mixed Android filters remain pre-mix/platform-only, gated AGC cannot restore suppressed noise, and hardware activation is read back instead of inferred from options acceptance."
+  },
+  "limitations": [
+    "No acoustic or subjective listening assessment on physical Windows/Linux/Android devices.",
+    "No native Windows or Android ARM64 build in this task.",
+    "Built-in echo/noise filters expose switches; adjustable strength is provided by the soft noise gate and bounded automatic gain.",
+    "During Android system-audio mixing, hardware-only AEC/NS are required to protect shared music. Unsupported/failed/unconfirmed activation is shown in call feedback; HPF/gate/AGC remain microphone-only callback stages.",
+    "No release version bump, deployment, updater publication, PR or CI run."
+  ],
+  "timing": {
+    "started": "2026-10-25T09:35:34.403479+00:00",
+    "finished": "2026-10-25T10:07:55.981838+00:00",
+    "boundary_basis": "first/last recorded commands, not the whole task",
+    "wall_seconds": 1941.578359,
+    "command_seconds_sum": 1147.475109,
+    "measured_wall_seconds": 951.818663,
+    "unmeasured_wall_seconds": 989.759696,
+    "note": "Unmeasured time includes analysis, editing, transfers and unrecorded operations; it is not idle time.",
+    "slowest": [
+      {
+        "name": "android-jvm",
+        "seconds": 201.965236,
+        "result": "FAIL"
+      },
+      {
+        "name": "android-jvm-jdk",
+        "seconds": 159.58417,
+        "result": "PASS"
+      },
+      {
+        "name": "desktop-check",
+        "seconds": 149.533763,
+        "result": "PASS"
+      },
+      {
+        "name": "client-final",
+        "seconds": 119.915456,
+        "result": "PASS"
+      },
+      {
+        "name": "baseline-online",
+        "seconds": 100.011389,
+        "result": "PASS"
+      },
+      {
+        "name": "client-regressions",
+        "seconds": 89.05091,
+        "result": "PASS"
+      },
+      {
+        "name": "clippy",
+        "seconds": 80.777005,
+        "result": "PASS"
+      },
+      {
+        "name": "android-ui",
+        "seconds": 62.271269,
+        "result": "PASS"
+      },
+      {
+        "name": "android-jvm-readback",
+        "seconds": 39.230274,
+        "result": "PASS"
+      },
+      {
+        "name": "android-jvm-final",
+        "seconds": 38.915618,
+        "result": "PASS"
+      },
+      {
+        "name": "preferences",
+        "seconds": 25.828531,
+        "result": "PASS"
+      },
+      {
+        "name": "review-regressions",
+        "seconds": 15.078284,
+        "result": "PASS"
+      },
+      {
+        "name": "stereo-metrics",
+        "seconds": 14.878576,
+        "result": "PASS"
+      },
+      {
+        "name": "desktop-filter-unit",
+        "seconds": 12.557097,
+        "result": "PASS"
+      },
+      {
+        "name": "synthetic-microphone",
+        "seconds": 12.371333,
+        "result": "FAIL"
+      },
+      {
+        "name": "synthetic-microphone-final",
+        "seconds": 11.365995,
+        "result": "PASS"
+      },
+      {
+        "name": "stereo-ffplay",
+        "seconds": 10.901608,
+        "result": "PASS"
+      },
+      {
+        "name": "clippy-final",
+        "seconds": 3.124131,
+        "result": "PASS"
+      },
+      {
+        "name": "baseline",
+        "seconds": 0.114464,
+        "result": "FAIL"
+      }
+    ]
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "profile": "private-self-signed",
+  "timestamp_service": null,
+  "digest": "SHA256",
+  "executables": {
+    "orbitchat.exe": {
+      "sha256": "c1b41bb41d388b65312707cbcb85893bac10f96c511ff603b749a11bea6e4d57",
+      "size": 77606184,
+      "certificate_thumbprint": "2A249F8D5F61A1D1044DFEFF062749295B651F16",
+      "status": "Valid",
+      "timestamp": false
+    },
+    "orbitchat-update.exe": {
+      "sha256": "77edee5023b5eafc561b7ae49b37cab36664fbc2b4e3386c8c87b8092c6629d1",
+      "size": 5655336,
+      "certificate_thumbprint": "2A249F8D5F61A1D1044DFEFF062749295B651F16",
+      "status": "Valid",
+      "timestamp": false
+    }
+  }
+}

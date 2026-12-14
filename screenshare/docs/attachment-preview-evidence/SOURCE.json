@@ -1,0 +1,12 @@
+{
+  "base_commit": "d157d53e338a5d947578feb5e5021b735c667efb",
+  "source_tree": "fa43a562c70b6b25123e1848ce2538eafc8360e4",
+  "patch_sha256": "c2193434bcb8ff63700a296969039e4e5788737723704029995bec176d28be29",
+  "release": "0.2.7",
+  "platforms": [
+    "Windows x64",
+    "Arch Linux x64"
+  ],
+  "android_feed_unchanged": "0.2.6",
+  "source_commit": "e32156d4b4f705ffbbb4a87c8411ca7d93ce61fd"
+}

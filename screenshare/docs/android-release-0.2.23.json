@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "releaseVersion": "0.2.23",
+  "versionCode": 20223,
+  "baseCommit": "a53c85281b6bc4b015a12241c0149d5aa9ee937d",
+  "sourceCommit": "bb7bc803777cf9fcfbf36245b14c7e53552bed1a",
+  "publication": {
+    "status": "published",
+    "feed": "https://ghostdrive.zapto.org/native/android/mobile-update-manifest.json",
+    "apk": "https://ghostdrive.zapto.org/native/android/releases/0.2.23/Flint-0.2.23-arm64.apk",
+    "apkSha256": "96339daa4e2e9e32cfb95a321f4ecf124866d1580f8785f4c6bb05f8f6afebb0",
+    "manifestSha256": "dd7acda889d20b6f41362c7c271db54d79a305650f1fba1914e422eba0dda1b0",
+    "signerUnchanged": true,
+    "rollback": "0.2.22",
+    "desktopFeedUnchanged": true
+  },
+  "tests": [
+    {"platform":"Windows","kind":"automated","area":"client","command":"pwsh -NoProfile -File screenshare/android/scripts/build-native.ps1 -Sdk I:/ACLib/.tools/sdk -TargetDirectory I:/flint-android-build-cache","environment":"Existing SDK35, NDK27.2, Rust Android target; production ARM64 release without ui-preview","result":"PASS","source":"self-reported","artifact":"screenshare/docs/android-release-0.2.23-evidence/android-native.json"},
+    {"platform":"Windows","kind":"automated","area":"client","command":"cmd.exe /d /c C:\\Users\\scr\\.gradle\\wrapper\\dists\\gradle-8.11.1-bin\\bpt9gzteqjrbo1mjrsomdt32c\\gradle-8.11.1\\bin\\gradle.bat -p screenshare/android/platform assembleRelease --offline --no-daemon","environment":"Existing Gradle8.11.1/JDK17/SDK35 caches; production release only","result":"PASS","source":"self-reported","artifact":"screenshare/docs/android-release-0.2.23-evidence/android-apk.json"},
+    {"platform":"Windows","kind":"automated","area":"client","command":"pwsh -NoProfile -File I:\\flint-android-ops-0.2.23\\package-android.ps1 -VerifyOnly","environment":"Existing release keystore; apksigner and zipalign; dev.flint, 20223/0.2.23, minSdk28, ARM64, unchanged signer; packaged JNI matches Gradle stripped output and its input matches the actual fresh native build","result":"PASS","source":"self-reported","artifact":"screenshare/docs/android-release-0.2.23-evidence/android-package-verify.json; android-apk-info.json"},
+    {"platform":"Linux","kind":"automated","area":"integration","command":"sudo python3 /home/scr/flint-android-release-0.2.23/publish-android.py dry-run; sudo python3 /home/scr/flint-android-release-0.2.23/publish-android.py activate","environment":"Separate Android CAS feed; exact prior manifest hash; immutable APK and metadata; 0.2.22 rollback verified and retained; desktop feed unchanged; web-parent ownership/mode restored; backend remains healthy","result":"PASS","source":"self-reported","artifact":"screenshare/docs/android-release-0.2.23-evidence/publication-dry-run.json; publication-activate.json"},
+    {"platform":"Windows","kind":"automated","area":"integration","command":"python I:\\flint-android-ops-0.2.23\\readback.py","environment":"HTTPS with normal TLS validation; current/immutable manifests and APK exactly match local size/SHA256; prior Android manifest retained; desktop manifest unchanged","result":"PASS","source":"self-reported","artifact":"screenshare/docs/android-release-0.2.23-evidence/public-readback.json; public-readback-report.json"},
+    {"platform":"Other","kind":"manual","area":"client","command":"Install/run the APK on an Android device","environment":"Physical Android device or emulator","result":"NOT RUN","source":"self-reported","artifact":"none","reason":"User requested preparation/publication with minimal checks; no device access or broad test suite."}
+  ],
+  "failureHistory": ["Initial packaging verifier falsely compared the APK's stripped JNI bytes with the unstripped Cargo output. Native and Gradle builds/signing succeeded. Corrected the verification to follow Cargo output -> Gradle JNI input -> stripped output -> APK; passed without rebuilding or resigning. The initial FAIL receipt is retained."],
+  "limitations": ["Version-only Android release of current integration code; no desktop UI port/redesign. No broad suites, emulator/device tests, desktop rebuild, backend deployment or signing-identity changes. APK alignment/signature/version/hash checks do not prove physical installation or GUI behavior. Local/process evidence is not hosted CI; previous Actions jobs were budget-blocked."]
+}

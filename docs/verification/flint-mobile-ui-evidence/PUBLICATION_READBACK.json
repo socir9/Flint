@@ -1,0 +1,71 @@
+{
+  "schema": 1,
+  "result": "PASS",
+  "release": "0.2.2",
+  "pr": 159,
+  "merge_commit": "80cb82464dd13e2a75a050e5fb043033cc4b082b",
+  "manifest": {
+    "url": "https://ghostdrive.zapto.org/native/native-update-manifest.json",
+    "bytes": 988,
+    "sha256": "ba7da55ca7570629cffd3e8c9fd7ae3ce188eebfa77227da49b76e7ab8fac16b",
+    "sha512": "50/CAxL0ujOBJJy18a2bMSJAULbic/OyewUzvkzOC0czEioHALKqg8L16YX+Yt7S3xx06jTvXZcLiQYVxkp8SQ=="
+  },
+  "artifacts": {
+    "linux-pacman": {
+      "url": "https://ghostdrive.zapto.org/native/releases/0.2.2/orbitchat-rust-0.2.2-1-x86_64.pkg.tar.zst",
+      "bytes": 32509765,
+      "sha256": "3aa1a48fb9ab0d6255c83085976ae5857a04249727cceec97242e72ffefde556",
+      "sha512": "3x0CwyPX25fenaZ7WYi+RtaCVmnkN4AC9RIeGf6DMDtJLPPzdBH6wGlzRsqhhl5b87MvzeS12RgDyZNHp1Ds2g=="
+    },
+    "windows-zip": {
+      "url": "https://ghostdrive.zapto.org/native/releases/0.2.2/OrbitChat-Rust-0.2.2-native-runtime-windows-x86_64.zip",
+      "bytes": 167090929,
+      "sha256": "217a421981b0464f0b618c24562ab3bb0e92b263b3e1917a3cd197b44f678934",
+      "sha512": "PvIZOSBgMdGOMOzJ4t09N+9Dv2w7rYmlH6cDDThFSR3hhhSyebVEoxza4Y8ejxwMZLkXiLinfjs87rYQCqU/ag=="
+    }
+  },
+  "rollback": {
+    "0.2.1": {
+      "url": "https://ghostdrive.zapto.org/native/releases/0.2.1/native-update-manifest.json",
+      "bytes": 988,
+      "sha256": "9e38eb297f1becb4e58121fa74e7f6a8a46073d7570771c8c358b1de764f7a42",
+      "sha512": "qoy8Wh4JlrQ6QozEbv2cqyxKxfX5pnB/CcAD7bTG/Pm25amk4EXvvP/6iYwo/AabKxUa1pdWN6WS4Ie1lkjpcA=="
+    },
+    "0.2.0": {
+      "url": "https://ghostdrive.zapto.org/native/releases/0.2.0/native-update-manifest.json",
+      "bytes": 982,
+      "sha256": "c8651e87d1e0e838cc1f87f834695c89d9557ce602b770c660a3ec42832360a0",
+      "sha512": "jy3uKoySrly81zigUtLCdbFv9sMNyUpPGA471A0ydufYSruvYRxeoTNeijgTXKKIvFlk3gjRWqhi69LXsWlybQ=="
+    },
+    "0.1.14": {
+      "url": "https://ghostdrive.zapto.org/native/releases/0.1.14/native-update-manifest.json",
+      "bytes": 986,
+      "sha256": "86bcc5d80989acf752c6a4b66403a777902569f22da2faa6d85dfdb27f7da926",
+      "sha512": "qQvVwi+Sms2aQeS3QGmbpUVbIMvJT8pE2apKheD7YH8k63Bnk6UplP70FEa7sus4QhYvS3FXW9P2IiN8AIB8XA=="
+    }
+  },
+  "backend_readiness": {
+    "status": "ready",
+    "components": {
+      "database": {
+        "status": "ready",
+        "detail": null
+      },
+      "redis": {
+        "status": "ready",
+        "detail": null
+      },
+      "storage": {
+        "status": "ready",
+        "detail": null
+      },
+      "livekit": {
+        "status": "ready",
+        "detail": null
+      }
+    }
+  },
+  "limitations": [
+    "Public HTTPS readback from Windows on local LAN, not an independent internet RTC peer or installed graphical update."
+  ]
+}

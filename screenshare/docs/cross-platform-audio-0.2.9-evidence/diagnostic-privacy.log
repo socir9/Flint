@@ -1,0 +1,9 @@
+   Compiling screenshare v0.2.9 (I:\orbi chat\.codex\worktrees\cross-platform-audio\screenshare)
+    Finished `test` profile [unoptimized] target(s) in 9.74s
+     Running unittests src\lib.rs (I:/orbi chat/.codex/updater-server-task/target-tests\debug\deps\screenshare-6691967313368865.exe)
+
+running 2 tests
+test diagnostics::tests::diagnostic_rotation_keeps_only_two_bounded_parseable_files ... ok
+test diagnostics::tests::diagnostic_schema_rejects_payload_like_text_and_strips_build_paths ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 39 filtered out; finished in 0.50s

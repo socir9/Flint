@@ -1,0 +1,16 @@
+2026-10-13 15:45:53,585 INFO orbitchat.http request_completed method=GET route=/health/ready status=200 latency_ms=31.51 request_id=01a135f1-1191-7ac8-a577-b04be7d88ef8 error_code=none phase=http publish_source_count=0
+2026-10-13 15:45:53,585 INFO httpx2 HTTP Request: GET http://testserver/api/v1/health/ready "HTTP/1.1 200 OK"
+2026-10-13 15:45:53,597 INFO orbitchat.http request_completed method=GET route=/auth/sessions status=401 latency_ms=11.31 request_id=01a135f1-11b2-746b-bdb0-2cf4bf0ab029 error_code=authentication_required phase=http publish_source_count=0
+2026-10-13 15:45:53,598 INFO httpx2 HTTP Request: GET http://testserver/api/v1/auth/sessions "HTTP/1.1 401 Unauthorized"
+2026-10-13 15:45:53,724 INFO orbitchat.http request_completed method=GET route=/metrics status=404 latency_ms=126.05 request_id=01a135f1-11be-7db8-8136-e1df235e4aa6 error_code=not_found phase=http publish_source_count=0
+2026-10-13 15:45:53,725 INFO httpx2 HTTP Request: GET http://testserver/api/v1/metrics "HTTP/1.1 404 Not Found"
+SMOKE PASS: real PostgreSQL/Redis/MinIO/LiveKit readiness, optional scanner absent, protected auth and metrics
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.schemas
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.tables
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.types
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.constraints
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.defaults
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.comments
+No new upgrade operations detected.

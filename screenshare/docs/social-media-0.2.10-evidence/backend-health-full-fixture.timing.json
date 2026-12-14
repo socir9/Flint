@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-12T19:21:02.752066+00:00",
+  "finished": "2026-10-12T19:21:25.704131+00:00",
+  "child_wall_seconds": 22.950259,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "backend-health-full-fixture.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

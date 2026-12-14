@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-13T18:25:08.540954+00:00",
+  "finished": "2026-10-13T18:25:17.759539+00:00",
+  "child_wall_seconds": 9.21729,
+  "cache_wait_seconds": 6e-06,
+  "exit_code": 0,
+  "receipt": "real-rust-api-minio-first.json",
+  "cargo_timing_report": "real-rust-api-minio-first.cargo-timing.html",
+  "release_test_reason": null
+}

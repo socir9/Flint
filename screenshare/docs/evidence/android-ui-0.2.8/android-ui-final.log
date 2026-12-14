@@ -1,0 +1,11 @@
+    Blocking waiting for file lock on package cache
+   Compiling flint-mobile-layout-check v0.2.2 (I:\orbi chat\.codex\worktrees\android-ui-audit\screenshare\android\preview)
+    Finished `dev` profile [unoptimized] target(s) in 22.00s
+     Running `I:/orbi chat/.codex/updater-server-task/target-tests\debug\flint-mobile-layout-check.exe --ui-audit "I:/orbi chat/.codex/android-ui-audit-0.2.8/evidence/final"`
+attachment_controls_dispatch=true
+media_state_reset=true
+media_blocks_navigation=true
+friend_confirm_keyboard=true
+profile_apply_keyboard=true
+call_friend_keyboard=true
+ui_audit_failures=[]

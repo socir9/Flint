@@ -1,0 +1,69 @@
+import { MediaSlider } from "media.slint";
+import { Theme, Action } from "widgets.slint";
+import { ChatContact } from "chat.slint";
+export component IncomingCall inherits Rectangle {
+    in property <ChatContact> contact;
+    in property <float> size-percent: 100;
+    in property <bool> preview;
+    in property <string> error;
+    callback accept();
+    callback decline();
+    // This overlay stays inside the app and blocks clicks behind the card.
+    TouchArea { }
+    card := Rectangle {
+        private property <float> scale: min(max(75, min(150, root.size-percent)) / 100, min((root.width - 24px) / 280px, (root.height - 24px) / 300px));
+        private property <float> text-scale: min(1.1, self.scale);
+        private property <float> control-scale: min(1.15, self.scale);
+        drop-shadow-blur: 28px; drop-shadow-offset-y: 10px; drop-shadow-color: #00000080;
+        width: 280px * self.scale; height: 300px * self.scale;
+        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+        background: Theme.surface; border-width: 1px; border-color: Theme.accent.with-alpha(0.35); border-radius: 24px * self.scale;
+        Rectangle { x: (parent.width - self.width) / 2; y: 26px * card.scale; width: 72px * card.scale; height: self.width; border-radius: self.width / 2; clip: true;
+            Image { image-rendering: smooth; width: parent.width; height: parent.height; source: root.contact.avatar; image-fit: cover; }
+        }
+        Text { x: 16px; y: 110px * card.scale; width: parent.width - 32px; height: 26px * card.scale; text: root.contact.name; color: Theme.text; font-size: 20px * card.text-scale; font-weight: 600; horizontal-alignment: center; overflow: elide; }
+        Text { x: 12px; y: 140px * card.scale; width: parent.width - 24px; height: 24px * card.scale; text: root.preview ? "Incoming voice call · Preview" : "Incoming voice call…"; color: Theme.muted; font-size: 14px * card.text-scale; horizontal-alignment: center; }
+        for name[index] in ["Decline", "Accept"]: Rectangle {
+            x: (index == 0 ? 44px : 174px) * card.scale; y: 180px * card.scale; width: 62px * card.scale; height: 90px * card.scale;
+            call-button := Action { x: (parent.width - self.width) / 2; y: 0px; width: 62px * card.control-scale; height: self.width; border-radius: self.width / 2; label: name;
+                background: index == 0 ? (self.hovered ? #ff5966 : #ff3547) : (self.hovered ? #19dc8a : #00c979);
+                Image { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: 30px * card.control-scale; height: self.width; source: index == 0 ? @image-url("icons/hangup.svg") : @image-url("icons/phone.svg"); colorize: #ffffff; }
+                clicked => { if index == 0 { root.decline(); } else { root.accept(); } }
+            }
+            Text { x: 0px; y: call-button.height + 10px * card.scale; width: parent.width; height: 20px * card.scale; text: name; color: Theme.text; font-size: 13px * card.text-scale; horizontal-alignment: center; vertical-alignment: center; }
+        }
+        Text { x: 10px; y: 276px * card.scale; width: parent.width - 20px; height: 18px * card.scale; text: root.error; color: #ff6673; font-size: 10px * card.text-scale; horizontal-alignment: center; overflow: elide; }
+    }
+}
+
+export component IncomingCallSize inherits Rectangle {
+    in-out property <float> size-percent: 100;
+    private property <float> slider-value: root.size-percent - 75;
+    changed size-percent => { root.slider-value = max(0, min(75, root.size-percent - 75)); }
+    in property <bool> can-preview: true;
+    in-out property <length> scroll-position;
+    in property <length> scroll-range;
+    callback edited();
+    callback preview();
+    height: 190px; background: Theme.surface; border-width: 1px; border-color: Theme.line; border-radius: 12px;
+    Image { x: 24px; y: 26px; width: 28px; height: 28px; source: @image-url("icons/phone.svg"); colorize: Theme.muted; }
+    Text { x: 76px; y: 19px; width: parent.width - 152px; height: 24px; text: "Call notification size"; color: Theme.text; font-size: 17px; font-weight: 600; overflow: elide; }
+    Text { x: parent.width - 70px; y: 21px; width: 48px; height: 20px; text: round(root.size-percent) + "%"; color: Theme.accent; font-size: 14px; horizontal-alignment: right; }
+    Text { x: 76px; y: 48px; width: parent.width - 92px; height: 36px; text: "Incoming call card · 100% is the default."; color: Theme.muted; font-size: 13px; wrap: word-wrap; }
+    MediaSlider { x: 76px; y: 88px; width: parent.width - 100px; maximum: 75; value <=> root.slider-value; live-update: true; label: "Call notification size";
+        accelerate-scroll: true; scroll-position <=> root.scroll-position; scroll-range: root.scroll-range;
+        edited(value) => { root.size-percent = round(75 + value); root.edited(); }
+    }
+    Action { x: 24px; y: 132px; width: (parent.width - 60px) * 0.65; height: 38px; label: "Preview incoming call"; enabled: root.can-preview;
+        accelerate-scroll: true; scroll-position <=> root.scroll-position; scroll-range: root.scroll-range;
+        background: self.hovered ? Theme.selected : Theme.accent.with-alpha(0.12);
+        Text { width: parent.width; height: parent.height; text: "Preview call"; color: Theme.accent; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+        clicked => { root.preview(); }
+    }
+    Action { x: 36px + (parent.width - 60px) * 0.65; y: 132px; width: (parent.width - 60px) * 0.35; height: 38px; label: "Reset call size to default";
+        accelerate-scroll: true; scroll-position <=> root.scroll-position; scroll-range: root.scroll-range;
+        background: self.hovered ? Theme.selected : transparent;
+        Text { width: parent.width; height: parent.height; text: "Reset"; color: Theme.muted; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+        clicked => { root.size-percent = 100; root.edited(); }
+    }
+}

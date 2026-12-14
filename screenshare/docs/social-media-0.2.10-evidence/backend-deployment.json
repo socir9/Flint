@@ -1,0 +1,10 @@
+{
+  "result": "PASS",
+  "source_commit": "f3e0b3701ba62073437d685887d3920e7d5823cb",
+  "new_image": "sha256:31edac0c8927e482d6bba6d8cf0a0731a8edf2c7ccb68fbe93dd90024f2b9472",
+  "schema": "20261012_0014",
+  "api_healthy": true,
+  "unrelated_running_containers_unchanged": true,
+  "unrelated_count": 32,
+  "previous_deployment_health_failure": "readiness revision constant remained at 0013; repaired to 0014"
+}

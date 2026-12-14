@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x64",
+  "command": "[\"/build/debug/deps/native_video-2bb5b3032b7c704b\",\"synthetic_video_is_encoded_and_decoded_with_requested_codec\",\"--ignored\",\"--nocapture\",\"--test-threads=1\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-11T13:23:32.826Z",
+  "finished": "2026-10-11T13:23:38.566Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

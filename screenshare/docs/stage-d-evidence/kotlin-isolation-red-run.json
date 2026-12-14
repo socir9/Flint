@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"work/stage-d/gradle-8.11.1/bin/gradle\", \"-I\", \"/workspace/OrbitChat/work/stage-d/buildtools.gradle\", \"-Dhttps.proxyHost=proxy\", \"-Dhttps.proxyPort=8080\", \"-Dhttp.proxyHost=proxy\", \"-Dhttp.proxyPort=8080\", \"-p\", \"screenshare/android/platform\", \"--no-daemon\", \"--max-workers=2\", \":app:testReleaseUnitTest\"]",
+  "started": "2026-10-17T10:28:56.517186+00:00",
+  "finished": "2026-10-17T10:29:12.693492+00:00",
+  "duration_seconds": 16.175712,
+  "exitCode": 1,
+  "result": "FAIL",
+  "container_cpu": {
+    "limit": "400000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 44036979,
+    "nr_periods_delta": 161,
+    "nr_throttled_delta": 5,
+    "throttled_usec_delta": 268983
+  }
+}

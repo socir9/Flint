@@ -1,0 +1,21 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"/workspace/.orbitchat-integration/rust-run.sh\", \"cargo\", \"test\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--test\", \"android_microphone_state\"]",
+  "started": "2026-10-17T10:24:18.018780+00:00",
+  "finished": "2026-10-17T10:24:18.020057+00:00",
+  "duration_seconds": 0.000829,
+  "exitCode": 127,
+  "result": "FAIL",
+  "reason": "[Errno 13] Permission denied: '/workspace/.orbitchat-integration/rust-run.sh'",
+  "container_cpu": {
+    "limit": "400000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 1634,
+    "nr_periods_delta": 0,
+    "nr_throttled_delta": 0,
+    "throttled_usec_delta": 0
+  }
+}

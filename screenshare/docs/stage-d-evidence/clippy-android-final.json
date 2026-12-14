@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"bash\", \"work/stage-d/android-cargo.sh\", \"cargo\", \"clippy\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/android/Cargo.toml\", \"--target\", \"aarch64-linux-android\"]",
+  "started": "2026-10-17T10:48:56.230041+00:00",
+  "finished": "2026-10-17T10:49:27.301651+00:00",
+  "duration_seconds": 31.070853,
+  "exitCode": 0,
+  "result": "PASS",
+  "container_cpu": {
+    "limit": "400000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 102613582,
+    "nr_periods_delta": 310,
+    "nr_throttled_delta": 158,
+    "throttled_usec_delta": 6964451
+  }
+}

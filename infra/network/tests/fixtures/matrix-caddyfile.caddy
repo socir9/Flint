@@ -1,0 +1,22 @@
+import ../../../caddy/orbitchat.caddy
+
+https://ghostdrive.dynamic-dns.net:9443 {
+	respond "Existing Matrix S3 fixture" 200
+}
+
+ghostdrive.zapto.org {
+	import orbitchat_api
+
+	handle_path /clarity/* {
+		reverse_proxy clarity-mcp-gateway:8001
+	}
+	handle_path /ga/* {
+		reverse_proxy ga-mcp-gateway:8002
+	}
+	handle_path /gsc/* {
+		reverse_proxy gsc-mcp-gateway:8003
+	}
+	handle {
+		respond "JTF MCP gateway OK" 200
+	}
+}

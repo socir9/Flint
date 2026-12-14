@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "x64",
+  "command": "[\"I:\\\\orbi chat\\\\screenshare\\\\target\\\\debug\\\\deps\\\\native_video-8bcd48fb87ad948d.exe\",\"capture_pipeline_fallback_and_restart_release_the_child\",\"--ignored\",\"--nocapture\",\"--test-threads=1\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-11T13:10:39.996Z",
+  "finished": "2026-10-11T13:10:47.310Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

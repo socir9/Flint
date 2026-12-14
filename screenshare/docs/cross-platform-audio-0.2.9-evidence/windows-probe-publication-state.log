@@ -1,0 +1,27 @@
+   Compiling screenshare v0.2.9 (I:\orbi chat\.codex\worktrees\cross-platform-audio\screenshare)
+error[E0425]: cannot find value `publication` in this scope
+  --> src\rtc_audio_metrics.rs:73:70
+   |
+73 |                     current.observe(&frame.data, track.is_enabled(), publication.is_muted());
+   |                                                                      ^^^^^^^^^^^ not found in this scope
+
+error[E0061]: this method takes 2 arguments but 3 arguments were supplied
+   --> src\rtc.rs:328:29
+    |
+328 |                         rtc.monitor_audio(track.clone(), source, publication.clone());
+    |                             ^^^^^^^^^^^^^                        ------------------- unexpected argument #3 of type `RemoteTrackPublication`
+    |
+note: method defined here
+   --> src\rtc_audio_metrics.rs:54:19
+    |
+ 54 |     pub(super) fn monitor_audio(self: &Arc<Self>, track: RemoteAudioTrack, source: TrackSource) {
+    |                   ^^^^^^^^^^^^^
+help: remove the extra argument
+    |
+328 -                         rtc.monitor_audio(track.clone(), source, publication.clone());
+328 +                         rtc.monitor_audio(track.clone(), source);
+    |
+
+Some errors have detailed explanations: E0061, E0425.
+For more information about an error, try `rustc --explain E0061`.
+error: could not compile `screenshare` (lib) due to 2 previous errors

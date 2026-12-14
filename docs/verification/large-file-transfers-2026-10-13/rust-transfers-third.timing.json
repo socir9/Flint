@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-13T18:07:45.548291+00:00",
+  "finished": "2026-10-13T18:08:04.022298+00:00",
+  "child_wall_seconds": 18.471695,
+  "cache_wait_seconds": 6e-06,
+  "exit_code": 0,
+  "receipt": "rust-transfers-third.json",
+  "cargo_timing_report": "rust-transfers-third.cargo-timing.html",
+  "release_test_reason": null
+}

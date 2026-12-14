@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"python3\", \"/workspace/OrbitChat/work/final-stabilization/repeat-green.py\", \"/workspace/orbitchat-cloud/cache/target/debug/deps/screenshare-e8c9fd59ed84f843\", \"100\", \"/workspace/OrbitChat/work/final-stabilization/ack-evidence/green-repetitions.json\"]",
+  "started": "2026-10-17T15:08:30.611470+00:00",
+  "finished": "2026-10-17T15:09:16.007942+00:00",
+  "duration_seconds": 45.395964,
+  "exitCode": 0,
+  "result": "PASS",
+  "container_cpu": {
+    "limit": "max 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 90630809,
+    "nr_periods_delta": 0,
+    "nr_throttled_delta": 0,
+    "throttled_usec_delta": 0
+  }
+}

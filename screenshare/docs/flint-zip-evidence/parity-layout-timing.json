@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x64",
+  "command": "[\"docker\",\"run\",\"--rm\",\"--user\",\"1000:1000\",\"-v\",\"/workspace:/workspace\",\"-v\",\"/etc/ssl/certs/ca-certificates.crt:/run/combined-ca.pem:ro\",\"-e\",\"SSL_CERT_FILE=/run/combined-ca.pem\",\"-e\",\"CARGO_HTTP_CAINFO=/run/combined-ca.pem\",\"-e\",\"CARGO_BUILD_JOBS=4\",\"-e\",\"FLINT_REFERENCE_ROOT=/workspace/work/flint-reference/flint-gui\",\"-e\",\"FLINT_PARITY_ARTIFACTS=/workspace/work/flint-parity-snapshots\",\"flint-ui-tests\",\"cargo\",\"run\",\"--locked\",\"--manifest-path\",\"screenshare/tests/flint-parity/Cargo.toml\"]",
+  "result": "FAIL",
+  "exitCode": 101,
+  "started": "2026-10-11T20:33:06.158Z",
+  "finished": "2026-10-11T20:34:25.185Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

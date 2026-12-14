@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-14T14:53:06.849020+00:00",
+  "finished": "2026-10-14T14:58:44.200948+00:00",
+  "child_wall_seconds": 337.297,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "windows-release.json",
+  "cargo_timing_report": "windows-release.cargo-timing.html",
+  "release_test_reason": null
+}

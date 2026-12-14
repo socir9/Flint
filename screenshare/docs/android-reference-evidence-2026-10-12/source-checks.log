@@ -1,0 +1,18 @@
+{
+  "archive_sha256": "b6494d4eb457deac7e86055ee9f7c0ad69e3502bdd6b8363c88a6d51d6bbc2a6",
+  "identical_files": 144,
+  "adapter_and_renderer_ui": [
+    "android/ui/app.slint",
+    "android/ui/calling.slint",
+    "android/ui/chat.slint",
+    "android/ui/emoji.slint",
+    "android/ui/profile.slint",
+    "android/ui/updates.slint",
+    "ui/app.slint",
+    "ui/calling.slint",
+    "ui/chat.slint",
+    "ui/emoji.slint",
+    "ui/profile.slint",
+    "ui/updates.slint"
+  ]
+}

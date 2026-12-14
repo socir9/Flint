@@ -1,0 +1,17 @@
+[
+  {
+    "source": "/workspace/.orbitchat-integration/cargo-target/debug/deps/screenshare-8f3e90a1742fefab",
+    "copy": "/workspace/work/stage-e-promotion/cde-bin-tests",
+    "sha256": "8cae3b1fa57c96745a486be27b088ffa87deb6797eb117edc286d282308ebe6d"
+  },
+  {
+    "source": "/workspace/.orbitchat-integration/cargo-target/debug/deps/emoji_rendering-38fab62339730947",
+    "copy": "/workspace/work/stage-e-promotion/cde-emoji-tests",
+    "sha256": "ddec2175f33b0343d52af4bb8eae058367ebedaaab1ff95f6d9393c274ecb6fb"
+  },
+  {
+    "source": "/workspace/.orbitchat-integration/cargo-target/debug/deps/gui_zip_ui-cf9a5ab083d9808b",
+    "copy": "/workspace/work/stage-e-promotion/cde-gui-tests",
+    "sha256": "1b764219f74cdffe0e8d8072ac92ca074415c6563ba167b16500bc444f22d75c"
+  }
+]

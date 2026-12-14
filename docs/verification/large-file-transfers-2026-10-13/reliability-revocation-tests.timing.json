@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-13T18:30:47.010197+00:00",
+  "finished": "2026-10-13T18:31:11.104314+00:00",
+  "child_wall_seconds": 24.093346,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "reliability-revocation-tests.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

@@ -1,0 +1,15 @@
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 20260713_0001, initial backend schema
+INFO  [alembic.runtime.migration] Running upgrade 20260713_0001 -> 20260713_0002, add upload inspection metadata and attachment ordering
+INFO  [alembic.runtime.migration] Running upgrade 20260713_0002 -> 20260713_0003, add LiveKit media grants and webhook state
+INFO  [alembic.runtime.migration] Running upgrade 20260713_0003 -> 20260905_0004, Persist direct call invitations and atomic state transitions.
+INFO  [alembic.runtime.migration] Running upgrade 20260905_0004 -> 20260909_0005, Version reaction snapshots and index paginated reactions and reply references.
+INFO  [alembic.runtime.migration] Running upgrade 20260909_0005 -> 20260926_0006, Index accessible message search by text, scope, author and time.
+INFO  [alembic.runtime.migration] Running upgrade 20260926_0006 -> 20260928_0007, Persist server bans, member timeouts and durable voice evictions for moderation.
+INFO  [alembic.runtime.migration] Running upgrade 20260928_0007 -> 20260928_0008, Add authoritative per-channel slowmode and index last channel message per author.
+INFO  [alembic.runtime.migration] Running upgrade 20260928_0008 -> 20260928_0009, Scope existing audit entries to servers and index authorized timeline filters.
+INFO  [alembic.runtime.migration] Running upgrade 20260928_0009 -> 20260928_0010, Index active server bans for stable cursor pagination.
+INFO  [alembic.runtime.migration] Running upgrade 20260928_0010 -> 20260928_0011, Retain ban-target hierarchy for later unban authorization.
+INFO  [alembic.runtime.migration] Running upgrade 20260928_0011 -> 20260928_0012, Persist scope-authorized pinned messages.
+INFO  [alembic.runtime.migration] Running upgrade 20260928_0012 -> 20261009_0013, Allow zero-byte attachment objects without modifying existing rows.

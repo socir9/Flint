@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-12T16:44:09.370770+00:00",
+  "finished": "2026-10-12T16:44:48.356121+00:00",
+  "child_wall_seconds": 38.981056,
+  "cache_wait_seconds": 1.8e-05,
+  "exit_code": 0,
+  "receipt": "helper-release-rebuild.json",
+  "cargo_timing_report": "helper-release-rebuild.cargo-timing.html",
+  "release_test_reason": "Controlled comparison of test-profile rebuild costs"
+}

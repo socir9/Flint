@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-13T18:02:35.593083+00:00",
+  "finished": "2026-10-13T18:02:39.850504+00:00",
+  "child_wall_seconds": 4.247065,
+  "cache_wait_seconds": 2.1e-05,
+  "exit_code": 101,
+  "receipt": "rust-multipart-first.json",
+  "cargo_timing_report": "rust-multipart-first.cargo-timing.html",
+  "release_test_reason": null
+}

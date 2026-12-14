@@ -80,11 +80,11 @@ class RoleService:
     async def create(
         self, context: AuthContext, server_id: UUID, payload: RoleCreate, request_id: str
     ) -> RoleResponse:
-        actor = await self._actor(context, server_id)
-        self._require_grant_subset(actor, context.user.id, payload.permissions)
         await self.session.scalar(
             select(CommunityServer).where(CommunityServer.id == server_id).with_for_update()
         )
+        actor = await self._actor(context, server_id)
+        self._require_grant_subset(actor, context.user.id, payload.permissions)
         max_position = await self.session.scalar(
             select(func.max(ServerRole.position)).where(ServerRole.server_id == server_id)
         )
@@ -108,8 +108,19 @@ class RoleService:
         return role_response(role)
 
     async def _role_for_update(self, role_id: UUID) -> ServerRole:
+        server_id = await self.session.scalar(
+            select(ServerRole.server_id).where(ServerRole.id == role_id)
+        )
+        if server_id is None:
+            raise ApiError(404, "role_not_found", "Role not found")
+        await self.session.scalar(
+            select(CommunityServer.id).where(CommunityServer.id == server_id).with_for_update()
+        )
         role = await self.session.scalar(
-            select(ServerRole).where(ServerRole.id == role_id).with_for_update()
+            select(ServerRole)
+            .where(ServerRole.id == role_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
         if role is None:
             raise ApiError(404, "role_not_found", "Role not found")
@@ -327,6 +338,7 @@ class RoleService:
             action=action,
             request_id=request_id,
             occurred_at=now,
+            server_id=role.server_id,
             actor_id=context.user.id,
             session_id=context.session.id,
             target_type="server_role",
@@ -361,6 +373,7 @@ class RoleService:
             action="role.assigned" if assigned else "role.unassigned",
             request_id=request_id,
             occurred_at=now,
+            server_id=role.server_id,
             actor_id=context.user.id,
             session_id=context.session.id,
             target_type="server_member",

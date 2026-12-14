@@ -1,0 +1,16 @@
+{
+  "name": "android-signing",
+  "command": [
+    "pwsh",
+    "-NoProfile",
+    "-File",
+    "I:/orbi chat/.codex/android-ui-audit-0.2.8/sign-android.ps1"
+  ],
+  "platform": "Windows",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-12T11:56:02.742831+00:00",
+  "duration_seconds": 1.503,
+  "log": "android-signing.log"
+}

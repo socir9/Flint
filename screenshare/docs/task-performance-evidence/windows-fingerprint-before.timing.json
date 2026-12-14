@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-12T16:44:49.893865+00:00",
+  "finished": "2026-10-12T16:44:51.223187+00:00",
+  "child_wall_seconds": 1.281,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "windows-fingerprint-before.json",
+  "cargo_timing_report": "windows-fingerprint-before.cargo-timing.html",
+  "release_test_reason": null
+}

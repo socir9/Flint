@@ -1,17 +1,22 @@
 from __future__ import annotations
 
-from typing import Any
+from datetime import UTC, datetime
+from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Response, status
+from fastapi import APIRouter, Body, Query, Response, status
+from sqlalchemy import select
 
 from orbitchat.api.dependencies import (
     AuthDependency,
+    LiveKitDependency,
     RedisDependency,
     RequestIdDependency,
     SessionDependency,
     SettingsDependency,
 )
+from orbitchat.audit.schemas import ServerAuditPage
+from orbitchat.audit.service import AuditFilters, ServerAuditService
 from orbitchat.communities.channel_service import ChannelService
 from orbitchat.communities.invite_service import InviteService
 from orbitchat.communities.role_service import RoleService
@@ -33,6 +38,7 @@ from orbitchat.communities.schemas import (
     ServerCapabilities,
     ServerCreate,
     ServerMemberResponse,
+    ServerMembersPage,
     ServerMembersResponse,
     ServerMemberUpdate,
     ServerResponse,
@@ -40,9 +46,26 @@ from orbitchat.communities.schemas import (
     ServerUpdate,
 )
 from orbitchat.communities.server_service import ServerService
-from orbitchat.core.errors import ErrorEnvelope
-from orbitchat.db.models import OverrideTargetType, Permission
-from orbitchat.permissions.service import evaluate_permissions
+from orbitchat.core.errors import ApiError, ErrorEnvelope
+from orbitchat.core.pagination import decode_cursor, encode_cursor
+from orbitchat.db.models import (
+    Channel,
+    ChannelPermissionOverride,
+    ChannelType,
+    OverrideTargetType,
+    Permission,
+)
+from orbitchat.moderation.bans import BanListService
+from orbitchat.moderation.schemas import (
+    MemberBanRequest,
+    MemberKickRequest,
+    MemberTimeoutRemoveRequest,
+    MemberTimeoutRequest,
+    MemberUnbanRequest,
+    ServerBanPage,
+)
+from orbitchat.moderation.service import ModerationService
+from orbitchat.permissions.service import channel_permissions, evaluate_permissions
 
 router = APIRouter()
 ERRORS: dict[int | str, dict[str, Any]] = {
@@ -111,10 +134,84 @@ async def server_capabilities(
     server_id: UUID, context: AuthDependency, session: SessionDependency
 ) -> ServerCapabilities:
     permissions = await evaluate_permissions(session, server_id=server_id, user_id=context.user.id)
+    channels = list(
+        (
+            await session.scalars(
+                select(Channel).where(
+                    Channel.server_id == server_id, Channel.type != ChannelType.CATEGORY
+                )
+            )
+        ).all()
+    )
+    overrides: dict[UUID, list[ChannelPermissionOverride]] = {}
+    for override in (
+        await session.scalars(
+            select(ChannelPermissionOverride).where(
+                ChannelPermissionOverride.channel_id.in_([channel.id for channel in channels])
+            )
+        )
+    ).all():
+        overrides.setdefault(override.channel_id, []).append(override)
+    moderated = int(Permission.VIEW_CHANNEL | Permission.MANAGE_MESSAGES)
     return ServerCapabilities(
         create_invites=permissions.has(Permission.CREATE_INVITES),
         manage_channels=permissions.has(Permission.MANAGE_CHANNELS),
+        manage_roles=permissions.has(Permission.MANAGE_ROLES),
         manage_invites=permissions.has(Permission.MANAGE_SERVER),
+        manage_messages=permissions.has(Permission.MANAGE_MESSAGES),
+        manage_messages_channel_ids=sorted(
+            (
+                channel.id
+                for channel in channels
+                if channel_permissions(permissions, channel, overrides.get(channel.id, []))
+                & moderated
+                == moderated
+            ),
+            key=str,
+        ),
+        kick_members=permissions.has(Permission.KICK_MEMBERS),
+        ban_members=permissions.has(Permission.BAN_MEMBERS),
+        moderate_members=permissions.has(Permission.MODERATE_MEMBERS),
+        view_audit_log=permissions.has(Permission.VIEW_AUDIT_LOG),
+        timeout_until=permissions.timeout_until,
+        server_time=datetime.now(UTC),
+    )
+
+
+@router.get(
+    "/servers/{server_id}/audit-logs",
+    response_model=ServerAuditPage,
+    tags=["moderation"],
+    responses={400: {"model": ErrorEnvelope, "description": "Invalid cursor"}, **ERRORS},
+    operation_id="serverAuditList",
+)
+async def list_server_audit(
+    server_id: UUID,
+    context: AuthDependency,
+    session: SessionDependency,
+    settings: SettingsDependency,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    cursor: Annotated[str | None, Query(max_length=2048)] = None,
+    action: Annotated[str | None, Query(max_length=100, pattern=r"^[a-z][a-z0-9_.]*$")] = None,
+    actor_id: UUID | None = None,
+    target_type: Annotated[str | None, Query(max_length=50, pattern=r"^[a-z_]+$")] = None,
+    target_id: UUID | None = None,
+    after: datetime | None = None,
+    before: datetime | None = None,
+) -> ServerAuditPage:
+    return await ServerAuditService(session, settings).list(
+        context.user.id,
+        server_id,
+        limit=limit,
+        cursor=cursor,
+        filters=AuditFilters(
+            action=action,
+            actor_id=actor_id,
+            target_type=target_type,
+            target_id=target_id,
+            after=after,
+            before=before,
+        ),
     )
 
 
@@ -167,6 +264,49 @@ async def list_server_members(
     )
 
 
+@router.get(
+    "/servers/{server_id}/members/page",
+    response_model=ServerMembersPage,
+    tags=["server-members"],
+    responses={**ERRORS, 400: {"model": ErrorEnvelope, "description": "Invalid member cursor"}},
+    operation_id="serverMembersPage",
+)
+async def page_server_members(
+    server_id: UUID,
+    context: AuthDependency,
+    session: SessionDependency,
+    settings: SettingsDependency,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    cursor: Annotated[str | None, Query(max_length=1024)] = None,
+) -> ServerMembersPage:
+    after = None
+    if cursor is not None:
+        payload = decode_cursor(cursor, settings)
+        try:
+            joined_at = datetime.fromisoformat(payload["member_joined_at"])
+            if payload["member_server_id"] != str(server_id) or joined_at.tzinfo is None:
+                raise ValueError("cursor does not identify this member list")
+            after = (joined_at, UUID(payload["member_id"]))
+        except (KeyError, ValueError) as exc:
+            raise ApiError(400, "invalid_cursor", "Pagination cursor is invalid") from exc
+    rows = await ServerService(session).list_members(
+        context.user.id, server_id, after=after, fetch_limit=limit + 1
+    )
+    items = rows[:limit]
+    next_cursor = None
+    if len(rows) > limit:
+        last = items[-1]
+        next_cursor = encode_cursor(
+            {
+                "member_server_id": str(server_id),
+                "member_joined_at": last.joined_at.isoformat(),
+                "member_id": str(last.id),
+            },
+            settings,
+        )
+    return ServerMembersPage(items=items, next_cursor=next_cursor)
+
+
 @router.patch(
     "/servers/{server_id}/members/{member_id}",
     response_model=ServerMemberResponse,
@@ -180,9 +320,10 @@ async def update_server_member(
     payload: ServerMemberUpdate,
     context: AuthDependency,
     session: SessionDependency,
+    livekit: LiveKitDependency,
     request_id: RequestIdDependency,
 ) -> ServerMemberResponse:
-    return await ServerService(session).update_member(
+    return await ServerService(session, livekit).update_member(
         context, server_id, member_id, payload, request_id
     )
 
@@ -199,10 +340,149 @@ async def remove_server_member(
     member_id: UUID,
     context: AuthDependency,
     session: SessionDependency,
+    livekit: LiveKitDependency,
     request_id: RequestIdDependency,
 ) -> Response:
-    await ServerService(session).remove_member(context, server_id, member_id, request_id)
+    await ServerService(session, livekit).remove_member(context, server_id, member_id, request_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/servers/{server_id}/members/{member_id}/kick",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["moderation"],
+    responses=ERRORS,
+    operation_id="moderationKick",
+    description=(
+        "Remove an active member. Requires `KICK_MEMBERS`, a strictly higher role than the "
+        "target (unless the caller owns the server) and never targets the owner or the caller."
+    ),
+)
+async def kick_server_member(
+    server_id: UUID,
+    member_id: UUID,
+    payload: MemberKickRequest,
+    context: AuthDependency,
+    session: SessionDependency,
+    livekit: LiveKitDependency,
+    request_id: RequestIdDependency,
+) -> Response:
+    await ModerationService(session, livekit).kick(
+        context, server_id, member_id, payload.reason, request_id
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/servers/{server_id}/members/{member_id}/ban",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["moderation"],
+    responses=ERRORS,
+    operation_id="moderationBan",
+    description=(
+        "Persist a server ban for a current or former member, revoke access and block "
+        "rejoining through any invitation. Requires `BAN_MEMBERS` and role hierarchy."
+    ),
+)
+async def ban_server_member(
+    server_id: UUID,
+    member_id: UUID,
+    payload: MemberBanRequest,
+    context: AuthDependency,
+    session: SessionDependency,
+    livekit: LiveKitDependency,
+    request_id: RequestIdDependency,
+) -> Response:
+    await ModerationService(session, livekit).ban(
+        context, server_id, member_id, payload.reason, request_id
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/servers/{server_id}/bans",
+    response_model=ServerBanPage,
+    tags=["moderation"],
+    responses={400: {"model": ErrorEnvelope, "description": "Invalid cursor"}, **ERRORS},
+    operation_id="moderationBansList",
+)
+async def list_server_bans(
+    server_id: UUID,
+    context: AuthDependency,
+    session: SessionDependency,
+    settings: SettingsDependency,
+    search: Annotated[str | None, Query(max_length=64)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    cursor: Annotated[str | None, Query(max_length=2048)] = None,
+) -> ServerBanPage:
+    return await BanListService(session, settings).list(
+        context.user.id, server_id, search=search, limit=limit, cursor=cursor
+    )
+
+
+@router.post(
+    "/servers/{server_id}/bans/{user_id}/unban",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["moderation"],
+    responses=ERRORS,
+    operation_id="moderationUnban",
+)
+async def unban_server_user(
+    server_id: UUID,
+    user_id: UUID,
+    payload: MemberUnbanRequest,
+    context: AuthDependency,
+    session: SessionDependency,
+    request_id: RequestIdDependency,
+) -> Response:
+    await ModerationService(session).unban(context, server_id, user_id, payload.reason, request_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.put(
+    "/servers/{server_id}/members/{member_id}/timeout",
+    response_model=ServerMemberResponse,
+    tags=["moderation"],
+    responses=ERRORS,
+    operation_id="moderationTimeoutSet",
+    description=(
+        "Restrict an active member to read-only access until server time plus the duration. "
+        "Requires `MODERATE_MEMBERS` and role hierarchy; replaces any current timeout."
+    ),
+)
+async def timeout_server_member(
+    server_id: UUID,
+    member_id: UUID,
+    payload: MemberTimeoutRequest,
+    context: AuthDependency,
+    session: SessionDependency,
+    livekit: LiveKitDependency,
+    request_id: RequestIdDependency,
+) -> ServerMemberResponse:
+    return await ModerationService(session, livekit).set_timeout(
+        context, server_id, member_id, payload.duration_seconds, payload.reason, request_id
+    )
+
+
+@router.delete(
+    "/servers/{server_id}/members/{member_id}/timeout",
+    response_model=ServerMemberResponse,
+    tags=["moderation"],
+    responses=ERRORS,
+    operation_id="moderationTimeoutRemove",
+    description="End a member's timeout early. Idempotent when no timeout is active.",
+)
+async def remove_server_member_timeout(
+    server_id: UUID,
+    member_id: UUID,
+    context: AuthDependency,
+    session: SessionDependency,
+    request_id: RequestIdDependency,
+    payload: Annotated[MemberTimeoutRemoveRequest | None, Body()] = None,
+) -> ServerMemberResponse:
+    return await ModerationService(session).remove_timeout(
+        context, server_id, member_id, payload.reason if payload else None, request_id
+    )
 
 
 @router.get(

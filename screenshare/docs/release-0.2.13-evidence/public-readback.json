@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"C:/Python312/python.exe\", \"I:/orbi chat/.codex/pr179-release-0.2.13/readback.py\", \"public\"]",
+  "started": "2026-10-13T10:12:30.285497+00:00",
+  "finished": "2026-10-13T10:12:34.514199+00:00",
+  "duration_seconds": 4.172,
+  "exitCode": 0,
+  "result": "PASS"
+}

@@ -820,3 +820,30 @@ def test_webhook_rejects_bad_signature_content_type_encoding_and_size(
             ).status_code
             == 204
         )
+
+
+def test_decoder_capabilities_are_signed_without_expanding_media_grants(
+    media_client: TestClient, integration_settings: Settings
+) -> None:
+    owner, _ = _account(media_client, "codecowner")
+    member, _ = _account(media_client, "codecmember")
+    _, channel, _ = _voice_community(media_client, owner, member)
+    response = media_client.post(
+        "/api/v1/media/token",
+        headers=authorization(member),
+        json={
+            "resource_type": "voice_channel",
+            "resource_id": channel["id"],
+            "publish_sources": ["screen_share"],
+            "video_receive_codecs": ["h264", "av1"],
+        },
+    )
+    assert response.status_code == 201, response.text
+    claims = api.TokenVerifier(
+        integration_settings.livekit_api_key,
+        integration_settings.livekit_api_secret.get_secret_value(),
+    ).verify(response.json()["participant_token"])
+    assert claims.attributes["orbitchat_video_receive_codecs"] == "h264,av1"
+    assert claims.video.can_publish_sources == ["screen_share"]
+    assert claims.video.can_publish_data is False
+    assert claims.video.room_admin is None

@@ -1,0 +1,24 @@
+{
+  "name": "client-regressions-compile-final",
+  "command": [
+    "cargo",
+    "test",
+    "--no-run",
+    "--offline",
+    "--locked",
+    "--manifest-path",
+    "screenshare/Cargo.toml",
+    "--features",
+    "synthetic-media-tests",
+    "--lib",
+    "--bin",
+    "screenshare"
+  ],
+  "platform": "Windows",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-12T13:00:33.928881+00:00",
+  "duration_seconds": 28.437,
+  "log": "client-regressions-compile-final.log"
+}

@@ -1,0 +1,15 @@
+{
+  "name": "extras-activation",
+  "command": [
+    "python3",
+    "/home/scr/flint-build-0.2.5-273f5c9-20261011/protected-publish.py",
+    "extras"
+  ],
+  "platform": "Linux",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-11T21:27:49.715712+00:00",
+  "duration_seconds": 2.71,
+  "log": "extras-activation.log"
+}

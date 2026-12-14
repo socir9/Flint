@@ -1,0 +1,31 @@
+{
+  "localVideoFrames": 15,
+  "connected": true,
+  "remoteVideo": false,
+  "remoteAudioTracks": 0,
+  "error": "",
+  "microphoneEnabled": true,
+  "screenAudioActive": true,
+  "screenAudioCapture": {
+    "frames": 2093,
+    "nonzeroFrames": 1781,
+    "peakS16": 12292,
+    "state": "capturing"
+  },
+  "microphoneFailureRequest": 0,
+  "screenAudioFrames": 0,
+  "screenAudioNonzero": 0,
+  "screenVolume": 1,
+  "sender": {
+    "codec": "video/H264",
+    "framesPerSecond": 13,
+    "framesEncoded": 35,
+    "frameWidth": 1440,
+    "frameHeight": 3120,
+    "packetsSent": 111,
+    "encoderImplementation": "c2.qti.avc.encoder",
+    "powerEfficientEncoder": true
+  },
+  "receiver": {},
+  "fallback": ""
+}

@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"cargo\", \"build\", \"--offline\", \"--locked\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--example\", \"device-screen-peer\", \"--features\", \"synthetic-media-tests\", \"--timings\"]",
+  "started": "2026-10-14T08:48:21.689406+00:00",
+  "finished": "2026-10-14T08:48:30.025844+00:00",
+  "duration_seconds": 8.296,
+  "exitCode": 0,
+  "result": "PASS"
+}

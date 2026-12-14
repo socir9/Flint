@@ -55,6 +55,7 @@ def test_maintenance_cli_reports_bounded_cleanup(
     monkeypatch.setattr(sys, "argv", ["retention-cleanup", "--limit", "7"])
     cleanup.main()
     assert json.loads(capsys.readouterr().out) == {
+        "media_evictions": 0,
         "media_grants": 2,
         "media_participants": 3,
         "media_webhook_events": 4,

@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"cargo\", \"test\", \"--locked\", \"--offline\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"-p\", \"screenshare\", \"--test\", \"settings_scroll\", \"--test\", \"ui_layout\", \"--test\", \"remember_me\"]",
+  "started": "2026-10-15T20:35:22.811679+00:00",
+  "finished": "2026-10-15T20:36:04.117267+00:00",
+  "duration_seconds": 41.305103,
+  "exitCode": 0,
+  "result": "PASS"
+}

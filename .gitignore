@@ -13,3 +13,19 @@ artifacts/*
 !artifacts/.gitkeep
 .docker/mcp-profile.local.json
 *.log
+.claude
+.serena
+graphify-out
+docker-report.txt
+RTK.md
+.worktrees/
+/.tmp/
+/.codex/
+
+# Private release signing material must stay outside every Git checkout.
+*.pfx
+*.p12
+*.pkcs8
+*private*.key
+*private*.pem
+*.dpapi

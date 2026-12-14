@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"node\", \"I:\\\\flint-reference-audit-1ff2f163bf1a4d1e92c52894b1ecf061\\\\validate-pr.mjs\"]",
+  "started": "2026-10-14T14:38:30.409943+00:00",
+  "finished": "2026-10-14T14:38:30.522411+00:00",
+  "duration_seconds": 0.078,
+  "exitCode": 0,
+  "result": "PASS"
+}

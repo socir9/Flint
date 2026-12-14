@@ -1,153 +1,103 @@
-# Client contract requests
+# Replacement client contract requests
 
-Backend responses belong in `docs/coordination/backend.md`. Historical checkpoints below reference the mock-first phase; since the final client/server synchronization the client defaults to real adapters (see the post-audit reconciliation note). Mock behavior is never a claim of backend support.
+## 2026-10-10 - reset
 
-## Client implementation checkpoint — 2026-07-13
+The previous client was removed locally. Its historical implementation-specific
+requests and build configuration no longer apply. No backend contract change
+is requested. Consume canonical contracts and follow
+[new client integration](../NEW_CLIENT.md).
 
-- M1–M4 user flows now run against typed deterministic adapters, including latency, failures, permission denial, duplicate realtime delivery, reconnect, upload retry, and media/source fakes.
-- At this checkpoint no response or contract-ready implementation was recorded in `docs/coordination/backend.md`; the post-merge checkpoint below supersedes that historical status.
-- The real HTTP upload/auth/domain adapters are intentionally not fabricated. The production LiveKit adapter builds and its state/track boundary is unit-tested, but real room join remains blocked by CR-006.
-- Renderer CSP/connect allowlists require the backend API, WebSocket, upload, and LiveKit origins to be declared at build/deployment time. Contract responses that introduce arbitrary third-party origins must specify their trust and expiry model.
+Record future requests with use case, affected endpoint/event, compatibility
+requirements and acceptance evidence before backend changes.
 
-## Integration merge checkpoint — 2026-07-13
+## 2026-10-10 — ScreenShare
 
-`integration` commit `30eb91d151766ffcf70f161e75f6d6e8ee55fc55` was merged into `agent/client` by merge commit `e029364b7f9d149a223c4746148a7ecff210aaf5` without conflicts. OpenAPI `0.4.0`, the version-1 realtime schemas, and backend M1–M3 coordination now provide these responses:
+No backend contract change requested. ScreenShare consumes canonical registration,
+session rotation, friendship/DM/message/read-state/upload/call/media endpoints.
+Read state uses PUT. Call media grants use documented microphone/camera/
+screen_share/screen_share_audio sources. Missing supplied-UI MVP features remain
+client work; do not change contracts to conceal them.
 
-| Request | Current status after merge                                                                                                                                                                                                                                                                 |
-| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| CR-001  | Substantially available. Register/login/refresh/logout/logout-all, session list/revocation, and current-user routes exist. Refresh uses the documented HttpOnly rotating cookie; the client must map the actual session-list/current-user restoration flow.                                |
-| CR-002  | Substantially available. Profiles/search, friends, requests, and blocks exist with contract naming differences such as `reject`; presence is supplied through realtime rather than the profile schema requested here.                                                                      |
-| CR-003  | Available for text messages. Direct/channel history, optimistic idempotent send, replies, edit/delete, reactions, and read state are contracted. Attachments remain blocked by CR-005.                                                                                                     |
-| CR-004  | Substantially available. Servers, members, roles, channels, permission overrides, invites, preview, and join are contracted. The client must map authoritative permission integers rather than infer capabilities.                                                                         |
-| CR-005  | Open. Upload initialization/completion, attachment authorization, scanning states, and safe download tokens are not in OpenAPI `0.4.0`.                                                                                                                                                    |
-| CR-006  | Open. Scoped LiveKit token issuance is not in OpenAPI `0.4.0`.                                                                                                                                                                                                                             |
-| CR-007  | Available with protocol mapping. Connect at `/api/v1/realtime?after=N` with bearer authorization; use `ack`/`heartbeat`; sequence `0` is ephemeral; close `4408` and `4409` have documented handling. The requested auth/resume/subscribe frames are not used by the implemented protocol. |
-| CR-008  | Available for M1–M3 domains. Relationship, conversation, message, reaction, read-state, server/member/channel/role events are enumerated. Upload events await CR-005; call events are reserved but not claimed emitted until backend media work.                                           |
-| CR-009  | Available with canonical names `presence.update`, `presence.changed`, `typing.start`, `typing.stop`, `typing.started`, and `typing.stopped`, including server-advertised expiry/heartbeat behavior.                                                                                        |
+## 2026-10-11 — audit recommendations, not implemented
 
-The client still defaults to deterministic adapters. “Available” above means a contract and backend implementation now exist; it is not a claim that a real client adapter or cross-service E2E has passed. `docs/coordination/integration.md` still marks the M3 synchronization checkpoint unstable because of an intermittent backend asyncpg connection-lifecycle teardown error, so real-adapter acceptance must include a clean integration rerun.
+1. `POST /uploads/prepare`: an optional owner-scoped idempotency key would allow
+   recovery when a real request commits but its response is lost. The current
+   client deliberately refuses an ambiguous second prepare to avoid duplicates.
+   Preserve existing clients; same key/payload must recover the same operation,
+   changed payload must conflict, authorization and exact size/hash/purpose/scope
+   checks must remain. Acceptance should include lost-response retry against the
+   real database/storage, concurrent retry and cross-account denial. No backend
+   endpoint or migration was added during this audit.
+2. `message.deleted` realtime v1 currently contains only the message identifier
+   and deletion time. An optional scope would avoid full snapshot fallback for
+   deletion outside the client's loaded page. Existing clients must remain valid;
+   retain server-side recipient authorization. The current client resolves known
+   IDs locally and requests canonical refresh for unknown IDs.
 
-## Post-audit reconciliation — 2026-07-14
+Email/account recovery/account deletion need separate domain and retention
+decisions; local profile controls are not sufficient justification for silently
+adding destructive account operations. Existing avatar, password, reaction,
+community and history APIs should be consumed rather than duplicated.
 
-The two checkpoints above are historical. After the final client/server synchronization recorded in
-`docs/coordination/integration.md`, all of CR-001 through CR-009 are answered by canonical OpenAPI
-0.7.0 and realtime protocol v1, including CR-005 uploads and CR-006 scoped media tokens. The client
-default service mode is `real` (`client/src/renderer/services/service-mode.ts`); mock services are
-test/dev opt-in only and are rejected in production builds. The realtime adapter now uses the
-contracted transport: token subprotocol handshake, `?after=N` cursor, and schema-validated
-`{op: "ack" | "heartbeat" | "typing.start" | "typing.stop"}` commands. No contract request is
-currently pending.
+Evidence: [integration audit](../verification/integration-audit-2026-10-11.md).
 
-## CR-001 — authentication and session lifecycle
+## 2026-10-11 — decoder capability attributes for native video
 
-- **Use case:** register, log in, restore/refresh an Electron session, log out one session or all sessions, and handle revocation without exposing persistent refresh material to the renderer.
-- **Requested endpoints:** `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`, `POST /api/v1/auth/logout-all`, `GET /api/v1/auth/session`.
-- **Expected request:** registration `{email, username, display_name, password}`; login `{identifier, password}`; refresh/logout through a secure HttpOnly cookie or an opaque Electron session handle (preferred), never a plaintext renderer refresh token; mutating retries accept `Idempotency-Key`.
-- **Expected response:** `{user, access_token, token_type:"Bearer", expires_in, session:{id, expires_at}}`; refresh rotates the session and access token; logout returns `204`; session returns `{authenticated, user?}`.
-- **Error behavior:** stable codes `invalid_credentials`, `identifier_taken`, `validation_failed`, `session_expired`, `session_revoked`, `rate_limited`; login errors do not disclose account existence; include `request_id` and retry metadata where applicable.
-- **Urgency:** Critical.
-- **Client milestone blocked:** M1 real adapter and persistent-session E2E.
-- **Backwards compatibility:** add endpoints/schemas; retain the existing `AuthResponse` fields while adding user/session fields.
+Implemented additive `POST /media/token.video_receive_codecs`: optional, unique,
+maximum five values from `h264`, `h265`, `av1`, `vp8`, `vp9`. The current room
+contract forbids publishing data; therefore clients cannot reliably exchange
+capabilities using LiveKit data packets. Native video publication needs the
+receiver's actual SDK decoder capabilities before choosing HEVC/AV1 or H.264
+fallback. The backend signs these declarations into participant attributes
+(`orbitchat_video_receive_codecs`) without changing media grants, authorization,
+permissions, database schema, or realtime v1. This is a capability declaration,
+not an authorization credential or proof that decoding has succeeded.
 
-## CR-002 — profiles, search, friends, requests, and blocks
+Old requests remain valid. New clients retry the legacy request after an older
+backend returns `422 validation_failed`. Without capability attributes they only
+allow explicitly requested H.264 using ordinary SDP negotiation; advanced codecs
+fail with an update/select-H.264 message. No SDP text rewriting is used.
 
-- **Use case:** show/edit profiles, search users, send/accept/decline/cancel friend requests, list incoming/outgoing requests, remove friends, block/unblock users, and render presence safely.
-- **Requested endpoints:** `GET/PATCH /api/v1/users/me`, `GET /api/v1/users/{id}`, `GET /api/v1/users?query=&cursor=`, `GET /api/v1/friends`, `GET /api/v1/friend-requests?direction=`, `POST /api/v1/friend-requests`, `POST /api/v1/friend-requests/{id}/accept`, `POST /api/v1/friend-requests/{id}/decline`, `DELETE /api/v1/friend-requests/{id}`, `DELETE /api/v1/friends/{user_id}`, `GET/POST/DELETE /api/v1/blocks`.
-- **Expected request:** cursor/limit list parameters; profile patch fields are independently optional; relationship mutations carry target/request IDs and `Idempotency-Key`.
-- **Expected response:** cursor pages `{items,next_cursor}`; canonical `UserProfile` includes `id,username,display_name,avatar_url?,bio?,status,presence,last_seen_at?`; relationship objects include stable ID/state/timestamps and embedded safe profile summary.
-- **Error behavior:** `not_found`, `already_friends`, `request_exists`, `self_target`, `blocked`, `forbidden`, `rate_limited`, `validation_failed`; idempotent repeated accept/cancel behavior must be documented.
-- **Urgency:** Critical.
-- **Client milestone blocked:** M1 real relationships adapter.
-- **Backwards compatibility:** additive endpoint/schema request; presence fields should remain optional for privacy-policy evolution.
+Acceptance: strict schema unit tests, generated OpenAPI contract test, legacy
+backend client regression, and scoped-token integration against isolated
+PostgreSQL/Redis verify the signed attributes and unchanged `canPublishData=false`
+and publish-source grants. See [implementation evidence](../verification/native-codecs-p1-2026-10-11.md).
 
-## CR-003 — direct conversations and messages
+## Issue 167 — invitation-scoped room lifecycle
 
-- **Use case:** list/open DMs, cursor-load history, send optimistically without duplication, reply, edit/delete, react, and mark/read unread state.
-- **Requested endpoints:** `GET/POST /api/v1/conversations`, `GET /api/v1/conversations/{id}`, `GET/POST /api/v1/conversations/{id}/messages`, `PATCH/DELETE /api/v1/messages/{id}`, `PUT/DELETE /api/v1/messages/{id}/reactions/{emoji}`, `POST /api/v1/conversations/{id}/read`.
-- **Expected request:** cursor/before/limit history; send `{content,reply_to_id?,attachment_ids?,client_nonce}` plus matching `Idempotency-Key`; edit `{content}`; read `{last_read_message_id}`.
-- **Expected response:** `{items,next_cursor}` and canonical messages with `id,conversation_id|channel_id,author,content,created_at,edited_at?,deleted_at?,reply_to?,reactions,attachments,client_nonce?`; send reconciliation returns the client nonce.
-- **Error behavior:** `not_found`, `forbidden`, `content_too_large`, `invalid_reply`, `attachment_unavailable`, `conflict`, `rate_limited`; repeat nonce/idempotency calls return the original canonical message.
-- **Urgency:** Critical.
-- **Client milestone blocked:** M2 real messaging adapter and optimistic reconciliation E2E.
-- **Backwards compatibility:** client requires additive fields and stable IDs; deleted content should be tombstoned rather than silently removed from reply chains.
+Media room names are opaque. For accepted direct calls, the backend now returns
+`oc_v1_dm_<conversation UUID hex>_<call UUID hex>` within the existing 96-character
+column; legacy names remain parseable. No request/response schema or permission
+change is needed. A signed room_finished closes the matching DirectCall and uses
+the existing nested call payload in call.state_changed. The same conversation-row
+lock serializes token creation, signaling and room completion. Tests prove an old
+room cannot terminate a newer accepted invitation. [Evidence](../../screenshare/docs/ISSUE_167.md).
 
-## CR-004 — servers, invitations, channels, roles, permissions, and members
+## 2026-10-12 — shared public profile appearance
 
-- **Use case:** create/list servers, join by invitation, navigate text/voice channels, show members, and reflect authoritative permissions in controls.
-- **Requested endpoints:** `GET/POST /api/v1/servers`, `GET/PATCH/DELETE /api/v1/servers/{id}`, `GET/POST /api/v1/servers/{id}/channels`, `PATCH/DELETE /api/v1/channels/{id}`, `GET /api/v1/servers/{id}/members`, `GET/POST/PATCH/DELETE /api/v1/servers/{id}/roles`, `POST /api/v1/servers/{id}/invites`, `POST /api/v1/invites/{code}/join`, `GET /api/v1/invites/{code}/preview`, `GET /api/v1/servers/{id}/permissions/me`.
-- **Expected request:** server `{name,icon_upload_id?}`; channel `{name,type,parent_id?}`; invite `{expires_in?,max_uses?}`; cursor list parameters and idempotency headers on creates/joins.
-- **Expected response:** canonical server/channel/member/role objects, invitation preview without membership leakage, and explicit permission booleans or stable permission bitset/version used consistently by HTTP and realtime.
-- **Error behavior:** `invite_invalid`, `invite_expired`, `invite_exhausted`, `already_member`, `forbidden`, `name_conflict`, `capacity_reached`, `rate_limited`; no existence leak to unauthorized callers.
-- **Urgency:** Critical.
-- **Client milestone blocked:** M2 real server/channel adapter and permission UI.
-- **Backwards compatibility:** permission identifiers must be stable; additive permissions default to denied for older clients.
+User requested other users' customized profile pills and background images on all
+platforms. Implemented backend work is isolated on `agent/backend-public-profiles`.
+Request: authenticated `GET /users/{id}/profile` (public appearance only, normal
+block checks), optional `pill_style` (0–2), `pill_secondary_color` (#RRGGBB), and
+`banner_upload_id` in PATCH /users/me. Banner uploads reuse the validated PNG/JPEG
+profile-image upload policy; foreign/unready uploads must be rejected. Referenced
+banner files must use the same authorization and delete-in-use protection as avatars.
 
-## CR-005 — uploads and safe downloads
+## 2026-10-13 — compatible authorized attachment Range
 
-- **Use case:** validate/upload attachments and voice messages with progress/cancel/retry, create thumbnails, and save downloads without automatic execution.
-- **Requested endpoints:** `POST /api/v1/uploads`, `POST /api/v1/uploads/{id}/complete` (if multipart/direct storage), `GET /api/v1/uploads/{id}`, `DELETE /api/v1/uploads/{id}`, `POST /api/v1/attachments/{id}/download-token`.
-- **Expected request:** initialization `{filename,size,content_type,purpose,sha256?}` and idempotency key; response may provide bounded multipart or presigned upload instructions; completion carries storage checksums/parts.
-- **Expected response:** upload state `{id,status,accepted_content_type,size,expires_at,parts?}`; completed attachment includes sanitized filename, download authorization, thumbnail/waveform/duration metadata where available.
-- **Error behavior:** `file_too_large`, `content_type_denied`, `quota_exceeded`, `scan_pending`, `malware_detected`, `upload_expired`, `checksum_mismatch`; quarantined objects cannot be downloaded or attached.
-- **Urgency:** High.
-- **Client milestone blocked:** M3 real upload/download adapter.
-- **Backwards compatibility:** upload purpose and processing fields should be extensible enums; clients must tolerate additive processing states.
+Backend attachment content GET accepts optional single Range and advertises
+Accept-Ranges, 206/Content-Range and authorized 416; absent/unsupported Range and
+unvalidated If-Range retain full 200 download. Original bytes, authorization,
+attachment metadata and realtime v1 are preserved. OpenAPI response descriptions
+are updated. No client implementation change is required for existing full-download
+paths. Native preview/resume use of Range requires separate Windows/Linux/Android
+acceptance; those checks were not run. See [backend evidence](../verification/backend-remediation-2026-10-13.md).
 
-## CR-006 — media authorization
+## 2026-10-15 — audit remediation compatibility (OC-01/03/08)
 
-- **Use case:** authorize a user for a voice/video channel and obtain a short-lived, scoped LiveKit token without any server secret reaching the client.
-- **Requested endpoints:** `POST /api/v1/media/token`, optionally `POST /api/v1/media/token/refresh`.
-- **Expected request:** `{channel_id,participant_metadata?,capabilities:{microphone,camera,screen_share}}`; authorization derives identity/role server-side.
-- **Expected response:** `{url,token,room,participant_identity,expires_at,grants}` with short lifetime and grants no broader than the requested channel; `url` must be an explicit trusted `wss:`/`https:` origin suitable for the renderer CSP rather than a client-controlled arbitrary URL.
-- **Error behavior:** `forbidden`, `channel_not_voice`, `room_unavailable`, `rate_limited`, `media_temporarily_unavailable`; never return LiveKit API key/secret.
-- **Urgency:** High.
-- **Client milestone blocked:** M4 real LiveKit join/reconnect E2E.
-- **Backwards compatibility:** grants/capabilities are additive; unknown grants are ignored by older clients.
-
-## CR-007 — realtime connection, acknowledgement, replay, and resync
-
-- **Use case:** authenticate, track a monotonic sequence, suppress duplicate events, recover missed events, and show bounded reconnect state without duplicating optimistic messages.
-- **Requested endpoint/events:** `GET /api/v1/realtime` WebSocket plus client frames `auth`, `ack`, `resume`, `subscribe`, `unsubscribe`, `ping`; server frames/events `ready`, `pong`, `resync_required`, `error`, and domain events in CR-008/009.
-- **Expected request:** short-lived access token through an explicitly documented secure handshake mechanism; `resume {last_sequence}`; `ack {sequence}`; subscription targets authorized server/conversation IDs. Do not require tokens in logged query strings if a subprotocol or first-frame exchange is supported.
-- **Expected response:** version-1 envelopes `{version,event_id,type,sequence,occurred_at,data}`; `ready` communicates heartbeat interval, retry guidance, accepted cursor and stream ID; replay is ordered and bounded.
-- **Error behavior:** close/error codes for `unauthorized`, `token_expired`, `forbidden_subscription`, `cursor_too_old`, `unsupported_version`, `rate_limited`; `cursor_too_old` supplies a snapshot/resync route.
-- **Urgency:** Critical.
-- **Client milestone blocked:** M2 real realtime adapter and reconnect E2E.
-- **Backwards compatibility:** version 1 remains accepted; additive event data only; breaking changes require a new envelope version/event type.
-
-## CR-008 — realtime domain event schemas
-
-- **Use case:** update messages, reactions, relationships, servers/channels/members, permissions, uploads, and unread state without polling.
-- **Requested events:** `message.created|updated|deleted`, `reaction.added|removed`, `conversation.updated`, `read.updated`, `friend_request.created|updated`, `friend.updated|removed`, `server.updated|removed`, `channel.created|updated|removed`, `member.joined|updated|removed`, `permissions.updated`, `upload.updated`.
-- **Expected request:** subscriptions follow CR-007; optimistic sends retain `client_nonce` in `message.created`.
-- **Expected response:** each event has a schema with stable resource ID, parent scope ID, canonical changed resource or explicit patch semantics, actor ID where safe, and revision/version for conflict handling.
-- **Error behavior:** malformed/unknown versions are rejected or trigger resync; authorization removal emits a final scope-removal event or closes that subscription without leaking subsequent data.
-- **Urgency:** Critical.
-- **Client milestone blocked:** M1–M3 real-time integration.
-- **Backwards compatibility:** new event types/data fields are additive; existing semantic meaning and identifiers never change in place.
-
-## CR-009 — ephemeral presence and typing events
-
-- **Use case:** show privacy-aware presence and throttled typing indicators without durable timeline pollution.
-- **Requested events:** client `presence.set`, `typing.start`, `typing.stop`; server `presence.updated`, `typing.updated` with expiry semantics.
-- **Expected request:** `{scope_id}` for typing and `{status}` for presence; server throttles/authorizes and does not require a frame for every keystroke.
-- **Expected response:** `{scope_id,user_id,is_typing,expires_at}` and `{user_id,status,last_seen_at?}`; presence visibility follows relationship/server privacy rules.
-- **Error behavior:** invalid scopes are ignored or return stable `forbidden`; rate limiting does not terminate the whole realtime stream.
-- **Urgency:** Medium.
-- **Client milestone blocked:** M2 polish and presence integration.
-- **Backwards compatibility:** statuses are extensible; unknown values display as offline/unknown rather than causing validation failure.
-
-## CR-010 — direct-call invitation and decline signaling
-
-- **Use case:** distinguish a deliberate outgoing 1:1 call invitation from passive room state, and let the caller learn that the recipient declined or timed out.
-- **Requested events/operation:** an authorized direct-call invitation event with caller and conversation IDs, plus an accept/decline/cancel operation or equivalent server-mediated state transition.
-- **Expected behavior:** invitation IDs are idempotent and expire; only current DM participants receive updates; blocks and membership authorization are rechecked; decline does not disclose unrelated presence or device state.
-- **Resolved 2026-09-05:** generated direct-call REST commands start/accept/decline/end plus persisted snapshots on `call.state_changed.data.call` replace the former local-only fallback. Invitation IDs are idempotent, ringing expires, and reconnect/polling revalidates current state. Decline and cancel reach the other participant.
-- **Urgency:** Medium.
-- **Backwards compatibility:** additive event/operation; existing `call.state_changed` room and participant membership semantics remain unchanged.
-
-## Issue #12: avatar contract — implemented and verified
-
-Backend commits `a03e6d2` and `39609cc`; integrated into agent/client via `a0bfb1d` and `02293b9`. Existing upload prepare accepts a targetless avatar (PNG/JPEG, 5 MiB, decoded maximum 4096 pixels per side). PATCH users/me accepts an owned READY avatar_upload_id or null. Authenticated upload content permits current-avatar reads subject to access/block policy.
-
-Transactional user.profile_updated events carry data.user as public UserResponse. Client normalization follows realtime sequence checks, replaces immutable storage IDs in the existing profile cache and updates all profile views through the existing reducer. Generated REST/realtime schemas are synchronized. Verification: 195 backend tests, 150 client tests, and real cross-account MinIO/avatar propagation in production Electron on Linux and Windows. See client-issues-11-15.md for commands and evidence.
+No new client implementation requested: consume existing durable
+`connection.heartbeat` as an ACK-able neutral envelope and `channel.deleted` as a
+channel invalidation. A durable heartbeat can replace a resource event whose
+access was revoked; its data is empty and its sequence is retained. Channel
+invalidation contains only server/channel IDs, with no private channel metadata.
+No new event type or schema field. Native desktop/Android decoder accepts both.

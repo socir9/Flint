@@ -1,0 +1,9 @@
+{
+  "product": "Flint",
+  "version": "0.2.10",
+  "source_commit": "938415051203c61418eefb916ea90b86dfba5ccf",
+  "backend_source_commit": "f3e0b3701ba62073437d685887d3920e7d5823cb",
+  "base_commit": "665beac5ddb1022f160b03e019102a70098b1ca8",
+  "android_version_code": 20210,
+  "production_features": []
+}

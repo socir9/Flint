@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-12T19:00:33.438160+00:00",
+  "finished": "2026-10-12T19:03:42.021857+00:00",
+  "child_wall_seconds": 188.579303,
+  "cache_wait_seconds": 2.9e-05,
+  "exit_code": 0,
+  "receipt": "linux-client-regressions-sdk.json",
+  "cargo_timing_report": "linux-client-regressions-sdk.cargo-timing.html",
+  "release_test_reason": null
+}

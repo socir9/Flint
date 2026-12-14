@@ -1,0 +1,23 @@
+   Compiling orbitchat-update-core v0.2.7 (I:\orbi chat\.codex\worktrees\attachment-previews\screenshare\update-core)
+   Compiling screenshare v0.2.7 (I:\orbi chat\.codex\worktrees\attachment-previews\screenshare)
+   Compiling orbitchat-update v0.2.7 (I:\orbi chat\.codex\worktrees\attachment-previews\screenshare\update-helper)
+   Compiling orbitchat-release v0.2.7 (I:\orbi chat\.codex\worktrees\attachment-previews\screenshare\release-tool)
+error[E0433]: cannot find module or crate `models` in this scope
+  --> src\network\file_transfer.rs:43:18
+   |
+43 |         upload: &models::Upload,
+   |                  ^^^^^^ use of unresolved module or unlinked crate `models`
+   |
+help: to make use of source file src\network\models.rs, use `mod models` in this file to declare the module
+  --> src\lib.rs:2:1
+   |
+ 2 + mod models;
+   |
+help: consider importing this module
+   |
+ 2 + use crate::network::models;
+   |
+
+For more information about this error, try `rustc --explain E0433`.
+error: could not compile `screenshare` (lib) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...

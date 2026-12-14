@@ -1,0 +1,331 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.26
+   Compiling cfg-if v1.0.5
+   Compiling stable_deref_trait v1.2.1
+   Compiling windows-link v0.2.1
+   Compiling getrandom v0.4.3
+   Compiling windows-sys v0.61.2
+   Compiling shlex v2.0.1
+   Compiling itoa v1.0.18
+   Compiling jobserver v0.1.35
+   Compiling find-msvc-tools v0.1.14
+   Compiling syn v3.0.7
+   Compiling cc v1.7.0
+   Compiling writeable v0.6.4
+   Compiling litemap v0.8.3
+   Compiling pin-project-lite v0.2.17
+   Compiling icu_normalizer_data v2.3.0
+   Compiling utf8_iter v1.0.4
+   Compiling bytes v1.12.1
+   Compiling futures-core v0.3.34
+   Compiling icu_properties_data v2.3.0
+   Compiling zeroize v1.9.1
+   Compiling synstructure v0.14.0
+   Compiling typenum v1.20.1
+   Compiling once_cell v1.21.4
+   Compiling serde_core v1.0.229
+   Compiling log v0.4.34
+   Compiling smallvec v1.16.3
+   Compiling http v1.5.0
+   Compiling zerofrom-derive v0.1.8
+   Compiling yoke-derive v0.8.4
+   Compiling zerofrom v0.1.8
+   Compiling zerovec-derive v0.11.6
+   Compiling displaydoc v0.2.7
+   Compiling socket2 v0.6.5
+   Compiling yoke v0.8.3
+   Compiling mio v1.2.4
+   Compiling tokio-macros v2.7.2
+   Compiling zerotrie v0.2.5
+   Compiling windows_x86_64_msvc v0.52.6
+   Compiling zerovec v0.11.8
+   Compiling tokio v1.53.2
+   Compiling http-body v1.1.0
+   Compiling futures-macro v0.3.34
+   Compiling tracing-core v0.1.36
+   Compiling tinystr v0.8.4
+   Compiling icu_locale_core v2.3.0
+   Compiling potential_utf v0.1.6
+   Compiling icu_collections v2.3.0
+   Compiling ring v0.17.14
+   Compiling percent-encoding v2.3.2
+   Compiling icu_provider v2.3.1
+   Compiling futures-task v0.3.34
+   Compiling slab v0.4.12
+   Compiling icu_properties v2.3.0
+   Compiling windows_x86_64_msvc v0.53.1
+   Compiling futures-util v0.3.34
+   Compiling tracing v0.1.44
+   Compiling version_check v0.9.5
+   Compiling ipnet v2.12.2
+   Compiling httparse v1.10.1
+   Compiling zmij v1.0.23
+   Compiling tower-service v0.3.3
+   Compiling generic-array v0.14.7
+   Compiling windows-targets v0.52.6
+   Compiling hybrid-array v0.4.15
+   Compiling rustls-pki-types v1.15.1
+   Compiling getrandom v0.2.17
+   Compiling io-lifetimes v2.0.4
+   Compiling untrusted v0.9.0
+   Compiling pkg-config v0.3.34
+   Compiling libc v0.2.190
+   Compiling io-lifetimes v3.0.1
+   Compiling base64 v0.23.1
+   Compiling try-lock v0.2.5
+   Compiling subtle v2.6.1
+   Compiling serde v1.0.229
+   Compiling bitflags v2.13.2
+   Compiling want v0.3.2
+   Compiling zstd-sys v2.1.1+zstd.1.5.7
+   Compiling icu_normalizer v2.3.0
+   Compiling windows-targets v0.53.5
+   Compiling windows-sys v0.59.0
+   Compiling form_urlencoded v1.2.2
+   Compiling serde_derive v1.0.229
+   Compiling sync_wrapper v1.0.2
+   Compiling atomic-waker v1.1.2
+   Compiling rustls v0.23.45
+   Compiling const-oid v0.10.2
+   Compiling httpdate v1.0.3
+   Compiling tower-layer v0.3.3
+   Compiling io-extras v0.19.0
+   Compiling semver v1.0.28
+   Compiling hyper v1.12.0
+   Compiling rustc_version v0.4.1
+   Compiling der v0.8.2
+   Compiling rustls-webpki v0.103.15
+   Compiling idna_adapter v1.2.2
+   Compiling windows-sys v0.60.2
+   Compiling block-buffer v0.12.1
+   Compiling crypto-common v0.2.2
+   Compiling futures-channel v0.3.34
+   Compiling cap-primitives v4.0.3
+   Compiling crc32fast v1.5.2
+   Compiling serde_json v1.0.151
+   Compiling autocfg v1.5.1
+   Compiling num-traits v0.2.19
+   Compiling digest v0.11.3
+   Compiling hyper-util v0.1.21
+   Compiling fs-set-times v0.20.3
+   Compiling idna v1.1.0
+   Compiling spki v0.8.1
+   Compiling curve25519-dalek v5.0.0
+   Compiling tower v0.5.3
+   Compiling winx v0.36.4
+   Compiling http-body-util v0.1.5
+   Compiling schannel v0.1.29
+   Compiling syn v2.0.119
+   Compiling ambient-authority v0.0.2
+   Compiling maybe-owned v0.3.4
+   Compiling memchr v2.8.3
+   Compiling zstd-safe v7.3.0
+   Compiling cap-std v4.0.3
+   Compiling ryu v1.0.23
+   Compiling cpufeatures v0.3.1
+   Compiling serde_urlencoded v0.7.1
+   Compiling tokio-rustls v0.26.6
+   Compiling rustls-native-certs v0.8.4
+   Compiling pkcs8 v0.11.0
+   Compiling url v2.5.8
+   Compiling curve25519-dalek-derive v0.1.1
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling signature v3.0.0
+   Compiling hashbrown v0.17.1
+   Compiling equivalent v1.0.2
+   Compiling simd-adler32 v0.3.10
+   Compiling zlib-rs v0.6.8
+   Compiling bumpalo v3.20.3
+   Compiling futures-sink v0.3.34
+   Compiling cap-fs-ext v4.0.3
+   Compiling indexmap v2.14.2
+   Compiling tokio-util v0.7.20
+   Compiling zopfli v0.8.3
+   Compiling orbitchat-update-core v0.2.5 (I:\orbi chat\screenshare\update-core)
+   Compiling ed25519 v3.0.0
+   Compiling digest v0.10.7
+   Compiling tower-http v0.6.11
+   Compiling hyper-rustls v0.27.10
+   Compiling sha2 v0.11.0
+   Compiling flate2 v1.1.10
+   Compiling filetime v0.2.29
+   Compiling cpufeatures v0.2.17
+   Compiling typed-path v0.12.3
+   Compiling base64 v0.22.1
+   Compiling sha2 v0.10.9
+   Compiling reqwest v0.12.28
+   Compiling ed25519-dalek v3.0.0
+   Compiling tar v0.4.46
+   Compiling zip v8.6.0
+   Compiling chrono v0.4.45
+   Compiling zstd v0.13.3
+   Compiling uuid v1.28.0
+   Compiling fastrand v2.5.0
+   Compiling tempfile v3.27.0
+   Compiling mime v0.3.17
+   Compiling axum-core v0.5.6
+   Compiling serde_path_to_error v0.1.20
+   Compiling matchit v0.8.4
+   Compiling orbitchat-release v0.2.5 (I:\orbi chat\screenshare\release-tool)
+   Compiling axum v0.8.9
+    Finished `test` profile [unoptimized] target(s) in 48.96s
+     Running unittests src\lib.rs (.codex\updater-server-task\target-tests\debug\deps\orbitchat_release-4fdac5b838a0c321.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\main.rs (.codex\updater-server-task\target-tests\debug\deps\orbitchat_release-79ee43e69d5c00a6.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\publication.rs (.codex\updater-server-task\target-tests\debug\deps\publication-7ee6d08bd379db92.exe)
+
+running 11 tests
+test real_private_package_requires_current_and_prior_certificate_rosters ... ignored, Requires an actual private signed PE and exact public Root/TrustedPublisher certificates
+test private_stable_default_uses_the_existing_inclusive_thirty_day_limit ... ok
+test private_release_requires_both_platforms_before_opening_packages ... ok
+test production_authority_rejects_fixture_packages_and_missing_second_platform ... ok
+test publication_lock_and_linked_feed_preserve_current_pointer ... ok
+test completed_immutable_release_resumes_after_missing_pointer_but_never_changes_bytes ... ok
+test current_refresh_preserves_version_objects_and_rejects_stale_cas ... ok
+test immutable_objects_precede_signed_pointer_and_stale_writer_cannot_win ... ok
+test expired_rollback_metadata_renews_only_times_under_cas_and_retained_key ... ok
+test private_publication_cannot_promote_a_single_fixture_platform ... ok
+test real_os_signed_fixture_obeys_both_certificate_rosters ... ok
+
+test result: ok. 10 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 3.40s
+
+     Running unittests src\lib.rs (.codex\updater-server-task\target-tests\debug\deps\orbitchat_update_core-bb4a5494de61b2b1.exe)
+
+running 7 tests
+test windows_metadata::tests::missing_key_is_not_created ... ok
+test windows_metadata::tests::portable_sibling_cannot_change_inno_metadata ... ok
+test windows_metadata::tests::foreign_and_ambiguous_registration_remain_untouched ... ok
+test windows_metadata::tests::legacy_name_migrates_and_flint_registration_accepts_updates_and_rollback ... ok
+test manifest::tests::valid_signed_native_release_is_accepted ... ok
+test windows_metadata::tests::metadata_sync_uses_the_current_inspected_runtime_version ... ok
+test windows_metadata::tests::metadata_sync_rejects_changed_or_unowned_runtime_before_registry_write ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests\archive.rs (.codex\updater-server-task\target-tests\debug\deps\archive-d7a87db3090a3a53.exe)
+
+running 3 tests
+test zip_symlink_is_rejected ... ok
+test real_zip_crc_corruption_paths_and_case_collisions ... ok
+test pacman_archive_rejects_hooks_other_packages_and_links ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\authority.rs (.codex\updater-server-task\target-tests\debug\deps\authority-97ed9432615ff4f2.exe)
+
+running 5 tests
+test real_private_self_signed_fixture_requires_exact_policy_and_digest ... ignored, Requires an actual private signed PE and exact public Root/TrustedPublisher certificates
+test real_private_self_signed_fixture_without_explicit_store_trust_is_rejected ... ignored, Requires removal of the owned certificate from Root or TrustedPublisher before execution
+test unsigned_real_process_and_missing_file_fail_closed ... ok
+test private_profile_never_bypasses_unsigned_files_or_unpinned_policy ... ok
+test real_os_trusted_sdk_signature_requires_its_exact_publisher ... ok
+
+test result: ok. 3 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 1.41s
+
+     Running tests\config.rs (.codex\updater-server-task\target-tests\debug\deps\config-5b87ca747c1e8b1e.exe)
+
+running 5 tests
+test private_self_signed_requires_explicit_pinned_authority_and_allows_no_tsa ... ok
+test disabled_development_and_explicit_fixture_are_distinct ... ok
+test production_rejects_private_profile_overrides ... ok
+test production_requires_complete_public_authority_without_weakening_https ... ok
+test private_self_signed_rejects_incomplete_or_unpinned_public_policy ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\download.rs (.codex\updater-server-task\target-tests\debug\deps\download-63e4d2149fbfa0a8.exe)
+
+running 9 tests
+test cleanup_removes_only_recognized_partial_bytes_and_preserves_operator_files ... ok
+test manifest_fetch_is_bounded_and_verifies_actual_response ... ok
+test progress_reaching_signed_size_does_not_make_tampered_bytes_ready ... ok
+test progress_reports_zero_actual_intermediate_bytes_and_signed_size ... ok
+test real_http_download_and_recovery_revalidate_hashes ... ok
+test rollback_progress_retains_exact_version_and_observed_floor_guards ... ok
+test cancelling_from_intermediate_progress_preserves_partial_and_retries_fresh ... ok
+test cancelled_staging_is_recoverable_and_retry_uses_a_fresh_directory ... ok
+test bad_hash_size_redirect_and_interruption_never_become_ready ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.35s
+
+     Running tests\install.rs (.codex\updater-server-task\target-tests\debug\deps\install-21167f9e3c5029b0.exe)
+
+running 20 tests
+test failure_notice_reads_historical_signed_metadata_without_package_or_mutations ... ok
+test failure_notice_selects_latest_failure_time_not_highest_release_version ... ok
+test malformed_or_foreign_terminal_journals_cannot_trigger_current_metadata_work ... ok
+test cancelled_handoff_clears_only_its_own_receipt_and_keeps_preparation ... ok
+test modified_or_unowned_installation_is_preserved ... ok
+test explicit_recovery_can_retire_a_prepared_update_without_handoff ... ok
+test terminal_phase_hint_cannot_authorize_a_changed_current_installation ... ok
+test held_windows_file_restores_previous_without_completing_or_removing_it ... ok
+test startup_acknowledgment_is_bound_to_phase_nonce_pid_version_and_trust ... ok
+test failed_health_rolls_back_without_lowering_observed_floor ... ok
+test one_installation_is_exclusive_across_independent_profile_stores ... ok
+test discovery_recovers_only_recognized_matching_transactions ... ok
+test failure_notice_ignores_unrelated_untrusted_and_malformed_records ... ok
+test failure_notice_limits_candidate_count_and_preserves_every_directory ... ok
+test terminal_history_does_not_hide_pending_recovery_or_its_lock ... ok
+test unarmed_prepared_update_waits_for_later_but_armed_and_later_phases_recover ... ok
+test verified_package_replaces_complete_tree_and_preserves_previous ... ok
+test interruption_after_each_directory_rename_restores_previous ... ok
+test untrusted_pending_journals_and_archives_never_mutate_the_installation ... ok
+test terminal_history_is_not_reopened_reported_or_rewritten ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.09s
+
+     Running tests\installer.rs (.codex\updater-server-task\target-tests\debug\deps\installer-504acfc52457dcec.exe)
+
+running 10 tests
+test fresh_destination_requires_existing_canonical_parent_and_creates_nothing ... ok
+test hardlinked_owned_file_is_rejected_and_its_outside_alias_is_preserved ... ok
+test inspection_is_rechecked_before_removal_and_preserves_changed_namespace ... ok
+test changed_owned_file_and_unmanaged_directory_are_rejected ... ok
+test unknown_file_or_empty_directory_rejects_cleanup_before_mutation ... ok
+test cleanup_uses_current_marker_and_preserves_sibling_profiles_and_uninstaller ... ok
+test held_parent_lock_does_not_need_to_be_reacquired_by_lifecycle ... ok
+test locked_payload_file_rejects_removal_before_other_owned_files_are_deleted ... ok
+test marker_traversal_duplicate_and_reserved_names_cannot_authorize_removal ... ok
+test root_and_nested_junctions_never_authorize_outside_file_removal ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.62s
+
+     Running tests\installer_transport.rs (.codex\updater-server-task\target-tests\debug\deps\installer_transport-dc0fd9485a3e4fef.exe)
+
+running 1 test
+test isolated_installer_transport_is_explicit_private_tls_loopback_only ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\manifest.rs (.codex\updater-server-task\target-tests\debug\deps\manifest-a6d5b5fb376c0c35.exe)
+
+running 7 tests
+test canonical_json_has_stable_nested_order_and_unicode ... ok
+test weak_or_malformed_public_keys_are_rejected ... ok
+test version_precedence_and_minimum_are_preserved ... ok
+test independently_signed_node_crypto_fixture_is_accepted ... ok
+test tampering_unknown_key_duplicate_keys_and_bad_encoding_are_rejected ... ok
+test exact_thirty_days_is_accepted_but_longer_expired_and_unsigned_are_rejected ... ok
+test signed_invalid_schema_expiry_channel_and_urls_are_rejected ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests\store.rs (.codex\updater-server-task\target-tests\debug\deps\store-73a1453696475dfb.exe)
+
+running 3 tests
+test corrupt_floor_fails_closed_and_incompatible_observation_is_retained ... ok
+test observed_floor_is_durable_monotonic_and_locked ... ok
+test redirected_store_is_rejected_without_modifying_target ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s

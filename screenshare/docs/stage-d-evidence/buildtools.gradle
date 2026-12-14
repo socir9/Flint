@@ -1,0 +1,1 @@
+allprojects { afterEvaluate { project -> if (project.hasProperty('android')) { project.android.buildToolsVersion = '35.0.0' } } }

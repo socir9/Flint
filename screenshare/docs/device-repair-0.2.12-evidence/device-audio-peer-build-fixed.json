@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "win32",
+  "architecture": "AMD64",
+  "command": "[\"cargo\", \"build\", \"--offline\", \"--manifest-path\", \"screenshare/Cargo.toml\", \"--example\", \"device-audio-peer\", \"--features\", \"synthetic-media-tests\", \"--timings\"]",
+  "started": "2026-10-12T21:22:30.483652+00:00",
+  "finished": "2026-10-12T21:22:34.239906+00:00",
+  "duration_seconds": 3.734,
+  "exitCode": 101,
+  "result": "FAIL"
+}

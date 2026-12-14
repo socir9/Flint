@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"python3\", \"/home/scr/flint-social-media-20261012/protected-publish.py\", \"dry-run\"]",
+  "started": "2026-10-12T19:14:23.931699+00:00",
+  "finished": "2026-10-12T19:14:29.555269+00:00",
+  "duration_seconds": 5.622549,
+  "exitCode": 0,
+  "result": "PASS"
+}

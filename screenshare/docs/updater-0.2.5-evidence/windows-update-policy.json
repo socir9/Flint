@@ -1,0 +1,24 @@
+{
+  "name": "windows-update-policy",
+  "command": [
+    "cargo",
+    "test",
+    "--offline",
+    "--locked",
+    "--manifest-path",
+    "screenshare/Cargo.toml",
+    "-p",
+    "orbitchat-update-core",
+    "-p",
+    "orbitchat-release",
+    "--lib",
+    "--tests"
+  ],
+  "platform": "Windows",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-11T21:04:10.450713+00:00",
+  "duration_seconds": 60.003,
+  "log": "windows-update-policy.log"
+}

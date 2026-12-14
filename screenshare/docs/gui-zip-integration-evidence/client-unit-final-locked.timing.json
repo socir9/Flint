@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-14T14:18:25.948074+00:00",
+  "finished": "2026-10-14T14:19:59.855206+00:00",
+  "child_wall_seconds": 93.859,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "client-unit-final-locked.json",
+  "cargo_timing_report": "client-unit-final-locked.cargo-timing.html",
+  "release_test_reason": null
+}

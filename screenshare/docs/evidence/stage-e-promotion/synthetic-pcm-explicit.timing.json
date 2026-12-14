@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-17T18:03:43.480626+00:00",
+  "finished": "2026-10-17T18:03:47.258478+00:00",
+  "child_wall_seconds": 3.767669,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "synthetic-pcm-explicit.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

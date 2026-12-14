@@ -1,0 +1,21 @@
+{
+  "name": "windows-build-guard",
+  "command": [
+    "cargo",
+    "build",
+    "--offline",
+    "--locked",
+    "--release",
+    "--manifest-path",
+    "screenshare/Cargo.toml",
+    "--bin",
+    "screenshare"
+  ],
+  "platform": "Windows",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-12T13:04:16.319723+00:00",
+  "duration_seconds": 138.807,
+  "log": "windows-build-guard.log"
+}

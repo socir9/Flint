@@ -1,0 +1,20 @@
+{
+  "name": "android-merged-build",
+  "command": [
+    "pwsh",
+    "-NoProfile",
+    "-File",
+    "screenshare/android/scripts/build-native.ps1",
+    "-Sdk",
+    "I:/ACLib/.tools/sdk",
+    "-TargetDirectory",
+    "I:/orbi chat/.codex/updater-server-task/target-android"
+  ],
+  "platform": "Windows",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-12T12:02:33.007757+00:00",
+  "duration_seconds": 68.273,
+  "log": "android-merged-build.log"
+}

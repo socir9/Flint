@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "started": "2026-10-17T16:09:57.757677+00:00",
+  "finished": "2026-10-17T16:10:21.542613+00:00",
+  "child_wall_seconds": 23.783978,
+  "cache_wait_seconds": 0.0,
+  "exit_code": 0,
+  "receipt": "c-clippy-android.json",
+  "cargo_timing_report": null,
+  "release_test_reason": null
+}

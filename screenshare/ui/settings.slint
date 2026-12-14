@@ -1,0 +1,106 @@
+import { Theme, Action, MotionText } from "widgets.slint";
+import { MediaSlider } from "media.slint";
+
+export component SettingsSound inherits Rectangle {
+    in property <string> title;
+    in property <string> filename;
+    in property <bool> busy;
+    in-out property <length> scroll-position;
+    in property <length> scroll-range;
+    callback choose();
+    height: 128px; background: Theme.surface; border-radius: 12px; border-width: 1px; border-color: Theme.line;
+    Image { x: 24px; y: 26px; width: 28px; height: 28px; source: @image-url("icons/audio.svg"); colorize: Theme.muted; }
+    Text { x: 76px; y: 19px; width: parent.width - 100px; text: root.title; color: Theme.text; font-size: 17px; font-weight: 600; }
+    Text { x: 76px; y: 49px; width: parent.width - 100px; text: root.filename; color: Theme.muted; font-size: 14px; overflow: elide; }
+    Action { x: 76px; y: 82px; width: 132px; height: 32px; label: "Change " + root.title; enabled: !root.busy;
+        accelerate-scroll: true; scroll-position <=> root.scroll-position; scroll-range: root.scroll-range;
+        background: self.hovered ? Theme.selected : Theme.accent.with-alpha(0.15);
+        Text { width: parent.width; height: parent.height; text: "Change sound"; color: Theme.accent; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+        clicked => { root.choose(); }
+    }
+}
+
+export component SettingsToggle inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    in property <image> icon;
+    in-out property <bool> checked;
+    in-out property <length> scroll-position;
+    in property <length> scroll-range;
+    callback edited();
+    height: 90px; background: Theme.surface; border-radius: 12px; border-width: 1px; border-color: Theme.line;
+    Image { x: 24px; y: 28px; width: 28px; height: 28px; source: root.icon; colorize: Theme.muted; }
+    Text { x: 76px; y: 19px; text: root.title; color: Theme.text; font-size: 17px; font-weight: 600; }
+    Text { x: 76px; y: 48px; width: parent.width - 170px; text: root.description; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+    Action { x: parent.width - 80px; y: 29px; width: 58px; height: 32px; label: root.title;
+        accelerate-scroll: true; scroll-position <=> root.scroll-position; scroll-range: root.scroll-range;
+        accessible-role: checkbox; accessible-checked: root.checked;
+        border-radius: 16px; background: root.checked ? Theme.accent : Theme.muted.with-alpha(0.22); animate background { duration: 120ms; }
+        Rectangle { x: root.checked ? 29px : 3px; y: 3px; width: 26px; height: 26px; border-radius: 13px; background: root.checked ? Theme.on-accent : Theme.muted; animate background { duration: 120ms; } animate x { duration: 140ms; } }
+        clicked => { root.checked = !root.checked; root.edited(); }
+    }
+}
+
+export component SettingsVolume inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    in property <image> icon;
+    in-out property <float> value;
+    in property <string> value-label: round(root.value) + "%";
+    in-out property <length> scroll-position;
+    in property <length> scroll-range;
+    callback edited();
+    height: 128px; background: Theme.surface; border-radius: 12px; border-width: 1px; border-color: Theme.line;
+    Image { x: 24px; y: 26px; width: 28px; height: 28px; source: root.icon; colorize: Theme.muted; }
+    Text { x: 76px; y: 19px; width: parent.width - 160px; text: root.title; color: Theme.text; font-size: 17px; font-weight: 600; }
+    MotionText { x: parent.width - 72px; y: 21px; width: 48px; text: root.value-label; color: Theme.accent; font-size: 14px; horizontal-alignment: right; }
+    Text { x: 76px; y: 48px; width: parent.width - 100px; text: root.description; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+    MediaSlider { x: 76px; y: 84px; width: parent.width - 100px; live-update: true; label: root.title; value <=> root.value;
+        accelerate-scroll: true; scroll-position <=> root.scroll-position; scroll-range: root.scroll-range;
+        edited(value) => { root.edited(); }
+    }
+}
+
+// The same controls and units are used on desktop and phone.
+export component SettingsProcessing inherits Rectangle {
+    in-out property <bool> echo-cancellation: true;
+    in-out property <bool> noise-suppression;
+    in-out property <bool> auto-gain;
+    in-out property <float> auto-gain-strength: 50;
+    in-out property <bool> high-pass;
+    in-out property <bool> gate-enabled;
+    in-out property <float> gate-threshold: 50;
+    in-out property <float> gate-strength: 75;
+    in-out property <length> scroll-position;
+    in property <length> scroll-range;
+    callback edited();
+    height: 946px;
+    VerticalLayout {
+        width: parent.width; height: parent.height; spacing: 16px; padding: 0px;
+        SettingsToggle { title: "Echo cancellation"; description: "Reduce speaker echo in your microphone."; icon: @image-url("icons/microphone.svg");
+            checked <=> root.echo-cancellation; scroll-position <=> root.scroll-position; scroll-range: root.scroll-range; edited => { root.edited(); }
+        }
+        SettingsToggle { title: "Noise suppression"; description: "Reduce noise. Disable if soft speech sounds altered."; icon: @image-url("icons/microphone.svg");
+            checked <=> root.noise-suppression; scroll-position <=> root.scroll-position; scroll-range: root.scroll-range; edited => { root.edited(); }
+        }
+        SettingsToggle { title: "Automatic gain"; description: "Balance quiet and loud speech."; icon: @image-url("icons/microphone.svg");
+            checked <=> root.auto-gain; scroll-position <=> root.scroll-position; scroll-range: root.scroll-range; edited => { root.edited(); }
+        }
+        SettingsVolume { title: "Automatic gain strength"; description: "Limit automatic microphone boost. 0% bypasses automatic gain."; icon: @image-url("icons/microphone.svg");
+            value <=> root.auto-gain-strength; scroll-position <=> root.scroll-position; scroll-range: root.scroll-range; edited => { root.edited(); }
+        }
+        SettingsToggle { title: "Low-frequency filter"; description: "Reduce rumble and low microphone noise."; icon: @image-url("icons/microphone.svg");
+            checked <=> root.high-pass; scroll-position <=> root.scroll-position; scroll-range: root.scroll-range; edited => { root.edited(); }
+        }
+        SettingsToggle { title: "Noise gate"; description: "Fade quiet sounds; preserve speech tails."; icon: @image-url("icons/microphone.svg");
+            checked <=> root.gate-enabled; scroll-position <=> root.scroll-position; scroll-range: root.scroll-range; edited => { root.edited(); }
+        }
+        SettingsVolume { title: "Noise gate threshold"; description: "Higher thresholds suppress more quiet sounds. Lower it to preserve soft speech."; icon: @image-url("icons/microphone.svg");
+            value <=> root.gate-threshold; value-label: round(-80 + root.gate-threshold * 0.6) + " dB";
+            scroll-position <=> root.scroll-position; scroll-range: root.scroll-range; edited => { root.edited(); }
+        }
+        SettingsVolume { title: "Noise gate strength"; description: "Blend the original and gated sound. 0% preserves the original signal."; icon: @image-url("icons/microphone.svg");
+            value <=> root.gate-strength; scroll-position <=> root.scroll-position; scroll-range: root.scroll-range; edited => { root.edited(); }
+        }
+    }
+}

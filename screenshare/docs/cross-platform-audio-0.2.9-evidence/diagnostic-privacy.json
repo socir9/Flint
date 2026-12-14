@@ -1,0 +1,23 @@
+{
+  "name": "diagnostic-privacy",
+  "command": [
+    "cargo",
+    "test",
+    "--offline",
+    "--locked",
+    "--manifest-path",
+    "screenshare/Cargo.toml",
+    "--lib",
+    "diagnostics::",
+    "--",
+    "--nocapture",
+    "--test-threads=1"
+  ],
+  "platform": "Windows",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-12T14:52:14.787283+00:00",
+  "duration_seconds": 10.841,
+  "log": "diagnostic-privacy.log"
+}

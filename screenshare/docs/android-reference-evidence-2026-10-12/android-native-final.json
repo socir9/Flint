@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x64",
+  "command": "[\"docker\",\"exec\",\"-e\",\"CURL_CA_BUNDLE=/run/ca.pem\",\"-e\",\"ANDROID_NDK=/workspace/work/android-sdk/ndk/27.2.12479018\",\"-e\",\"ANDROID_JAR=/workspace/work/android-sdk/platforms/android-35/android.jar\",\"-e\",\"CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=/workspace/work/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang\",\"-e\",\"CC_aarch64_linux_android=/workspace/work/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang\",\"-e\",\"AR_aarch64_linux_android=/workspace/work/android-sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar\",\"flint-android-check\",\"cargo\",\"rustc\",\"--offline\",\"--locked\",\"--manifest-path\",\"/workspace/OrbitChat/screenshare/android/Cargo.toml\",\"--target\",\"aarch64-linux-android\",\"--release\",\"--lib\",\"--\",\"-C\",\"link-arg=-Wl,-z,max-page-size=16384\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-12T09:48:07.371Z",
+  "finished": "2026-10-12T09:49:54.308Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

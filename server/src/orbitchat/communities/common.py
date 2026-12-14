@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import select
@@ -61,6 +62,7 @@ def channel_response(channel: Channel) -> ChannelResponse:
         position=channel.position,
         is_private=channel.is_private,
         media_settings=channel.media_settings,
+        slowmode_seconds=channel.slowmode_seconds,
         created_at=channel.created_at,
         updated_at=channel.updated_at,
     )
@@ -86,6 +88,12 @@ async def member_response(session: AsyncSession, member: ServerMember) -> Server
             )
         ).all()
     )
+    return member_snapshot(member, user, profile, role_ids)
+
+
+def member_snapshot(
+    member: ServerMember, user: User, profile: UserProfile, role_ids: list[UUID]
+) -> ServerMemberResponse:
     return ServerMemberResponse(
         id=member.id,
         server_id=member.server_id,
@@ -100,6 +108,11 @@ async def member_response(session: AsyncSession, member: ServerMember) -> Server
         joined_at=member.joined_at,
         state=member.state,
         role_ids=role_ids,
+        timeout_until=(
+            member.timeout_until
+            if member.timeout_until is not None and member.timeout_until > datetime.now(UTC)
+            else None
+        ),
     )
 
 

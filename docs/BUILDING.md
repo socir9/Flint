@@ -1,41 +1,23 @@
 # Building OrbitChat
 
-## Contracts and server image
+## Existing backend
 
-```powershell
-Set-Location "I:\orbi chat\client"
-npm ci --no-audit --no-fund
-npm run contracts:generate
-npm run contracts:check
-Set-Location "I:\orbi chat"
-docker build --pull --no-cache -f server/Dockerfile -t orbitchat-api:0.1.0-rc.0 server
+```sh
+docker build -f server/Dockerfile -t orbitchat-api:local server
+docker build -f server/Dockerfile.test -t orbitchat-backend-test:local server
 ```
 
-Run generation twice; the second run and `contracts:check` must leave no Git diff.
+Use existing locked backend dependencies and Docker caching. See
+[development](DEVELOPMENT.md) for tests and contract export. Backend build
+and deployment do not depend on `client/`.
 
-## Windows NSIS
+## ScreenShare desktop
 
-```powershell
-Set-Location "I:\orbi chat\client"
-npm run icons
-npm run build
-npx electron-builder --win nsis --x64 --publish never
+```sh
+cargo test --workspace --locked --manifest-path screenshare/Cargo.toml --all-targets
+cargo build --workspace --locked --release --manifest-path screenshare/Cargo.toml
 ```
 
-Output: `I:\orbi chat\dist\windows\OrbitChat-Setup-0.1.0-rc.0.exe`. Signing is not configured.
-
-## Linux deb
-
-Run on Ubuntu/WSL/Docker with the locked `package-lock.json`:
-
-```bash
-cd /path/to/orbi\ chat/client
-npm ci --no-audit --no-fund
-npm run icons
-npm run build
-npx electron-builder --linux deb --x64 --publish never
-```
-
-Output: `dist/linux/orbitchat_0.1.0-rc.0_amd64.deb` relative to the repository root. Do not rename an
-archive to `.deb`; verify with `dpkg-deb -f` and `dpkg-deb -c`. Publishing and image pushes are not
-part of these commands.
+See [platform dependencies and scope](../screenshare/README.md) and
+[signed packaging](../screenshare/packaging/RELEASE.md). Existing backend/API
+contracts are unchanged. Headless probes access no host media or GUI.

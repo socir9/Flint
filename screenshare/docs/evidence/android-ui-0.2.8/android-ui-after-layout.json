@@ -1,0 +1,21 @@
+{
+  "name": "android-ui-after-layout",
+  "command": [
+    "cargo",
+    "run",
+    "--offline",
+    "--locked",
+    "--manifest-path",
+    "screenshare/android/preview/Cargo.toml",
+    "--",
+    "--ui-audit",
+    "I:/orbi chat/.codex/android-ui-audit-0.2.8/evidence/after-layout"
+  ],
+  "platform": "Windows",
+  "source": "local-process",
+  "exit_code": 0,
+  "result": "PASS",
+  "started_at": "2026-10-12T11:49:44.878364+00:00",
+  "duration_seconds": 22.415,
+  "log": "android-ui-after-layout.log"
+}

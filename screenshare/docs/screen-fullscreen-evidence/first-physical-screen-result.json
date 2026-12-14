@@ -1,0 +1,7 @@
+{
+  "result": "FAIL",
+  "phone_exit": 0,
+  "windows_exit": 101,
+  "windows_observations": [],
+  "phone_junit_pass": false
+}

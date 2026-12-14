@@ -1,0 +1,44 @@
+plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
+android {
+    testBuildType "release"
+    useLibrary "android.test.runner"
+    useLibrary "android.test.base"
+    namespace 'dev.flint'
+    compileSdk 35
+    buildToolsVersion "35.0.0"
+    ndkVersion "27.2.12479018"
+    defaultConfig {
+        applicationId 'dev.flint'
+        testInstrumentationRunner 'android.test.InstrumentationTestRunner'
+        minSdk 28
+        targetSdk 35
+        versionCode 20230
+        versionName '0.2.30'
+        // x86_64 is packaged only when its native library was built locally (jniLibs is gitignored).
+        ndk { abiFilters 'arm64-v8a'; if (file('src/main/jniLibs/x86_64/libflint_android.so').exists()) abiFilters 'x86_64' }
+    }
+    buildTypes {
+        release { minifyEnabled false }
+        uiPreview {
+            initWith debug
+            applicationIdSuffix '.preview'
+            matchingFallbacks = ['debug']
+            manifestPlaceholders = [flintLabel: 'Flint UI preview']
+        }
+    }
+    if (project.hasProperty("flintTestAssets")) { sourceSets.androidTest.assets.srcDirs += project.property("flintTestAssets") }
+    sourceSets.main.jniLibs.srcDirs = []
+    sourceSets.release.jniLibs.srcDirs = ['src/main/jniLibs']
+    sourceSets.uiPreview.jniLibs.srcDirs = ['src/uiPreview/jniLibs']
+    defaultConfig.manifestPlaceholders = [flintLabel: 'Flint']
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+
+dependencies { implementation "androidx.core:core:1.13.1"; implementation "io.livekit:livekit-android:2.29.0"; implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1" }
+
+dependencies {
+    testImplementation "junit:junit:4.13.2"
+    testImplementation "org.mockito:mockito-core:5.18.0"
+    testImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1"
+    testImplementation "org.json:json:20250517"
+}

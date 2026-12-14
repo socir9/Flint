@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x64",
+  "command": "[\"docker\",\"exec\",\"-e\",\"CARGO_HOME=/workspace/work/cargo\",\"-e\",\"CARGO_TARGET_DIR=/workspace/work/target\",\"-e\",\"FLINT_REFERENCE_ROOT=/workspace/work/flint-gui\",\"-e\",\"FLINT_PARITY_ARTIFACTS=/workspace/work/parity-current\",\"flint-android-check\",\"cargo\",\"run\",\"--locked\",\"--manifest-path\",\"/workspace/OrbitChat/screenshare/tests/flint-parity/Cargo.toml\",\"--\",\"--android-only\"]",
+  "result": "PASS",
+  "exitCode": 0,
+  "started": "2026-10-12T09:48:08.686Z",
+  "finished": "2026-10-12T09:50:21.238Z",
+  "commit": null,
+  "sourceCommit": null,
+  "repository": null,
+  "workflow": null,
+  "job": null,
+  "suite": null,
+  "run": null,
+  "attempt": null,
+  "ci": null,
+  "artifact": null,
+  "artifacts": []
+}

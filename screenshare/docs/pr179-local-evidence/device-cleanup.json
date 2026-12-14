@@ -1,0 +1,8 @@
+{
+  "original_apk_restored_exactly": true,
+  "apk_sha256": "81e8b61844724068addf211aed3e37835005bfada60471b2d1781c452d593af4",
+  "test_package_removed": true,
+  "existing_record_audio_permission_retained": true,
+  "production_apk_has_no_private_grants": true,
+  "account_data_preserved_by_install_r": true
+}

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "source": "local-process",
+  "platform": "linux",
+  "architecture": "x86_64",
+  "command": "[\"bash\", \"/workspace/.orbitchat-integration/rust-run.sh\", \"cargo\", \"test\", \"--locked\", \"--manifest-path\", \"/workspace/OrbitChat/screenshare/Cargo.toml\", \"--test\", \"android_microphone_state\"]",
+  "started": "2026-10-17T10:25:05.999951+00:00",
+  "finished": "2026-10-17T10:28:58.235141+00:00",
+  "duration_seconds": 232.234391,
+  "exitCode": 101,
+  "result": "FAIL",
+  "container_cpu": {
+    "limit": "400000 100000",
+    "scope": "whole cgroup, may include other processes",
+    "usage_usec_delta": 603176707,
+    "nr_periods_delta": 2323,
+    "nr_throttled_delta": 665,
+    "throttled_usec_delta": 54262581
+  }
+}

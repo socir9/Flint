@@ -1,0 +1,8 @@
+{
+  "screenshare/android/preview/src/main.rs": "044f50a509962004dbafff188f4bfd4624de79e80defe6a8a7914371bb23a333",
+  "screenshare/android/scripts/build-apk.sh": "b92420b1f006598c42ee38989d409caa5c1e89ed94670b1a4698e0b74b52a887",
+  "screenshare/android/ui/app.slint": "65ed2da1706d67c707fe4d95d60a37058ac07dcaedbad572ccdb622dc140fdfc",
+  "screenshare/android/ui/chat.slint": "18f6b7a1b4f36660a83c8d99257e09f689cf9bbcf151e45f722c97cdccc89138",
+  "screenshare/tests/flint-parity/README.md": "fa5415cd900e6440c0a818f2bd5ad8135b50e01e9716bfe1b8c9b2a17aeb7517",
+  "screenshare/tests/flint-parity/src/main.rs": "fe3c8d21d34bc74015df91e4bff1454a4dbe460ce6132d9572c8140dd9d9dec1"
+}
