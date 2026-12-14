@@ -272,6 +272,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     let session_timer = slint::Timer::default();
     let mut next_device_check = std::time::Instant::now();
+    let mut last_audio_status = String::new();
     let weak = app.as_weak();
     let session_hub = hub.clone();
     session_timer.start(
@@ -290,13 +291,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 if std::time::Instant::now() >= next_device_check {
                     next_device_check =
                         std::time::Instant::now() + std::time::Duration::from_secs(2);
+                    #[cfg(target_os = "linux")]
+                    screenshare::audio_playback::refresh_output();
                     let device = app.get_microphone_preferred_id();
                     if let Err(error) = rtc.select_microphone(device.as_str()) {
                         app.set_calling_feedback(error.into());
                     }
                     let audio_status = rtc.audio_status.lock().unwrap().clone();
                     if !audio_status.is_empty() {
-                        app.set_device_status(audio_status.into());
+                        app.set_device_status(audio_status.clone().into());
+                    }
+                    // A failed capture or a device fallback must be visible on
+                    // the call screen, not only inside Settings.
+                    if audio_status != last_audio_status {
+                        if !audio_status.is_empty() {
+                            app.set_calling_feedback(audio_status.clone().into());
+                        } else if app.get_calling_feedback() == last_audio_status {
+                            app.set_calling_feedback("".into());
+                        }
+                        last_audio_status = audio_status;
                     }
                 }
             }

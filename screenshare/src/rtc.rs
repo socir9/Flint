@@ -87,9 +87,15 @@ pub struct VideoSettings {
 struct CaptureRun {
     cancel: CancellationToken,
     sid: livekit::id::TrackSid,
-    audio_sid: Option<livekit::id::TrackSid>,
     id: u64,
     done: tokio::sync::oneshot::Receiver<()>,
+}
+/// A screen-audio publication which can be toggled without restarting the
+/// screen share (and without asking for capture consent again).
+struct ScreenAudio {
+    capture_id: u64,
+    sid: livekit::id::TrackSid,
+    stop: CancellationToken,
 }
 pub struct Rtc {
     connection: u64,
@@ -107,6 +113,9 @@ pub struct Rtc {
     capture: tokio::sync::Mutex<Option<CaptureRun>>,
     capture_permit: Mutex<Option<CancellationToken>>,
     capture_generation: AtomicU64,
+    screen_audio: Mutex<Option<ScreenAudio>>,
+    screen_audio_pending: AtomicBool,
+    screen_audio_request: AtomicBool,
     cancel: CancellationToken,
     remote_video_track: Mutex<Option<(livekit::id::TrackSid, CancellationToken)>>,
     pub remote: Mutex<Option<Frame>>,
@@ -328,6 +337,9 @@ impl Rtc {
             capture: tokio::sync::Mutex::new(None),
             capture_permit: Mutex::new(None),
             capture_generation: AtomicU64::new(0),
+            screen_audio: Mutex::new(None),
+            screen_audio_pending: AtomicBool::new(false),
+            screen_audio_request: AtomicBool::new(false),
             cancel,
             remote_video_track: Mutex::new(None),
             remote: Mutex::new(None),
@@ -363,7 +375,15 @@ impl Rtc {
                 // separately to retain microphone detail and honor input gain.
                 livekit::rtc_engine::lk_runtime::LkRuntime::instance().pc_factory().set_adm_recording_enabled(false);
                 #[cfg(target_os = "linux")]
-                let selected = crate::audio_devices::pulse_input(device)?;
+                let selected = {
+                    let (selected, fallback) =
+                        crate::audio_devices::pulse_input_or_default(device)?;
+                    if fallback {
+                        *rtc.audio_status.lock().unwrap() =
+                            "Selected microphone unavailable; using the system default.".into();
+                    }
+                    selected
+                };
                 #[cfg(windows)]
                 let selected = {
                     let devices: Vec<_> = audio.recording_devices()
@@ -808,17 +828,17 @@ impl Rtc {
         }
         #[cfg(target_os = "linux")]
         if let Some(input) = self.raw_microphone.lock().unwrap().as_ref() {
-            let id = if wanted.is_empty() {
-                crate::audio_devices::default_source()?
-            } else {
-                wanted.to_owned()
-            };
+            let (selected, fallback) = crate::audio_devices::pulse_input_or_default(wanted)?;
             let mut current = self.input_device.lock().unwrap();
-            if *current != id || !input.status().is_empty() {
-                let selected = crate::audio_devices::pulse_input(&id)?;
+            if *current != selected.id || !input.status().is_empty() {
                 input.select(&selected.id, &selected.name);
                 *current = selected.id;
             }
+            *self.audio_status.lock().unwrap() = if fallback {
+                "Selected microphone unavailable; using the system default.".into()
+            } else {
+                String::new()
+            };
             return Ok(());
         }
         let audio = self.audio.lock().unwrap();
@@ -1145,9 +1165,10 @@ impl Rtc {
         };
         let stop = settings.request_cancel.clone();
         if let Some(encoder)=hardware.as_ref(){encoder.activate();}
-        let audio_sid = if settings.capture_audio && !settings.camera {
-            match self.start_screen_audio(stop.clone(), settings.audio_bitrate_bps).await {
-                Ok(sid) => Some(sid),
+        let audio = if settings.capture_audio && !settings.camera {
+            let audio_stop = stop.child_token();
+            match self.start_screen_audio(audio_stop.clone(), settings.audio_bitrate_bps).await {
+                Ok(sid) => Some(ScreenAudio { capture_id: settings.request_id, sid, stop: audio_stop }),
                 Err(error) => {
                     stop.cancel();
                     let _ = child.kill().await; let _ = child.wait().await;
@@ -1161,7 +1182,7 @@ impl Rtc {
         if stop.is_cancelled() || self.capture_generation.load(Ordering::Acquire) != request_id {
             drop(capture);
             stop.cancel();
-            if let Some(sid) = &audio_sid { let _ = self.room.local_participant().unpublish_track(sid).await; }
+            if let Some(audio) = &audio { audio.stop.cancel(); let _ = self.room.local_participant().unpublish_track(&audio.sid).await; }
             let _ = child.kill().await;
             let _ = child.wait().await;
             let _ = self
@@ -1175,11 +1196,12 @@ impl Rtc {
         *capture = Some(CaptureRun {
             cancel: stop.clone(),
             sid: publication.sid(),
-            audio_sid,
             id: request_id,
             done: finished,
         });
         drop(capture);
+        self.screen_audio_request.store(settings.capture_audio, Ordering::Release);
+        *self.screen_audio.lock().unwrap() = audio;
         *self.stats.lock().unwrap() = crate::media_stats::MediaStats {
             status: "Waiting for encoded RTP frames".into(),
             fallback: fallback.map(str::to_owned),
@@ -1391,7 +1413,9 @@ impl Rtc {
             Ok(p) => p, Err(_) => { stop.cancel(); return Err("The call server rejected screen audio publication.".into()); }
         };
         record("screen_audio_started", &[("connection",Diagnostic::Count(self.connection))]);
+        let sid = publication.sid();
         let weak = Arc::downgrade(self);
+        let cleanup_sid = sid.clone();
         tokio::spawn(async move {
             let mut pending = Vec::with_capacity(3840);
             loop {
@@ -1406,8 +1430,17 @@ impl Rtc {
             }
             stop.cancel(); drop(input.samples);
             let _=tokio::time::timeout(Duration::from_secs(2), &mut input.done).await;
+            // Release the dead publication so a later "audio on" can start a
+            // fresh one instead of believing the old handle is still alive.
+            if let Some(rtc) = weak.upgrade() {
+                {
+                    let mut slot = rtc.screen_audio.lock().unwrap();
+                    if slot.as_ref().is_some_and(|audio| audio.sid == cleanup_sid) { slot.take(); }
+                }
+                let _ = rtc.room.local_participant().unpublish_track(&cleanup_sid).await;
+            }
         });
-        Ok(publication.sid())
+        Ok(sid)
     }
     pub async fn stop_video_before(&self, before: u64) {
         let old = {
@@ -1420,7 +1453,14 @@ impl Rtc {
         };
         if let Some(run) = old {
             run.cancel.cancel();
-            if let Some(sid) = run.audio_sid { let _ = self.room.local_participant().unpublish_track(&sid).await; }
+            let audio = {
+                let mut slot = self.screen_audio.lock().unwrap();
+                if slot.as_ref().is_some_and(|audio| audio.capture_id == run.id) { slot.take() } else { None }
+            };
+            if let Some(audio) = audio {
+                audio.stop.cancel();
+                let _ = self.room.local_participant().unpublish_track(&audio.sid).await;
+            }
             let _ = tokio::time::timeout(Duration::from_secs(3), run.done).await;
             let _ = self
                 .room
@@ -1432,6 +1472,57 @@ impl Rtc {
     pub async fn stop_video(&self) {
         let before = self.cancel_capture();
         self.stop_video_before(before).await;
+    }
+    /// Start or stop the screen-audio publication of the running share. Video
+    /// and capture consent stay untouched, so this is safe to call mid-call.
+    pub async fn set_screen_audio(self: &Arc<Self>, enabled: bool, bitrate: u64) -> Result<(), String> {
+        self.screen_audio_request.store(enabled, Ordering::Release);
+        if !enabled {
+            let audio = self.screen_audio.lock().unwrap().take();
+            if let Some(audio) = audio {
+                audio.stop.cancel();
+                let _ = self.room.local_participant().unpublish_track(&audio.sid).await;
+            }
+            return Ok(());
+        }
+        let capture_id = {
+            let capture = self.capture.lock().await;
+            match capture.as_ref() {
+                Some(run) => run.id,
+                None => return Ok(()),
+            }
+        };
+        if self.screen_audio.lock().unwrap().is_some() {
+            return Ok(());
+        }
+        if self.screen_audio_pending.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_err() {
+            return Ok(());
+        }
+        let result = async {
+            let stop = {
+                let capture = self.capture.lock().await;
+                match capture.as_ref().filter(|run| run.id == capture_id) {
+                    Some(run) if !run.cancel.is_cancelled() => run.cancel.child_token(),
+                    _ => return Ok(()),
+                }
+            };
+            let sid = self.start_screen_audio(stop.clone(), bitrate).await?;
+            let keep = self.screen_audio_request.load(Ordering::Acquire)
+                && !stop.is_cancelled()
+                && {
+                    let capture = self.capture.lock().await;
+                    capture.as_ref().is_some_and(|run| run.id == capture_id)
+                };
+            if keep {
+                *self.screen_audio.lock().unwrap() = Some(ScreenAudio { capture_id, sid, stop });
+            } else {
+                stop.cancel();
+                let _ = self.room.local_participant().unpublish_track(&sid).await;
+            }
+            Ok(())
+        }.await;
+        self.screen_audio_pending.store(false, Ordering::Release);
+        result
     }
     pub fn cancel(&self) {
         let _entered = self.runtime.enter();
@@ -1450,6 +1541,9 @@ impl Rtc {
             self.muted.store(true, Ordering::Release);
         }
         self.cancel_capture();
+        if let Some(audio) = self.screen_audio.lock().unwrap().take() {
+            audio.stop.cancel();
+        }
         self.clear_remote_video(None);
         self.connected.store(false, Ordering::Release);
         if let Some(audio) = self.audio.lock().unwrap().take() {

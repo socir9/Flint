@@ -619,6 +619,15 @@ pub trait ChatBackend {
     ) -> Result<(), String> {
         Ok(())
     }
+    /// Apply the screen-audio toggle to a running share.
+    fn set_screen_audio(
+        &mut self,
+        _contact: &str,
+        _enabled: bool,
+        _bitrate: u64,
+    ) -> Result<(), String> {
+        Ok(())
+    }
     fn answer_call(&mut self, _contact: &str, _call_id: &str, _accept: bool) -> Result<(), String> {
         Err("This incoming call is no longer available.".into())
     }
@@ -2286,6 +2295,25 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
             app.set_calling_feedback(error.into());
         }
     });
+    #[cfg(not(target_os = "android"))]
+    {
+        let weak = app.as_weak();
+        let toggle_state = state.clone();
+        app.on_capture_audio_toggled(move |enabled| {
+            let Some(app) = weak.upgrade() else { return };
+            if !app.get_call_active() {
+                return;
+            }
+            let bitrate = AudioSettings::from_app(&app).bitrate_bps;
+            if let Err(error) = toggle_state.borrow_mut().backend.set_screen_audio(
+                &app.get_call_peer().id,
+                enabled,
+                bitrate,
+            ) {
+                app.set_calling_feedback(error.into());
+            }
+        });
+    }
     let weak = app.as_weak();
     let call_state = state.clone();
     app.on_call_ended(move || {
