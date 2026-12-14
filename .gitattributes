@@ -8,5 +8,6 @@
 *.py linguist-language=Python linguist-detectable
 *.slint linguist-language=Slint linguist-detectable
 
-# Exclude generated artifacts from language statistics
+# Exclude generated artifacts
 artifacts/** linguist-generated=true
+*.cargo-timing.html linguist-generated=true
