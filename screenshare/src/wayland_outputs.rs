@@ -7,6 +7,8 @@ use wayland_client::{
     Connection, Dispatch, QueueHandle, WEnum,
 };
 
+#[path = "wayland_dma.rs"]
+mod dma;
 #[path = "wayland_paced.rs"]
 pub(crate) mod paced;
 
@@ -47,6 +49,8 @@ impl Output {
 struct Displays {
     screencopy: Option<u32>,
     shm: Option<u32>,
+    capture_version: u32,
+    dma: dma::Import,
     frame: paced::Frame,
     outputs: BTreeMap<u32, Output>,
 }
@@ -80,12 +84,25 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Displays {
                 name, interface, ..
             } if interface == "wl_shm" => state.shm = Some(name),
             Global {
-                name, interface, ..
+                name,
+                interface,
+                version,
+            } if interface == "zwp_linux_dmabuf_v1" && version >= 3 => {
+                state.dma.global = Some(name)
+            }
+            Global {
+                name,
+                interface,
+                version,
             } if interface == "zwlr_screencopy_manager_v1" => {
+                state.capture_version = version.min(3);
                 state.screencopy = Some(name);
             }
             GlobalRemove { name } => {
                 state.outputs.remove(&name);
+                if state.dma.global == Some(name) {
+                    state.dma.global = None;
+                }
                 if state.shm == Some(name) {
                     state.shm = None;
                 }

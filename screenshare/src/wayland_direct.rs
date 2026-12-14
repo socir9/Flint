@@ -101,8 +101,10 @@ fn command_with_recorder(sources: &[&Source], width: u32, height: u32, fps: u64,
             .map(|i| format!("[{i}:v]scale=-2:{height}:flags=fast_bilinear,format=yuv420p,setsar=1[t{i}];"))
             .collect::<String>();
         let inputs = (0..sources.len()).map(|i| format!("[t{i}]")).collect::<String>();
+        // Mixed recorder clocks can make hstack emit on both sets of timestamps.
+        // Apply the same slot limit to the composite before final conversion.
         command.args(["-filter_complex"])
-            .arg(format!("{resized}{inputs}hstack=inputs={}:shortest=1,{}[out]", sources.len(), scale))
+            .arg(format!("{resized}{inputs}hstack=inputs={}:shortest=1,{filter},{scale}[out]", sources.len()))
             .args(["-map", "[out]"]);
     }
     // The recorder already sets cadence. Do not synthesize duplicate frames
@@ -169,18 +171,25 @@ exec ffmpeg -nostdin -v error -f lavfi -i "testsrc2=s=320x180:r=$rate:d=1" \
     -fps_mode passthrough -c:v rawvideo -pix_fmt yuv420p -f nut pipe:1
 "#).unwrap();
         std::fs::set_permissions(&recorder, std::fs::Permissions::from_mode(0o700)).unwrap();
-        for name in ["DP-1", "DP-2"] {
-            let source = Source {
-                id: format!("monitor:{name}"),
-                name: name.into(),
-                rect: Rect { x: 0, y: 0, width: 320, height: 180 },
-            };
+        let outputs = ["DP-1", "DP-2"].map(|name| Source {
+            id: format!("monitor:{name}"),
+            name: name.into(),
+            rect: Rect { x: 0, y: 0, width: 320, height: 180 },
+        });
+        for source in &outputs {
             let (mut command, _guard) =
-                command_with_recorder(&[&source], 160, 90, 60, recorder.to_str().unwrap()).unwrap();
+                command_with_recorder(&[source], 160, 90, 60, recorder.to_str().unwrap()).unwrap();
             let output = command.output().unwrap();
             assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-            assert_eq!(output.stdout.len(), 60 * 160 * 90 * 3 / 2, "{name}");
+            assert_eq!(output.stdout.len(), 60 * 160 * 90 * 3 / 2, "{}", source.name);
         }
+        // The individual clocks produce different timestamps even at the same target FPS.
+        let (mut command, _guard) = command_with_recorder(
+            &[&outputs[0], &outputs[1]], 160, 90, 60, recorder.to_str().unwrap(),
+        ).unwrap();
+        let output = command.output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert_eq!(output.stdout.len(), 60 * 160 * 90 * 3 / 2, "combined 144 Hz and 60 Hz");
     }
 
     #[test]
