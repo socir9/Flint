@@ -177,6 +177,10 @@ impl HistoryLayout {
         self.rows.len()
     }
 
+    pub(super) fn height(&self, index: usize) -> f32 {
+        self.rows[index].height() as f32
+    }
+
     pub(super) fn total_height(&self) -> f32 {
         to_ui_length(self.prefix(self.rows.len()))
     }

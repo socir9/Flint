@@ -496,6 +496,10 @@ export component ChatPanel inherits MotionEntrance {
     in property <[ChatMessage]> messages;
     in property <bool> history-virtual;
     in property <[ChatMessage]> history-rows;
+    in property <[length]> history-heights;
+    in property <length> history-adjustment;
+    in property <string> connected-peer;
+    callback return-to-call();
     in property <string> history-scope;
     pure callback history-action-valid(string,int) -> bool;
     function can-act-on-message(id: int) -> bool {
@@ -644,7 +648,7 @@ export component ChatPanel inherits MotionEntrance {
     }
     clipboard := ChatInput { width: 0px; height: 0px; visible: false; single-line: false; }
     contact-scroller := Flickable {
-        x: 20px; y: 32px; width: min(max(0px, chat-tools.x - 104px), contact-list.preferred-width); height: 76px;
+        x: 20px; y: 32px; width: min(max(0px, call-indicator.x - 104px), contact-list.preferred-width); height: 76px;
         mouse-drag-pan-enabled: true;
         content-width: contact-list.preferred-width; content-height: self.height;
         contact-list := HorizontalLayout {
@@ -665,6 +669,27 @@ export component ChatPanel inherits MotionEntrance {
         Image { x: 20px; y: 20px; width: 24px; height: 24px; source: @image-url("icons/plus.svg"); colorize: Theme.muted; }
         clicked => { root.request-add-friend(); }
     }
+    // Stay visible even when the peer is outside the scrolling contact list.
+    call-indicator := Action {
+        visible: root.connected-peer != "";
+        width: self.visible ? min(168px, max(96px, root.width - 380px), peer-name.preferred-width + 48px) : 0px;
+        height: 32px;
+        x: chat-tools.x - self.width - (self.visible ? 10px : 0px);
+        y: chat-tools.y + (chat-tools.height - self.height) / 2;
+        label: "Return to call with " + root.connected-peer;
+        border-radius: self.height / 2;
+        background: #20cc9a.with-alpha(self.hovered ? 0.18 : 0.10);
+        Image {
+            x: 12px; y: 9px; width: 14px; height: 14px;
+            source: @image-url("icons/phone.svg"); colorize: Theme.light ? #087657 : #20cc9a;
+        }
+        peer-name := Text {
+            x: 33px; width: max(0px, parent.width - 45px); height: parent.height;
+            text: root.connected-peer; color: Theme.text; font-size: 13px; font-weight: 600;
+            overflow: elide; vertical-alignment: center;
+        }
+        clicked => { root.return-to-call(); }
+    }
     chat-tools := HorizontalLayout {
         x: parent.width - self.width - 24px; y: contact-scroller.y + 14px;
         width: 80px; height: 36px; spacing: 8px;
@@ -674,6 +699,7 @@ export component ChatPanel inherits MotionEntrance {
     }
     history := ThemedScroll {
         smooth: !root.history-snap;
+        scroll-adjustment: root.history-adjustment;
         init => { root.report-history-viewport(); }
         changed viewport-width => { root.report-history-viewport(); }
         changed height => { root.report-history-viewport(); }
@@ -692,15 +718,20 @@ export component ChatPanel inherits MotionEntrance {
             // Match the width used to validate row measurements, including the scrollbar gutter.
             width: root.history-virtual ? history.width - (root.history-height > history.height ? history.scrollbar-gutter : 0px) : parent.width; height: self.preferred-height; spacing: 6px; padding-bottom: 12px;
             y: root.history-virtual ? root.history-top : 0px;
-            for message in (root.history-virtual ? (root.history-scope == root.active-id ? root.history-rows : []) : root.messages): Rectangle {
-                height: row.height + row.y;
+            for message[row-index] in (root.history-virtual ? (root.history-scope == root.active-id ? root.history-rows : []) : root.messages): Rectangle {
+                // Keep the last measured slot until the scroll anchor and row heights
+                // can be updated together. An arriving preview must not shift one frame.
+                property <length> measured-height: row.height + row.y;
+                property <length> slot: root.history-virtual && row-index < root.history-heights.length ? root.history-heights[row-index] : 0px;
+                height: self.slot > 0px ? self.slot : self.measured-height;
+                clip: self.slot > 0px && self.measured-height > self.slot;
                 function report-height() {
-                    if root.history-virtual { root.history-measured(root.active-id, message.id, self.width, self.height); }
+                    if root.history-virtual { root.history-measured(root.active-id, message.id, self.width, self.measured-height); }
                 }
                 // Reused delegates can keep the same size across IDs or a model refresh.
                 property <int> measured-id: message.id;
                 changed measured-id => { self.report-height(); }
-                changed height => { self.report-height(); }
+                changed measured-height => { self.report-height(); }
                 changed width => { self.report-height(); }
                 property <int> drag-signal: root.drag-revision;
                 changed drag-signal => {

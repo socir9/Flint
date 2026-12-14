@@ -928,3 +928,79 @@ fn inline_video_controls_follow_the_frame_and_handle_pointer_input() {
         assert!(expanded.get() && audio.get_playing());
     }
 }
+
+#[test]
+fn meetings_call_link_follows_the_peer_even_in_another_chat() {
+    use slint::platform::PointerEventButton;
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    let clock = Rc::new(Cell::new(1000));
+    slint::platform::set_platform(Box::new(Headless(
+        window.clone(), Rc::new(RefCell::new(String::new())), clock.clone(),
+    ))).unwrap();
+    let app = AppWindow::new().unwrap();
+    app.set_login_visible(false);
+    app.set_page(1);
+    app.set_chat_active_id("1".into());
+    app.set_chat_active_name("Mika".into());
+    app.set_profile_preview_name("Alex".into());
+    app.set_profile_initial("A".into());
+    app.set_chat_contacts(ModelRc::new(VecModel::from(
+        ["Mika", "Ren", "Kai", "Sam", "Noah"].iter().enumerate()
+            .map(|(i, name)| ChatContact {
+                id: (i+1).to_string().into(), name: (*name).into(),
+                presence: "online".into(), ..Default::default()
+            }).collect::<Vec<_>>(),
+    )));
+    app.set_chat_messages(ModelRc::new(VecModel::from(vec![ChatMessage {
+        id: 1, body: "See you tomorrow!".into(), author: "Mika".into(),
+        time: "15:10".into(), ..Default::default()
+    }])));
+    app.set_call_peer(ChatContact { id: "5".into(), name: "Noah".into(), ..Default::default() });
+    app.set_call_active(true);
+    app.show().unwrap();
+    let render = |width: usize| {
+        window.set_size(slint::LogicalSize::new(width as f32, 560.0));
+        let mut pixels = vec![slint::Rgb8Pixel::default(); width * 560];
+        for _ in 0..4 {
+            clock.set(clock.get() + 150);
+            slint::platform::update_timers_and_animations();
+            window.request_redraw();
+            window.draw_if_needed(|renderer| { renderer.render(&mut pixels, width); });
+        }
+        pixels
+    };
+    let phone = |width: usize, pixels: &[slint::Rgb8Pixel]| {
+        (56..72).flat_map(|y| (width-280..width-115).map(move |x| (x,y)))
+            .filter(|&(x,y)| {
+                let p = pixels[y * width + x];
+                p.r < 80 && p.g > 145 && p.b > 90
+            }).map(|(x,_)| x).collect::<Vec<_>>()
+    };
+    assert!(phone(720, &render(720)).is_empty(), "still ringing");
+    app.set_call_connected(true);
+    for width in [1000, 720] {
+        let pixels = render(width);
+        let icon = phone(width, &pixels);
+        assert!(icon.len() > 15, "missing call indicator at {width}");
+        if let Some(dir) = std::env::var_os("FLINT_CHAT_SCREENSHOT_DIR") {
+            std::fs::create_dir_all(&dir).unwrap();
+            let bytes = pixels.iter().flat_map(|p| [p.r, p.g, p.b]).collect();
+            image::RgbImage::from_raw(width as u32, 560, bytes).unwrap()
+                .save(std::path::Path::new(&dir).join(format!("meetings-{width}.png"))).unwrap();
+        }
+    }
+    app.set_call_peer(ChatContact {
+        id: "5".into(), name: "Noah with a very long display name".into(), ..Default::default()
+    });
+    let x = phone(720, &render(720))[0];
+    let position = slint::LogicalPosition::new(x as f32, 64.);
+    let button = PointerEventButton::Left;
+    app.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+    app.window().dispatch_event(WindowEvent::PointerReleased { position, button });
+    assert_eq!(app.get_page(), 0);
+    assert_eq!(app.get_chat_active_id(), "1");
+    assert!(app.get_call_connected());
+    app.set_page(1);
+    app.set_call_active(false);
+    assert!(phone(720, &render(720)).is_empty(), "stale call indicator");
+}
