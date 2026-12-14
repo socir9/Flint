@@ -10,9 +10,10 @@ Status: 2026-07-13, integration release-readiness candidate.
 - Docker Scout reports 0 critical/2 high Alpine SQLite findings in the production API and 1
   critical/2 high Debian Perl findings in the build-only client E2E image. All five remaining
   findings currently report no fixed distro package; none is waived.
-- The proprietary OrbitChat license is declared, but the pinned MinIO server/client (AGPL-3.0) and
-  Redis 8 (RSALv2/SSPLv1/AGPLv3 choice) still require documented legal approval, replacement, or a
-  commercial license before a proprietary release. See `THIRD_PARTY_NOTICES.md`.
+- The project is licensed under AGPL-3.0, matching the pinned MinIO server/client (AGPL-3.0). Redis 8
+  (RSALv2/SSPLv1/AGPLv3 choice) still needs a documented license choice, replacement, or commercial
+  terms, and the remaining third-party obligations need a compliance record. See
+  `THIRD_PARTY_NOTICES.md` and `LICENSING_ARCHITECTURE.md`.
 - Development Windows installers are unsigned. A reviewer-gated, trusted-ref release signing path
   is implemented, but no production certificate or SmartScreen reputation exists and the signed
   path has not run.

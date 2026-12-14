@@ -2,8 +2,9 @@
 
 # Third-party notices and license inventory
 
-Inventory date: 2026-07-13. OrbitChat is **Proprietary — All Rights Reserved**, but that project
-license does not replace or restrict the licenses of third-party software.
+Inventory date: 2026-07-13; license-transition refresh 2026-12-14. Flint (formerly OrbitChat) is
+licensed under the **GNU Affero General Public License v3 (AGPL-3.0)**; that project license does
+not replace or restrict the licenses of third-party software.
 
 Targeted refresh (2026-09-08): the js-yaml, brace-expansion, undici, tar and aiohttp
 rows were re-derived from the current lockfiles and installed Python distribution
@@ -16,10 +17,9 @@ artifacts.
 
 ## Release-blocking review findings
 
-- `minio/minio` and `minio/mc` are governed by AGPL-3.0. The project currently starts the pinned
-  upstream containers without source modification, but a proprietary distribution or hosted
-  service still requires documented legal approval, replacement with a compatible service, or an
-  appropriate commercial license.
+- `minio/minio` and `minio/mc` are governed by AGPL-3.0, the same license family as this project.
+  They run as separate, unmodified upstream containers; their notices and corresponding-source
+  offer obligations must still be preserved in any distribution.
 - Redis 8 is offered under a choice of RSALv2, SSPLv1, or AGPLv3. The project must record the chosen
   license and compliance path, replace Redis with a reviewed compatible implementation, or obtain
   suitable commercial terms before release.

@@ -2,6 +2,8 @@
 name = "flint-android"
 version = "0.2.30"
 edition = "2021"
+publish = false
+license-file = "../../LICENSE"
 build = "build.rs"
 autobins = false
 autoexamples = false

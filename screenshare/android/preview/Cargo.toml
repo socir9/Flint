@@ -2,6 +2,8 @@
 name = "flint-mobile-layout-check"
 version = "0.2.2"
 edition = "2021"
+publish = false
+license-file = "../../../LICENSE"
 default-run = "flint-mobile-layout-check"
 build = "build.rs"
 [workspace]

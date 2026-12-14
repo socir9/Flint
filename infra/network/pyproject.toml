@@ -6,6 +6,10 @@ build-backend = "hatchling.build"
 name = "orbitchat-network-config"
 version = "0.1.0"
 description = "Static OrbitChat production port validation and config rendering"
+license = "AGPL-3.0-only"
+classifiers = [
+  "License :: OSI Approved :: GNU Affero General Public License v3",
+]
 requires-python = ">=3.12,<3.13"
 dependencies = ["PyYAML>=6,<7"]
 
