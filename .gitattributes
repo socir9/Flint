@@ -1,2 +1,12 @@
 * text=auto eol=lf
 *.ps1 text eol=crlf
+
+# GitHub Linguist language detection
+*.rs linguist-language=Rust linguist-detectable
+*.kt linguist-language=Kotlin linguist-detectable
+*.java linguist-language=Java linguist-detectable
+*.py linguist-language=Python linguist-detectable
+*.slint linguist-language=Slint linguist-detectable
+
+# Exclude generated artifacts from language statistics
+artifacts/** linguist-generated=true
