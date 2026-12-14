@@ -228,47 +228,34 @@ impl UpdateChecker for NativeChecker {
             .map_err(|_| "Update state is unavailable")?
             .take()
             .ok_or("Scan and verify an update before installing it.")?;
-        let mut prepare = self.command(
-            if cfg!(windows) {
-                "prepare-windows"
-            } else {
-                "prepare-arch"
-            },
-            true,
-        )?;
-        prepare.arg(stage.id.to_string());
-        if cfg!(windows) {
-            prepare.arg(&self.install);
+        let mut restart = if cfg!(windows) {
+            // Keep the prepared transaction in the verifier until handoff.
+            // The independent apply process still opens and verifies it afresh.
+            let mut command = self.command("handoff-staged-windows", true)?;
+            command.arg(stage.id.to_string()).arg(&self.install);
+            command
         } else {
-            prepare.arg(
-                stage
-                    .rollback
-                    .ok_or("A verified Linux rollback package is required.")?
-                    .to_string(),
-            );
-        }
-        prepare.arg(std::process::id().to_string());
-        #[cfg(target_os = "linux")]
-        prepare.arg(&self.profile_name);
-        let reply = self.reply(&mut prepare)?;
-        if reply["status"] != "prepared" {
-            return Err("Update installation was not prepared.".into());
-        }
-        let transaction = reply["transaction"]
-            .as_str()
-            .ok_or("Missing update transaction")?;
-        let mut restart = self.command(
-            if cfg!(windows) {
-                "handoff-prepared-windows"
-            } else {
-                "handoff-prepared-arch"
-            },
-            true,
-        )?;
-        restart.arg(transaction);
-        if cfg!(windows) {
-            restart.arg(&self.install);
-        }
+            let mut prepare = self.command("prepare-arch", true)?;
+            let rollback = stage
+                .rollback
+                .ok_or("A verified Linux rollback package is required.")?;
+            prepare
+                .arg(stage.id.to_string())
+                .arg(rollback.to_string())
+                .arg(std::process::id().to_string());
+            #[cfg(target_os = "linux")]
+            prepare.arg(&self.profile_name);
+            let reply = self.reply(&mut prepare)?;
+            if reply["status"] != "prepared" {
+                return Err("Update installation was not prepared.".into());
+            }
+            let transaction = reply["transaction"]
+                .as_str()
+                .ok_or("Missing update transaction")?;
+            let mut command = self.command("handoff-prepared-arch", true)?;
+            command.arg(transaction);
+            command
+        };
         restart.arg(std::process::id().to_string());
         #[cfg(target_os = "linux")]
         restart.arg(&self.profile_name);
@@ -383,7 +370,7 @@ pub fn setup_with_activity_guard(
     };
     let mut runtime = setup_with_checker_and_activity_guard(app, checker, activity);
     // Give the first window time to paint. Verification runs off the UI thread.
-    let first_check = Duration::from_secs(if cfg!(windows) { 2 } else { 25 });
+    let first_check = Duration::from_secs(2);
     for (mode, delay) in [
         (slint::TimerMode::SingleShot, first_check),
         (slint::TimerMode::Repeated, Duration::from_secs(6 * 60 * 60)),

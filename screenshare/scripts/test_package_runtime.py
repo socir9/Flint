@@ -6,11 +6,40 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 SCRIPT = Path(__file__).with_name("package-runtime.py")
 
 class WindowsPackageTests(unittest.TestCase):
+    def test_dependency_notices_keep_contents_and_inventory_on_both_platforms(self):
+        spec = importlib.util.spec_from_file_location("package_runtime", SCRIPT)
+        module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "crate"
+            source.mkdir()
+            text = b"upstream notice\r\n"
+            (source / "LICENSE").write_bytes(text)
+            metadata = {"packages": [{"name": "sample", "version": "1.0", "license": "MIT",
+                                      "manifest_path": str(source / "Cargo.toml"), "license_file": "LICENSE"}]}
+            with patch.object(module.subprocess, "check_output", return_value=json.dumps(metadata)):
+                for windows in (True, False):
+                    stage = root / ("windows" if windows else "arch")
+                    stage.mkdir()
+                    module.notices(stage, "Cargo.toml", windows=windows)
+                    folder = stage / "licenses"
+                    entry = "sample-1.0/LICENSE"
+                    self.assertEqual(json.loads((folder / "inventory.json").read_text())[0]["files"], ["LICENSE"])
+                    self.assertTrue((folder / "ui/Inter-OFL.txt").is_file())
+                    if windows:
+                        self.assertFalse((folder / entry).exists())
+                        with zipfile.ZipFile(folder / "dependencies.zip") as notices:
+                            self.assertEqual(notices.namelist(), [entry])
+                            self.assertEqual(notices.read(entry), text)
+                    else:
+                        self.assertEqual((folder / entry).read_bytes(), text)
+
     def fixture(self, root):
         stage = root / "runtime"
         stage.mkdir()

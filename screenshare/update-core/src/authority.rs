@@ -15,6 +15,10 @@ pub fn verify_windows_download(staged: &crate::download::Staged) -> Result<()> {
         io::{Read, Write},
         os::windows::io::AsRawHandle,
     };
+    // Keep the same read-only, write/delete-denying handle across both passes.
+    let mut package = staged.open_verified_package()?;
+    let inventory =
+        crate::archive::inspect(&mut package, crate::manifest::Distribution::WindowsZip)?;
     let public = config::public()?;
     if public.profile == Profile::Fixture {
         return Ok(());
@@ -23,15 +27,12 @@ pub fn verify_windows_download(staged: &crate::download::Staged) -> Result<()> {
         .windows_publisher
         .as_ref()
         .ok_or_else(|| Error::new("authority", "No Windows publisher policy"))?;
-    // Keep the same read-only, write/delete-denying handle across both passes.
-    let mut package = staged.open_verified_package()?;
-    let inventory =
-        crate::archive::inspect(&mut package, crate::manifest::Distribution::WindowsZip)?;
     std::io::Seek::rewind(&mut package)?;
-    let directory =
-        crate::fs::create_dir(&staged.dir, &format!("authority-{}", uuid::Uuid::new_v4()))?;
+    let scratch = format!("authority-{}", uuid::Uuid::new_v4());
+    let directory = crate::fs::create_dir(&staged.dir, &scratch)?;
     let mut archive =
         zip::ZipArchive::new(package).map_err(|_| Error::new("archive", "Invalid Windows ZIP"))?;
+    let mut pinned = Vec::with_capacity(2);
     for name in ["orbitchat.exe", "orbitchat-update.exe"] {
         let mut entry = archive
             .by_name(name)
@@ -92,9 +93,36 @@ pub fn verify_windows_download(staged: &crate::download::Staged) -> Result<()> {
             String::from_utf16(&path[..length])
                 .map_err(|_| Error::new("authority", "Invalid staged path"))?,
         );
-        verify_windows_file_for_profile(&path, policy, public.profile)?;
+        pinned.push((path, file));
     }
+    verify_pair(&pinned[0].0, &pinned[1].0, policy, public.profile)?;
+    // A repeat check must not accumulate another pair of large executables.
+    // Clean only this successful verifier's scratch files, never the package.
+    drop(pinned);
+    for name in ["orbitchat.exe", "orbitchat-update.exe"] {
+        let _ = directory.remove_file(name);
+    }
+    drop(directory);
+    let _ = staged.dir.remove_dir(&scratch);
     Ok(())
+}
+
+#[cfg(windows)]
+fn verify_pair(
+    app: &Path,
+    helper: &Path,
+    policy: &WindowsPublisher,
+    profile: Profile,
+) -> Result<()> {
+    std::thread::scope(|scope| {
+        let check = |file: &Path| verify_windows_file_for_profile(file, policy, profile);
+        let worker = std::thread::Builder::new().spawn_scoped(scope, move || check(app))?;
+        let helper_result = check(helper);
+        worker
+            .join()
+            .map_err(|_| Error::new("authority", "Application verifier failed"))??;
+        helper_result
+    })
 }
 
 pub fn verify_windows_package(root: &Path) -> Result<()> {
@@ -127,17 +155,7 @@ pub fn verify_windows_package(root: &Path) -> Result<()> {
                 };
                 let _app = pin(&app)?;
                 let _helper = pin(&helper)?;
-                std::thread::scope(|scope| {
-                    let check =
-                        |file: &Path| verify_windows_file_for_profile(file, policy, config.profile);
-                    let worker =
-                        std::thread::Builder::new().spawn_scoped(scope, move || check(&app))?;
-                    let helper_result = check(&helper);
-                    worker
-                        .join()
-                        .map_err(|_| Error::new("authority", "Application verifier failed"))??;
-                    helper_result
-                })
+                verify_pair(&app, &helper, policy, config.profile)
             }
             #[cfg(not(windows))]
             verify_windows_file_for_profile(&root.join("orbitchat.exe"), policy, config.profile)

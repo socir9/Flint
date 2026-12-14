@@ -919,7 +919,29 @@ impl PortableTransaction {
         }
         Ok(report)
     }
+    /// Keep the verified package open across recovery and preparation. On
+    /// Windows this handle denies writers and deletion until the copy is done.
+    pub fn prepare_from_store(
+        store: &crate::store::Store,
+        id: Uuid,
+        install: &Path,
+        trust: &Trust,
+    ) -> Result<Self> {
+        let (staged, source) = store.staged_inner(id, trust, chrono::Utc::now(), true)?;
+        Self::recover_for_install(install, trust)?;
+        Self::prepare_open(&staged, source, install, trust)
+    }
+
     pub fn prepare(staged: &Staged, install: &Path, trust: &Trust) -> Result<Self> {
+        Self::prepare_open(staged, staged.open_verified_package()?, install, trust)
+    }
+
+    fn prepare_open(
+        staged: &Staged,
+        mut source: std::fs::File,
+        install: &Path,
+        trust: &Trust,
+    ) -> Result<Self> {
         if staged.distribution != Distribution::WindowsZip {
             return Err(Error::new(
                 "distribution",
@@ -952,7 +974,6 @@ impl PortableTransaction {
         let name = format!(".orbitchat-update-{}", Uuid::new_v4());
         let dir = fs::create_dir(&parent, &name)?;
         fs::atomic_write(&dir, "manifest.json", release.envelope())?;
-        let mut source = staged.open_verified_package()?;
         let mut target = dir
             .open_with(
                 "package",
@@ -1202,15 +1223,25 @@ impl PortableTransaction {
             "schema":1,"pid":std::process::id(),"nonce":nonce,"version":version,"update_trust_identity":identity
         })).map_err(|e| Error::new("startup", e.to_string()))?)?;
         #[cfg(windows)]
-        if let Err(error) = Self::launch_metadata_worker(path, &target, &dir) {
-            let _ = fs::atomic_write(
-                &dir,
-                "metadata-sync.json",
-                &serde_json::to_vec(
-                    &serde_json::json!({"status":"worker-not-started","code":error.code}),
-                )
-                .unwrap(),
-            );
+        {
+            // Confirm startup synchronously. Optional metadata repair includes
+            // OS signature checks and must not block the first UI event.
+            let path = path.to_owned();
+            let worker = std::thread::Builder::new().spawn(move || {
+                if let Err(error) = Self::launch_metadata_worker(&path, &target, &dir) {
+                    let _ = fs::atomic_write(
+                        &dir,
+                        "metadata-sync.json",
+                        &serde_json::to_vec(
+                            &serde_json::json!({"status":"worker-not-started","code":error.code}),
+                        )
+                        .unwrap(),
+                    );
+                }
+            });
+            if worker.is_err() {
+                eprintln!("Could not start installation metadata reconciliation");
+            }
         }
         Ok(())
     }
@@ -1372,11 +1403,11 @@ impl PortableTransaction {
             chrono::Utc::now(),
         )?;
         let current = self.parent.open_dir_nofollow(&self.journal.install_name)?;
-        let current_marker = marker(&current)?;
+        let (current_marker, current_inventory) = checked_snapshot(&current)?;
         if store.observe(&current_marker.version, &release)? != manifest::Availability::Available {
             return Err(Error::new("unavailable", "Update is no longer eligible"));
         }
-        if !matches(&current, &self.journal.previous)?
+        if content(&current_inventory) != content(&self.journal.previous)
             || !matches(&self.dir.open_dir_nofollow("new")?, &self.new_inventory)?
         {
             return Err(Error::new(

@@ -387,6 +387,17 @@ async fn rollback_progress_retains_exact_version_and_observed_floor_guards() {
     .expect("controlled rollback download stalled")
     .unwrap();
     assert_completed_progress(&samples.lock().unwrap(), bytes.len() as u64);
+    let cached = store
+        .download_rollback_with_progress(
+            &installed,
+            &rollback,
+            &trust(&server.source),
+            &CancellationToken::new(),
+            &|_| panic!("rollback package already present"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(cached.id, staged.id);
     assert_eq!(store.floor().unwrap().unwrap(), "0.3.0".parse().unwrap());
     assert!(
         store
@@ -404,6 +415,61 @@ async fn rollback_progress_retains_exact_version_and_observed_floor_guards() {
             .is_ok()
     );
 }
+#[tokio::test]
+async fn repeat_scan_reuses_only_an_intact_package_for_the_exact_signed_manifest() {
+    let (source, task) = server("valid").await;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("updates");
+    let store = Store::open(&root).unwrap();
+    let current = "0.1.0".parse().unwrap();
+    let release = current_release(&source);
+    let trust = trust(&source);
+    let cancel = CancellationToken::new();
+    let fetch = || {
+        store.download(
+            &current,
+            &release,
+            Distribution::WindowsZip,
+            &trust,
+            &cancel,
+        )
+    };
+    let first = fetch().await.unwrap().id;
+    let repeat = store
+        .download_with_progress(
+            &current,
+            &release,
+            Distribution::WindowsZip,
+            &trust,
+            &cancel,
+            &|_| panic!("second scan must not transfer the package"),
+        )
+        .await
+        .unwrap()
+        .id;
+    assert_eq!(repeat, first);
+    let file = root.join(first.to_string()).join("package");
+    std::fs::write(&file, b"BAD").unwrap();
+    let retry = fetch().await.unwrap().id;
+    assert_ne!(retry, first);
+    assert_eq!(std::fs::read(file).unwrap(), b"BAD");
+    let changed = progress_release(&source, b"zip", Distribution::WindowsZip, "0.2.1");
+    let updated = store
+        .download(
+            &current,
+            &changed,
+            Distribution::WindowsZip,
+            &trust,
+            &cancel,
+        )
+        .await
+        .unwrap()
+        .id;
+    assert_ne!(updated, retry);
+    assert!(matches!(fetch().await, Err(e) if e.code == "downgrade"));
+    task.abort();
+}
+
 #[tokio::test]
 async fn real_http_download_and_recovery_revalidate_hashes() {
     let (source, task) = server("valid").await;

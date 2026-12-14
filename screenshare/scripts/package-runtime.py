@@ -62,13 +62,15 @@ def build_info(binary):
         raise ValueError("Build identity exceeds its bound")
     return json.loads(completed.stdout)
 
-def notices(stage, manifest):
-    metadata = json.loads(subprocess.check_output(["cargo", "metadata", "--manifest-path", str(manifest), "--locked", "--format-version=1"], text=True, encoding="utf-8"))
+def dependency_notices(folder, packages, archive=None):
     inventory = []
-    for package in metadata["packages"]:
+    seen = set()
+    for package in packages:
         source = Path(package["manifest_path"]).parent
-        destination = stage / "licenses" / (package["name"] + "-" + package["version"])
-        destination.mkdir(parents=True)
+        name = package["name"] + "-" + package["version"]
+        if name in seen:
+            raise ValueError("Duplicate dependency notice directory")
+        seen.add(name)
         candidates = [p for p in source.iterdir() if p.is_file() and p.name.lower().startswith(("license", "copying", "notice", "copyright"))]
         candidates += [p for p in (source / "LICENSES").glob("*") if p.is_file()]
         declared = package.get("license_file")
@@ -78,10 +80,28 @@ def notices(stage, manifest):
                 path = source / path
             if path.is_file():
                 candidates.append(path)
-        for file in candidates:
-            shutil.copy2(file, destination / file.name)
-        inventory.append({"name":package["name"], "version":package["version"], "license":package.get("license"), "files":sorted(p.name for p in destination.iterdir())})
-    (stage / "licenses/inventory.json").write_text(json.dumps(inventory, indent=2), encoding="utf-8")
+        # A declared license file can also match the filename scan.
+        notices = {file.name: file for file in candidates}
+        if archive is None:
+            (folder / name).mkdir()
+        for filename, file in sorted(notices.items()):
+            if archive is None:
+                shutil.copy2(file, folder / name / filename)
+            else:
+                archive.write(file, name + "/" + filename)
+        inventory.append({"name":package["name"], "version":package["version"], "license":package.get("license"), "files":sorted(notices)})
+    (folder / "inventory.json").write_text(json.dumps(inventory, indent=2), encoding="utf-8")
+
+def notices(stage, manifest, *, windows):
+    metadata = json.loads(subprocess.check_output(["cargo", "metadata", "--manifest-path", str(manifest), "--locked", "--format-version=1"], text=True, encoding="utf-8"))
+    folder = stage / "licenses"
+    folder.mkdir(exist_ok=True)
+    if windows:
+        # The updater can verify and sync one file instead of thousands of small files.
+        with zipfile.ZipFile(folder / "dependencies.zip", "x", zipfile.ZIP_DEFLATED, strict_timestamps=False) as archive:
+            dependency_notices(folder, metadata["packages"], archive)
+    else:
+        dependency_notices(folder, metadata["packages"])
     ui_notices = stage / "licenses/ui"
     ui_notices.mkdir()
     shutil.copy2(ROOT / "ui/emoji-LICENSE.txt", ui_notices / "emoji-catalog-LICENSE.txt")
@@ -139,7 +159,7 @@ def stage_runtime(binary, helper, output, manifest, runtime_directory=None, wind
     identity = {"application":build_info(output / app_name), "helper":build_info(output / helper_name)}
     version = identity_check(identity)
     (output / "build-identity.json").write_text(json.dumps(identity, indent=2), encoding="utf-8")
-    notices(output, manifest)
+    notices(output, manifest, windows=windows)
     for asset in ("ring.mp3", "busy.mp3", "notification-sound.mp3"):
         if (ROOT / asset).is_file():
             shutil.copy2(ROOT / asset, output / asset)
