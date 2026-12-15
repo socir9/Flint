@@ -177,6 +177,54 @@ fn desktop_selection_copies_message_text_in_conversation_order() {
 }
 
 #[test]
+fn links_open_only_the_clicked_address_and_allow_dragging() {
+    use slint::platform::PointerEventButton::{Left, Right};
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    let clock = Rc::new(Cell::new(1000));
+    slint::platform::set_platform(Box::new(Headless(
+        window.clone(), Rc::new(RefCell::new(String::new())), clock.clone(),
+    ))).unwrap();
+    let app = AppWindow::new().unwrap();
+    message_selection::setup(&app);
+    history_window::setup(&app);
+    let opened = Rc::new(RefCell::new(Vec::new()));
+    let sink = opened.clone();
+    app.global::<ChatSelection>().on_open_link(move |s| sink.borrow_mut().push(s.to_string()));
+    window.set_size(slint::LogicalSize::new(1100.0, 740.0));
+    app.set_login_visible(false);
+    app.set_page(1);
+    app.set_chat_active_id("one".into());
+    app.set_chat_messages(ModelRc::new(VecModel::from(vec![ChatMessage {
+        id: 1, body: "Hej (https://example.org/a). http://example.net".into(), ..Default::default()
+    }])));
+    app.show().unwrap();
+    let pump = || {
+        clock.set(clock.get() + 16);
+        slint::platform::update_timers_and_animations();
+        row_background(&window);
+    };
+    for _ in 0..5 { pump(); }
+    let gesture = |from, to, button| {
+        let position = slint::LogicalPosition::new(from, 165.);
+        app.window().dispatch_event(WindowEvent::PointerMoved { position });
+        app.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+        let position = slint::LogicalPosition::new(to, 165.);
+        app.window().dispatch_event(WindowEvent::PointerMoved { position });
+        pump();
+        app.window().dispatch_event(WindowEvent::PointerReleased { position, button });
+        pump();
+    };
+    gesture(339., 339., Left);
+    gesture(410., 410., Left);
+    gesture(595., 595., Left);
+    assert_eq!(&*opened.borrow(), &["https://example.org/a", "http://example.net"]);
+    gesture(410., 470., Left);
+    assert!(!app.global::<ChatSelection>().invoke_range_text().is_empty());
+    gesture(410., 410., Right);
+    assert_eq!(opened.borrow().len(), 2);
+}
+
+#[test]
 fn receipt_sits_at_the_far_right_edge_without_read_text() {
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     let clock = Rc::new(Cell::new(1000));

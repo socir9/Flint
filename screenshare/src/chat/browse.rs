@@ -113,21 +113,7 @@ pub(super) fn search_loaded(backend: &(impl ChatBackend + ?Sized), query: Query)
     receiver
 }
 
-pub(crate) fn shared_links(text: &str) -> impl Iterator<Item = &str> {
-    text.split_whitespace()
-        .map(|part| {
-            part.trim_matches(|c| {
-                matches!(
-                    c,
-                    '<' | '>' | '(' | ')' | '[' | ']' | '"' | '\'' | '.' | ',' | '…'
-                )
-            })
-        })
-        .filter(|part| {
-            url::Url::parse(part)
-                .is_ok_and(|url| matches!(url.scheme(), "https" | "http") && url.has_host())
-        })
-}
+pub(crate) use screenshare::web_links::shared_links;
 
 struct Jump {
     scope: String,

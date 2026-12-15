@@ -20,7 +20,13 @@ pub(crate) fn setup(app: &AppWindow, hub: Arc<backend::Hub>) {
         let mut last_rtc: Option<Weak<Rtc>> = None;
         let weak = weak.clone();
         let hub = hub.clone();
-        timer.start(TimerMode::Repeated, Duration::from_millis(16), move || {
+        // The desktop can receive 120 fps. Only update the image for a new frame.
+        let period = if cfg!(target_os = "android") {
+            Duration::from_millis(16)
+        } else {
+            Duration::from_secs_f64(1.0 / 120.0)
+        };
+        timer.start(TimerMode::Repeated, period, move || {
             let Some(app) = weak.upgrade() else { return };
             let rtc = hub.rtc();
             let current = rtc.as_ref().map(Arc::downgrade);

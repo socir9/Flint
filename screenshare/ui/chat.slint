@@ -158,8 +158,12 @@ component AttachmentCard inherits Rectangle {
 }
 
 export struct ChatTextSpan { anchor: int, focus: int, active: bool }
+export struct ChatLink { address: string, left: length, top: length, width: length, height: length }
 
 export global ChatSelection {
+    pure callback may-have-links(string) -> bool;
+    callback links(int, string, length, length) -> [ChatLink];
+    callback open-link(string);
     in-out property <int> text-revision;
     pure callback span(int, int) -> ChatTextSpan;
     callback text-offset(int, length, length, length, length) -> int;
@@ -316,6 +320,21 @@ export component MessageRow inherits Rectangle {
             }
         }
         text-pointer := TouchArea {
+            private property <[ChatLink]> links;
+            private property <string> content: root.message.body;
+            private property <bool> needs-layout: true;
+            changed content => { self.links = []; self.needs-layout = true; }
+            changed width => { self.needs-layout = true; }
+            changed height => { self.needs-layout = true; }
+            Timer {
+                interval: 1ms;
+                running: text-pointer.needs-layout && ChatSelection.may-have-links(text-pointer.content);
+                triggered => {
+                    text-pointer.needs-layout = false;
+                    text-pointer.links = ChatSelection.links(root.message.id, root.message.body,
+                        body.absolute-position.x, body.absolute-position.y);
+                }
+            }
             x: root.plain-message ? 0px : 16px; y: root.plain-message ? 2px : 12px;
             width: body.width; height: body.height;
             mouse-cursor: text;
@@ -345,6 +364,36 @@ export component MessageRow inherits Rectangle {
                     let result = root.selection-key(event);
                     if result == accept && event.text == Key.Escape { self.clear-selection(); }
                     result
+                }
+            }
+            for link in text-pointer.links: TouchArea {
+                x: link.left; y: link.top; width: link.width; height: link.height;
+                mouse-cursor: pointer;
+                accessible-role: button;
+                accessible-label: link.address;
+                accessible-action-default => { ChatSelection.open-link(link.address); }
+                private property <bool> selecting;
+                private property <int> anchor;
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.down && event.button == PointerEventButton.right { options.show(); }
+                    if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                        self.selecting = false;
+                        root.end-text-selection(root.message.id);
+                        body.focus();
+                        self.anchor = root.text-offset(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                        body.set-selection-offsets(self.anchor, self.anchor);
+                    }
+                }
+                moved => {
+                    if self.pressed && (self.selecting || abs(self.mouse-x - self.pressed-x) > 3px || abs(self.mouse-y - self.pressed-y) > 3px) {
+                        self.selecting = true;
+                        root.drag-selection(root.message.id, self.anchor, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                    }
+                }
+                clicked => { if !self.selecting { ChatSelection.open-link(link.address); } }
+                Rectangle {
+                    y: parent.height - 1px; height: 1px; width: parent.width;
+                    background: parent.has-hover ? Theme.text : Theme.accent;
                 }
             }
         }

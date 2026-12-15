@@ -12,7 +12,7 @@ import "fonts/FlintUI-Regular.ttf";
 import "fonts/FlintUI-Medium.ttf";
 import "fonts/FlintUI-SemiBold.ttf";
 import { TimedNotice, Theme, Action, NavItem, ThemeChoice, ThemedScroll, DeviceCard, MotionEntrance, MotionBackdrop } from "widgets.slint";
-import { ChatPanel, ChatContact, ChatMessage, ChatAttachment, ChatReaction, AddFriendDialog, FriendRequestsDialog, FileDropRegion, ChatSelection, ChatTextSpan } from "chat.slint";
+import { ChatPanel, ChatContact, ChatMessage, ChatAttachment, ChatReaction, AddFriendDialog, FriendRequestsDialog, FileDropRegion, ChatSelection, ChatTextSpan, ChatLink } from "chat.slint";
 import { ProfilePage, ProfilePill, ProfileAccountDialog, ProfileColorDialog, ProfileRendering } from "profile.slint";
 import { CallingScreen } from "calling.slint";
 import { StartCallDialog } from "call.slint";
@@ -21,7 +21,7 @@ import { SettingsToggle, SettingsVolume, SettingsSound, SettingsProcessing } fro
 import { UpdatesPage } from "updates.slint";
 import { LoginPage, RegisterPage } from "login.slint";
 import { EmojiPicker, EmojiEntry } from "emoji.slint";
-export { ChatBrowseItem, SidebarImage, CustomTheme, Theme, ChatAudio, EmojiPicker, EmojiEntry, ProfileRendering, ChatSelection, ChatTextSpan }
+export { ChatBrowseItem, SidebarImage, CustomTheme, Theme, ChatAudio, EmojiPicker, EmojiEntry, ProfileRendering, ChatSelection, ChatTextSpan, ChatLink }
 
 export component AppWindow inherits Window {
     // Server adapter ABI; presentation follows the supplied Flint source.
