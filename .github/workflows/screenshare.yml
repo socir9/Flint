@@ -31,7 +31,7 @@ jobs:
         run: rustup toolchain install 1.98.0 --profile minimal
       - name: Linux native test dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y build-essential clang pkg-config libdbus-1-dev libglib2.0-dev libxkbcommon-dev libxcb1-dev libfontconfig1-dev qt6-base-dev qt6-wayland ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y build-essential clang pkg-config libdbus-1-dev libglib2.0-dev libxkbcommon-dev libxcb1-dev libfontconfig1-dev qt6-base-dev qt6-wayland libgbm-dev ffmpeg
       - name: Windows synthetic media dependency
         if: runner.os == 'Windows'
         run: choco install ffmpeg --version=8.1.0 --yes --no-progress
@@ -119,7 +119,7 @@ jobs:
           echo 'deb [signed-by=/usr/share/keyrings/orbitchat-llvm.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main' |
             sudo tee /etc/apt/sources.list.d/orbitchat-llvm.list >/dev/null
           sudo apt-get update
-          sudo apt-get install -y build-essential clang-21 pkg-config libdbus-1-dev libglib2.0-dev libxkbcommon-dev libxcb1-dev libfontconfig1-dev qt6-base-dev qt6-wayland ffmpeg
+          sudo apt-get install -y build-essential clang-21 pkg-config libdbus-1-dev libglib2.0-dev libxkbcommon-dev libxcb1-dev libfontconfig1-dev qt6-base-dev qt6-wayland libgbm-dev ffmpeg
           clang++-21 --version
       - name: Windows synthetic media dependency
         if: runner.os == 'Windows'

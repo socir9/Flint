@@ -1,6 +1,6 @@
 //! Pace screencopy requests, before the compositor reads back any pixels.
 //! A filter on wf-recorder's output only reduces work downstream of that copy.
-use super::{connect, Displays};
+use super::{connect, dma, Displays};
 use std::{
     fs::File,
     io::Write,
@@ -35,6 +35,8 @@ delegate_noop!(Displays: ignore WlBuffer);
 #[derive(Default)]
 pub(super) struct Frame {
     layout: Option<(Format, u32, u32, u32)>,
+    dma_layout: Option<(u32, u32, u32)>,
+    described: bool,
     ready: bool,
     failed: bool,
     inverted: bool,
@@ -59,6 +61,12 @@ impl Dispatch<CopyFrame, ()> for Displays {
                 state.frame.layout = Some((format, width, height, stride));
             }
             Event::Buffer { .. } => state.frame.failed = true,
+            Event::LinuxDmabuf {
+                format,
+                width,
+                height,
+            } => state.frame.dma_layout = Some((format, width, height)),
+            Event::BufferDone => state.frame.described = true,
             Event::Flags {
                 flags: WEnum::Value(flags),
             } => state.frame.inverted = flags.contains(Flags::YInvert),
@@ -93,6 +101,15 @@ fn dispatch(
     state: &mut Displays,
     stream: &UnixStream,
 ) -> Option<()> {
+    dispatch_for(queue, state, stream.as_raw_fd(), Duration::from_secs(8))
+}
+
+pub(super) fn dispatch_for(
+    queue: &mut EventQueue<Displays>,
+    state: &mut Displays,
+    cancel_fd: i32,
+    timeout: Duration,
+) -> Option<()> {
     queue.flush().ok()?;
     if let Some(read) = queue.prepare_read() {
         let mut fds = [
@@ -102,13 +119,13 @@ fn dispatch(
                 revents: 0,
             },
             libc::pollfd {
-                fd: stream.as_raw_fd(),
+                fd: cancel_fd, // poll ignores -1 during initial import
                 events: 0,
                 revents: 0,
             },
         ];
         // SAFETY: both descriptors and the two pollfd entries live through poll.
-        let result = unsafe { libc::poll(fds.as_mut_ptr(), 2, 8000) };
+        let result = unsafe { libc::poll(fds.as_mut_ptr(), 2, timeout.as_millis().max(1) as i32) };
         if result < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
             return Some(());
         }
@@ -119,6 +136,16 @@ fn dispatch(
     }
     queue.dispatch_pending(state).ok()?;
     Some(())
+}
+
+impl Frame {
+    fn supports_gpu(&self, version: u32, pixel: &str, layout: (u32, u32, u32)) -> bool {
+        version >= 3 && self.described && pixel == "bgr0" && self.dma_layout == Some(layout)
+    }
+
+    fn read_gpu(&self, read: impl FnOnce() -> bool) -> bool {
+        self.ready && !self.failed && read()
+    }
 }
 
 fn next_deadline(previous: Instant, now: Instant, interval: Duration) -> Instant {
@@ -143,8 +170,12 @@ pub(crate) fn start(
         .find(|(_, o)| o.name == name && o.normal)?;
     let output = selected.proxy.clone()?;
     let handle = queue.handle();
-    // Version 1 guarantees a wl_shm buffer description before copy.
-    let manager = registry.bind::<Manager, _, _>(state.screencopy?, 1, &handle, ());
+    let version = if state.dma.global.is_some() && state.capture_version >= 3 {
+        3
+    } else {
+        1
+    };
+    let manager = registry.bind::<Manager, _, _>(state.screencopy?, version, &handle, ());
     let shm = registry.bind::<WlShm, _, _>(state.shm?, 1, &handle, ());
     let mut frame = manager.capture_output(1, &output, &handle, ());
     queue.roundtrip(&mut state).ok()?;
@@ -165,7 +196,13 @@ pub(crate) fn start(
     {
         return None;
     }
-    // Keep screen contents out of the filesystem. Reuse one buffer per output.
+    let dma_layout = (gbm::Format::Xrgb8888 as u32, width, height);
+    let mut gpu = if state.frame.supports_gpu(version, pixel, dma_layout) {
+        dma::Target::create(&mut queue, &mut state, &registry, name, width, height)
+    } else {
+        None
+    };
+    // Keep a sparse SHM fallback in case the compositor cannot render into the GPU buffer.
     // SAFETY: the name is NUL terminated. A successful call returns a fresh
     // descriptor, owned exclusively by the File below.
     let fd = unsafe { libc::memfd_create(c"flint-screen".as_ptr(), libc::MFD_CLOEXEC) };
@@ -205,17 +242,28 @@ pub(crate) fn start(
                 {
                     break;
                 }
-                frame.copy(&buffer);
-                while !state.frame.ready {
-                    if state.frame.failed || dispatch(&mut queue, &mut state, &stream).is_none() {
+                if !state.frame.supports_gpu(version, pixel, dma_layout) {
+                    gpu = None;
+                }
+                frame.copy(gpu.as_ref().map_or(&buffer, |target| &target.buffer));
+                while !state.frame.ready && !state.frame.failed {
+                    if dispatch(&mut queue, &mut state, &stream).is_none() {
                         break 'capture;
                     }
                 }
                 frame.destroy();
-                if file.read_exact_at(&mut bytes, 0).is_err() {
-                    break;
-                }
-                if state.frame.inverted {
+                let valid = if let Some(target) = &gpu {
+                    state.frame.read_gpu(|| target.read(&mut bytes))
+                } else {
+                    if state.frame.failed || file.read_exact_at(&mut bytes, 0).is_err() {
+                        break;
+                    }
+                    true
+                };
+                if !valid {
+                    // Retry the same output through SHM. Never emit stale pixels.
+                    gpu = None;
+                } else if state.frame.inverted {
                     for row in bytes.chunks_exact(stride as usize).rev() {
                         if stream.write_all(row).is_err() {
                             break 'capture;
@@ -231,7 +279,9 @@ pub(crate) fn start(
                 }
                 state.frame = Frame::default();
                 frame = manager.capture_output(1, &output, &handle, ());
-                while state.frame.layout.is_none() {
+                while (version == 3 && !state.frame.described)
+                    || (version < 3 && state.frame.layout.is_none())
+                {
                     if state.frame.failed || dispatch(&mut queue, &mut state, &stream).is_none() {
                         break 'capture;
                     }
@@ -263,6 +313,26 @@ pub(crate) fn start(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn incompatible_frames_and_failed_gpu_copies_use_shm_without_stale_pixels() {
+        let layout = (gbm::Format::Xrgb8888 as u32, 1920, 1080);
+        let mut frame = Frame {
+            described: true,
+            dma_layout: Some(layout),
+            ..Frame::default()
+        };
+        assert!(frame.supports_gpu(3, "bgr0", layout));
+        assert!(!frame.supports_gpu(1, "bgr0", layout));
+        assert!(!frame.supports_gpu(3, "rgb0", layout));
+        assert!(!frame.supports_gpu(3, "bgr0", (layout.0, 1280, 720)));
+        assert!(!frame.read_gpu(|| panic!("not ready")));
+        frame.ready = true;
+        assert!(frame.read_gpu(|| true));
+        assert!(!frame.read_gpu(|| false));
+        frame.failed = true;
+        assert!(!frame.read_gpu(|| panic!("failed copy")));
+    }
 
     #[test]
     fn request_clock_skips_missed_frames_instead_of_catching_up() {

@@ -246,7 +246,7 @@ export component MessageRow inherits Rectangle {
     private property <bool> attachment-only: root.file-only || root.audio-only || (root.visual-media && root.message.body == "");
     private property <bool> attachment-hovered: false;
     private property <bool> row-active: row-hover.has-hover || bubble-hover.has-hover || text-pointer.has-hover
-        || receipt-pointer.has-hover || body.has-focus || root.attachment-hovered || row-menu.hovered || row-menu.focused || options.is-open;
+        || body.has-focus || root.attachment-hovered || row-menu.hovered || row-menu.focused || options.is-open;
     Rectangle { width: parent.width; height: parent.height; border-radius: 6px; background: root.highlighted ? Theme.selected : root.row-active ? Theme.text.with-alpha(0.065) : transparent; animate background { duration: 95ms; } }
     row-hover := TouchArea { width: parent.width; height: parent.height; pointer-event(event) => { EventResult.reject } }
     height: max(root.plain-message ? 24px : 44px, bubble.height + bubble.y) + (root.plain-message ? 2px : 4px) + (root.message.reactions.length > 0 ? 32px : 0px);
@@ -260,8 +260,9 @@ export component MessageRow inherits Rectangle {
         Text { min-width: 0px; overflow: elide; text: root.message.outgoing ? root.self-name : root.message.author; color: Theme.text; font-size: 14px; font-weight: 600; vertical-alignment: center; }
         Text { visible: !root.message.emoji-only; horizontal-stretch: 0; text: root.message.time; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
     }
+    private property <bool> receipt-near-menu: root.message.receipt != "" && root.receipt-y < row-menu.y + row-menu.height + 2px;
     row-menu := IconButton {
-        x: parent.width - 34px; y: root.compact-grouped ? bubble.y + 2px : 0px; width: 28px; height: 24px;
+        x: (root.receipt-near-menu ? root.receipt-x - 4px : parent.width - 6px) - self.width; y: root.compact-grouped ? bubble.y + 2px : 0px; width: 28px; height: 24px;
         label: "Message options"; icon: @image-url("icons/more.svg");
         opacity: root.row-active ? 1 : 0;
         clicked => { options.show(); }
@@ -277,11 +278,12 @@ export component MessageRow inherits Rectangle {
         Rectangle { x: 0px; y: 0px; width: 3px; height: parent.height; background: Theme.accent; }
         Text { x: 10px; width: parent.width - 18px; height: parent.height; text: root.message.reply-label; color: Theme.muted; font-size: 12px; overflow: elide; vertical-alignment: center; }
     }
-    // Keep the side gutter even before a receipt arrives so the text never reflows.
-    private property <length> receipt-x: bubble.x + bubble.width + 5px;
-    private property <length> receipt-y: bubble.y + bubble.height - min(bubble.height / 2, 22px) - 7.5px;
+    // Pin receipts to the far right edge and reserve the right gutter on left-aligned outgoing wraps.
+    private property <length> receipt-size: 15px;
+    private property <length> receipt-x: root.width - 6px - root.receipt-size;
+    private property <length> receipt-y: bubble.y + bubble.height - root.receipt-size;
     if root.message.receipt != "": Rectangle {
-        x: root.receipt-x; y: root.receipt-y; width: 15px; height: 15px;
+        x: root.receipt-x; y: root.receipt-y; width: root.receipt-size; height: self.width;
         border-radius: self.width / 2;
         border-width: root.message.receipt == "Read" && root.receipt-avatar.width > 0 ? 0px : 1.5px;
         border-color: root.message.receipt == "Read" ? Theme.accent : Theme.muted;
@@ -396,11 +398,6 @@ export component MessageRow inherits Rectangle {
         }
         Text { x: 16px; y: parent.height - 19px; opacity: root.message.edited ? 1 : 0; animate opacity { duration: 110ms; } text: root.message.edited ? "edited" : ""; color: Theme.muted; font-size: 10px; }
     }
-    receipt-pointer := TouchArea {
-        visible: root.message.receipt != "";
-        x: root.receipt-x - 3px; y: root.receipt-y - 3px; width: 21px; height: 21px;
-        pointer-event(event) => { EventResult.reject }
-    }
     if root.message.reactions.length > 0: Flickable {
         x: bubble.x; y: bubble.y + bubble.height + 2px;
         width: bubble.width; height: 28px; content-height: self.height;
@@ -499,6 +496,10 @@ export component ChatPanel inherits MotionEntrance {
     in property <[ChatMessage]> messages;
     in property <bool> history-virtual;
     in property <[ChatMessage]> history-rows;
+    in property <[length]> history-heights;
+    in property <length> history-adjustment;
+    in property <string> connected-peer;
+    callback return-to-call();
     in property <string> history-scope;
     pure callback history-action-valid(string,int) -> bool;
     function can-act-on-message(id: int) -> bool {
@@ -647,7 +648,7 @@ export component ChatPanel inherits MotionEntrance {
     }
     clipboard := ChatInput { width: 0px; height: 0px; visible: false; single-line: false; }
     contact-scroller := Flickable {
-        x: 20px; y: 32px; width: min(max(0px, chat-tools.x - 104px), contact-list.preferred-width); height: 76px;
+        x: 20px; y: 32px; width: min(max(0px, call-indicator.x - 104px), contact-list.preferred-width); height: 76px;
         mouse-drag-pan-enabled: true;
         content-width: contact-list.preferred-width; content-height: self.height;
         contact-list := HorizontalLayout {
@@ -668,6 +669,27 @@ export component ChatPanel inherits MotionEntrance {
         Image { x: 20px; y: 20px; width: 24px; height: 24px; source: @image-url("icons/plus.svg"); colorize: Theme.muted; }
         clicked => { root.request-add-friend(); }
     }
+    // Stay visible even when the peer is outside the scrolling contact list.
+    call-indicator := Action {
+        visible: root.connected-peer != "";
+        width: self.visible ? min(168px, max(96px, root.width - 380px), peer-name.preferred-width + 48px) : 0px;
+        height: 32px;
+        x: chat-tools.x - self.width - (self.visible ? 10px : 0px);
+        y: chat-tools.y + (chat-tools.height - self.height) / 2;
+        label: "Return to call with " + root.connected-peer;
+        border-radius: self.height / 2;
+        background: #20cc9a.with-alpha(self.hovered ? 0.18 : 0.10);
+        Image {
+            x: 12px; y: 9px; width: 14px; height: 14px;
+            source: @image-url("icons/phone.svg"); colorize: Theme.light ? #087657 : #20cc9a;
+        }
+        peer-name := Text {
+            x: 33px; width: max(0px, parent.width - 45px); height: parent.height;
+            text: root.connected-peer; color: Theme.text; font-size: 13px; font-weight: 600;
+            overflow: elide; vertical-alignment: center;
+        }
+        clicked => { root.return-to-call(); }
+    }
     chat-tools := HorizontalLayout {
         x: parent.width - self.width - 24px; y: contact-scroller.y + 14px;
         width: 80px; height: 36px; spacing: 8px;
@@ -677,6 +699,7 @@ export component ChatPanel inherits MotionEntrance {
     }
     history := ThemedScroll {
         smooth: !root.history-snap;
+        scroll-adjustment: root.history-adjustment;
         init => { root.report-history-viewport(); }
         changed viewport-width => { root.report-history-viewport(); }
         changed height => { root.report-history-viewport(); }
@@ -693,17 +716,23 @@ export component ChatPanel inherits MotionEntrance {
         content-y <=> root.scroll-position;
         message-list := VerticalLayout {
             // Match the width used to validate row measurements, including the scrollbar gutter.
-            width: history.width - (root.history-virtual && root.history-height > history.height ? history.scrollbar-gutter : 0px); height: self.preferred-height; spacing: 6px; padding-bottom: 12px;
+            width: root.history-virtual ? history.width - (root.history-height > history.height ? history.scrollbar-gutter : 0px) : parent.width; height: self.preferred-height; spacing: 6px; padding-bottom: 12px;
             y: root.history-virtual ? root.history-top : 0px;
-            for message in (root.history-virtual ? (root.history-scope == root.active-id ? root.history-rows : []) : root.messages): Rectangle {
-                height: row.height + row.y;
+            for message[row-index] in (root.history-virtual ? (root.history-scope == root.active-id ? root.history-rows : []) : root.messages): Rectangle {
+                // Keep the last measured slot until the scroll anchor and row heights
+                // can be updated together. An arriving preview must not shift one frame.
+                property <length> measured-height: row.height + row.y;
+                property <length> slot: root.history-virtual && row-index < root.history-heights.length ? root.history-heights[row-index] : 0px;
+                height: self.slot > 0px ? self.slot : self.measured-height;
+                clip: self.slot > 0px && self.measured-height > self.slot;
                 function report-height() {
-                    if root.history-virtual { root.history-measured(root.active-id, message.id, self.width, self.height); }
+                    if root.history-virtual { root.history-measured(root.active-id, message.id, self.width, self.measured-height); }
                 }
                 // Reused delegates can keep the same size across IDs or a model refresh.
                 property <int> measured-id: message.id;
                 changed measured-id => { self.report-height(); }
-                changed height => { self.report-height(); }
+                changed measured-height => { self.report-height(); }
+                changed slot => { if self.slot != self.measured-height { self.report-height(); } }
                 changed width => { self.report-height(); }
                 property <int> drag-signal: root.drag-revision;
                 changed drag-signal => {

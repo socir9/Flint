@@ -516,3 +516,82 @@ fn last_photo_stays_reachable_after_preview_and_model_refresh() -> Result<(), Bo
     assert!((fixture.app.get_chat_scroll_position() + fixture.app.get_chat_scroll_range()).abs() < 2.0);
     Ok(())
 }
+
+#[test]
+#[cfg(not(flint_history_baseline))]
+fn a_late_photo_preserves_the_visible_row_through_every_scroll_frame()
+    -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut fixture = Fixture::new()?;
+    let image = |width, height, color| {
+        let mut buffer = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(width, height);
+        buffer.make_mut_slice().fill(color);
+        slint::Image::from_rgb8(buffer)
+    };
+    let model = history(1, 50);
+    let mut photo = ChatMessage {
+        id: 20, attachment: "late.jpg".into(), attachment_kind: "image".into(),
+        ..Default::default()
+    };
+    model.set_row_data(19, photo.clone());
+    model.set_row_data(20, ChatMessage {
+        id: 21, attachment: "anchor.png".into(), attachment_kind: "image".into(),
+        attachment_preview: image(150, 25, slint::Rgb8Pixel::new(0, 255, 0)),
+        ..Default::default()
+    });
+    fixture.load(model.clone());
+    fixture.app.show()?;
+    fixture.settle();
+    fixture.jump(21);
+    fixture.settle();
+    // Cancel the search anchor. The first photo straddles the top edge.
+    fixture.app.set_chat_scroll_position(fixture.app.get_chat_scroll_position() - 24.0);
+    fixture.settle();
+    let marker = |fixture: &Fixture| {
+        fixture.pixels.chunks(WIDTH)
+            .position(|line| line.iter().filter(|pixel| pixel.0 == 0x07e0).count() > 100)
+            .expect("reference image must remain on screen") as i32
+    };
+    let start = marker(&fixture);
+    let frame = |fixture: &mut Fixture| {
+        fixture.clock.set(fixture.clock.get() + Duration::from_millis(8));
+        slint::platform::update_timers_and_animations();
+        fixture.window.request_redraw();
+        fixture.window.draw_if_needed(|renderer| {
+            renderer.render(&mut fixture.pixels, WIDTH);
+        });
+        marker(fixture)
+    };
+    // Other rows entering the overscan may change the total history height.
+    // Check this photo's slot independently of those new measurements.
+    let slot = |app: &AppWindow| {
+        let index = app.get_chat_history_rows().iter().position(|row| row.id == 20).unwrap();
+        app.get_chat_history_heights().row_data(index).unwrap()
+    };
+    let before = slot(&fixture.app);
+    fixture.app.set_chat_scroll_position(fixture.app.get_chat_scroll_position() - 72.0);
+    let mut positions = Vec::new();
+    for tick in 0..18 {
+        if tick == 2 {
+            photo.attachment_path = "late.jpg".into();
+            photo.attachment_preview = image(160, 90, slint::Rgb8Pixel::new(255, 0, 0));
+            model.set_row_data(19, photo.clone());
+            fixture.publish_updates(&[19]);
+        }
+        positions.push(frame(&mut fixture));
+    }
+    assert!(positions.windows(2).all(|p| (-23..=1).contains(&(p[1] - p[0]))),
+        "layout correction interrupted wheel animation: {positions:?}");
+    assert!((marker(&fixture) - start + 72).abs() <= 1, "{start}: {positions:?}");
+    let after = slot(&fixture.app);
+    assert!((before - 330.0).abs() < 1.0 && (after - 204.0).abs() < 1.0,
+        "expected the photo to shrink from 288 to 162 px plus padding and header: {before} -> {after}");
+    assert!(fixture.pixels.iter().any(|pixel| pixel.0 == 0xf800), "missing landscape preview");
+    photo.attachment_preview = slint::Image::default();
+    model.set_row_data(19, photo);
+    fixture.app.set_chat_media_revision(1);
+    for _ in 0..6 {
+        assert!((frame(&mut fixture) - start + 72).abs() <= 1, "eviction shifted the row");
+    }
+    Ok(())
+}

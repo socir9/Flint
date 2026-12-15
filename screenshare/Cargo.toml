@@ -61,6 +61,8 @@ keyring = { version = "=3.6.3", features = ["windows-native"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client"] }
+gbm = { version = "0.18", default-features = false }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 # Winit 1.18 does not forward native file drops; Qt does on Wayland and X11.
 slint = { version = "=1.18.1", default-features = false, features = ["backend-qt"] }

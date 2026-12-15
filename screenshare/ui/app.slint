@@ -71,6 +71,8 @@ export component AppWindow inherits Window {
     in property <int> chat-content-revision;
     in property <bool> chat-history-virtual;
     in property <[ChatMessage]> chat-history-rows;
+    in property <[length]> chat-history-heights;
+    in property <length> chat-history-adjustment;
     in property <string> chat-history-scope;
     pure callback chat-history-action-valid(string,int) -> bool;
     in property <length> chat-history-top;
@@ -518,7 +520,11 @@ export component AppWindow inherits Window {
             width: parent.width; height: parent.height;
             contacts: root.chat-contacts; messages: root.chat-messages;
             history-virtual: root.chat-history-virtual;
+            connected-peer: root.call-active && root.call-connected ? root.call-peer.name : "";
+            return-to-call => { if root.call-active { root.page = 0; } }
             history-rows: root.chat-history-rows;
+            history-heights: root.chat-history-heights;
+            history-adjustment: root.chat-history-adjustment;
             history-scope: root.chat-history-scope;
             history-action-valid(scope,id) => { root.chat-history-action-valid(scope,id) }
             history-top: root.chat-history-top;

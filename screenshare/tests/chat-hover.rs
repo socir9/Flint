@@ -177,7 +177,7 @@ fn desktop_selection_copies_message_text_in_conversation_order() {
 }
 
 #[test]
-fn receipt_sits_beside_the_bubble() {
+fn receipt_sits_at_the_far_right_edge_without_read_text() {
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     let clock = Rc::new(Cell::new(1000));
     slint::platform::set_platform(Box::new(Headless(
@@ -192,12 +192,15 @@ fn receipt_sits_beside_the_bubble() {
     avatar.make_mut_slice().fill(slint::Rgb8Pixel::new(255, 0, 255));
     app.set_chat_active_avatar(slint::Image::from_rgb8(avatar));
     app.show().unwrap();
-    for alignment in [1, 0] {
+    for alignment in [0, 1, 2] {
         app.global::<CustomTheme>().set_message_alignment(alignment);
         app.set_chat_messages(ModelRc::new(VecModel::from(vec![ChatMessage {
             id: 1, outgoing: true, body: "Hi".into(), receipt: "Read".into(),
             ..Default::default()
         }])));
+        app.window().dispatch_event(WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(10.0, 10.0),
+        });
         for _ in 0..3 {
             row_background(&window);
             clock.set(clock.get() + 200);
@@ -210,28 +213,175 @@ fn receipt_sits_beside_the_bubble() {
             (i / 1100 >= 125 && p.r > 180 && p.g < 42 && p.b > 180)
                 .then_some((i % 1100, i / 1100))
         }).collect::<Vec<_>>();
-        assert!(!dot.is_empty(), "missing read avatar");
-        let (x, y) = dot[dot.len() / 2];
-        assert!((150..185).contains(&y), "receipt below body at ({x}, {y})");
-        assert!(if alignment == 1 { x > 970 } else { x > 410 && x < 475 },
-            "receipt should follow the bubble on its right at ({x}, {y})");
+        assert!(!dot.is_empty(), "missing read avatar in alignment {alignment}");
+        let min_x = dot.iter().map(|&(x, _)| x).min().unwrap();
+        let max_x = dot.iter().map(|&(x, _)| x).max().unwrap();
+        let min_y = dot.iter().map(|&(_, y)| y).min().unwrap();
+        let max_y = dot.iter().map(|&(_, y)| y).max().unwrap();
+        assert!(
+            (1062..=1080).contains(&min_x) && (1062..=1080).contains(&max_x),
+            "receipt must sit on the far right edge in alignment {alignment}: x=[{min_x}, {max_x}]"
+        );
+        assert!(
+            (175..=198).contains(&min_y) && (175..=198).contains(&max_y),
+            "receipt must align to bubble bottom in alignment {alignment}: y=[{min_y}, {max_y}]"
+        );
+        // No inline read text next to the bubble in left alignment.
         if alignment == 0 {
-            let inline_text = (y - 8..y + 8)
-                .flat_map(|row| (x + 15..x + 125).map(move |col| row * 1100 + col))
-                .any(|i| pixels[i].r > 140);
-            assert!(!inline_text, "read avatar should have no adjacent text");
-        } else {
-            app.window().dispatch_event(WindowEvent::PointerMoved {
-                position: slint::LogicalPosition::new(x as f32, y as f32),
-            });
+            let inline_text_pixels = (165..185)
+                .flat_map(|row| (430..620).map(move |col| row * 1100 + col))
+                .filter(|&i| pixels[i].r > 40 || pixels[i].g > 40 || pixels[i].b > 45)
+                .count();
+            assert_eq!(inline_text_pixels, 0, "no inline read-receipt text may appear");
+        }
+        // Hovering the receipt highlights the row without showing a read-time tooltip.
+        let cx = (min_x + max_x) / 2;
+        let cy = (min_y + max_y) / 2;
+        app.window().dispatch_event(WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(cx as f32, cy as f32),
+        });
+        for _ in 0..3 {
+            clock.set(clock.get() + 120);
             slint::platform::update_timers_and_animations();
             window.request_redraw();
             window.draw_if_needed(|renderer| { renderer.render(&mut pixels, 1100); });
-            let label_pixels = (y - 8..y + 8)
-                .flat_map(|row| (x - 85..x - 20).map(move |col| row * 1100 + col))
-                .filter(|&i| pixels[i].r > 140)
-                .count();
-            assert!(label_pixels <= 30, "hovering the receipt should not reveal a timestamp");
+        }
+        let hover_bg = pixels[cy * 1100 + 800];
+        let clear_left = if alignment == 0 { 430 } else { 994 };
+        let tooltip_pixels = (cy - 10..cy + 10)
+            .flat_map(|row| (clear_left..cx - 16).map(move |col| row * 1100 + col))
+            .filter(|&i| pixels[i] != hover_bg)
+            .count();
+        assert_eq!(tooltip_pixels, 0, "hovering receipt must not render text or tooltip");
+    }
+    // Delivered and Sent receipts in Left alignment must also show only the far-right circle without text.
+    app.global::<CustomTheme>().set_message_alignment(0);
+    app.window().dispatch_event(WindowEvent::PointerMoved {
+        position: slint::LogicalPosition::new(10.0, 10.0),
+    });
+    for receipt_state in ["Delivered", "Sent"] {
+        app.set_chat_messages(ModelRc::new(VecModel::from(vec![ChatMessage {
+            id: 1, outgoing: true, body: "Hi".into(), receipt: receipt_state.into(),
+            ..Default::default()
+        }])));
+        for _ in 0..3 {
+            row_background(&window);
+            clock.set(clock.get() + 200);
+            slint::platform::update_timers_and_animations();
+        }
+        window.request_redraw();
+        let mut pixels = vec![slint::Rgb8Pixel::default(); 1100 * 740];
+        window.draw_if_needed(|renderer| { renderer.render(&mut pixels, 1100); });
+        let inline_text_pixels = (165..198)
+            .flat_map(|row| (430..1055).map(move |col| row * 1100 + col))
+            .filter(|&i| pixels[i].r > 40 || pixels[i].g > 40 || pixels[i].b > 45)
+            .count();
+        assert_eq!(inline_text_pixels, 0, "{receipt_state} must not render visible text");
+        let far_right_circle = (175..=198)
+            .flat_map(|row| (1062..=1080).map(move |col| row * 1100 + col))
+            .filter(|&i| pixels[i].r > 40 || pixels[i].g > 40 || pixels[i].b > 45)
+            .count();
+        assert!(far_right_circle > 15, "{receipt_state} circle missing at far right");
+    }
+}
+
+#[test]
+fn receipt_alignment_long_messages_and_hover_keep_clear_margins() {
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    let clock = Rc::new(Cell::new(1000));
+    slint::platform::set_platform(Box::new(Headless(
+        window.clone(), Rc::new(RefCell::new(String::new())), clock.clone(),
+    ))).unwrap();
+    let app = AppWindow::new().unwrap();
+    history_window::setup(&app);
+    app.set_login_visible(false);
+    app.set_page(1);
+    app.set_chat_active_id("fixture".into());
+    app.set_chat_active_name("Mika".into());
+    app.set_profile_preview_name("Alex".into());
+    app.set_profile_initial("A".into());
+
+    let mut avatar = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(15, 15);
+    avatar.make_mut_slice().fill(slint::Rgb8Pixel::new(255, 0, 255));
+    app.set_chat_active_avatar(slint::Image::from_rgb8(avatar));
+    let make_messages = |long_is_read: bool| -> Vec<ChatMessage> {
+        let mut rows: Vec<_> = (1..=16).map(|id| ChatMessage {
+            id, outgoing: true, body: "Earlier message".into(), time: "15:10".into(),
+            ..Default::default()
+        }).collect();
+        rows.push(ChatMessage {
+            id: 17, outgoing: true, grouped: true,
+            body: if long_is_read { "Long message wrapping across several lines. ".repeat(4).into() }
+                  else { "Short reply".into() },
+            time: "15:11".into(), receipt: "Read".into(),
+            ..Default::default()
+        });
+        rows
+    };
+
+    app.show().unwrap();
+
+    let render_case = |width: usize, height: usize, name: &str, hover_pos: Option<(f32, f32)>| -> Vec<slint::Rgb8Pixel> {
+        window.set_size(slint::LogicalSize::new(width as f32, height as f32));
+        app.set_chat_scroll_revision(app.get_chat_scroll_revision() + 1);
+        app.window().dispatch_event(WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(10.0, 10.0),
+        });
+        let mut pixels = vec![slint::Rgb8Pixel::default(); width * height];
+        for _ in 0..8 {
+            clock.set(clock.get() + 120);
+            slint::platform::update_timers_and_animations();
+            window.request_redraw();
+            window.draw_if_needed(|renderer| { renderer.render(&mut pixels, width); });
+        }
+        if let Some((hx, hy)) = hover_pos {
+            app.window().dispatch_event(WindowEvent::PointerMoved {
+                position: slint::LogicalPosition::new(hx, hy),
+            });
+            for _ in 0..6 {
+                clock.set(clock.get() + 80);
+                slint::platform::update_timers_and_animations();
+                window.request_redraw();
+                window.draw_if_needed(|renderer| { renderer.render(&mut pixels, width); });
+            }
+        }
+        if let Some(dir) = std::env::var_os("FLINT_CHAT_SCREENSHOT_DIR") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let bytes = pixels.iter().flat_map(|p| [p.r, p.g, p.b]).collect();
+            image::RgbImage::from_raw(width as u32, height as u32, bytes)
+                .unwrap()
+                .save(dir.join(format!("{name}.png")))
+                .unwrap();
+        }
+        pixels
+    };
+
+    for (width, height) in [(1100, 740), (720, 560)] {
+        for (alignment, borderless, long) in [(0, true, false), (0, false, true), (1, false, false), (2, true, false)] {
+            app.global::<CustomTheme>().set_borderless_messages(borderless);
+            app.global::<CustomTheme>().set_message_alignment(alignment);
+            app.set_chat_messages(ModelRc::new(VecModel::from(make_messages(long))));
+            let name = format!("receipt-{width}-{alignment}-{borderless}");
+            let pixels = render_case(width, height, &name, Some((width as f32 - 120., height as f32 - 124.)));
+            // Six pixels of breathing room before the reserved scrollbar gutter.
+            let right = width - 30;
+            let dots: Vec<_> = pixels.iter().enumerate().filter_map(|(i, p)| {
+                let (x, y) = (i % width, i / width);
+                (y > height - 220 && p.r > 180 && p.g < 42 && p.b > 180).then_some((x,y))
+            }).collect();
+            assert!(dots.len() >= 145, "{name}: clipped receipt ({} pixels)", dots.len());
+            assert!(dots.iter().all(|&(x,_)| (right - 21..right - 6).contains(&x)), "{name}: wrong gutter");
+            let top = dots.first().unwrap().1;
+            let bottom = dots.last().unwrap().1;
+            assert_eq!(bottom - top, 14, "{name}: clipped vertically");
+            if borderless {
+                // In the compact row the menu and the receipt need separate columns.
+                assert!((top..=bottom).any(|y| (right-53..right-25).any(|x| {
+                    let p = pixels[y * width + x];
+                    p.r > 120 && p.g > 120 && p.b > 130
+                })), "{name}: hover menu missing beside the receipt");
+            }
         }
     }
 }
@@ -777,4 +927,80 @@ fn inline_video_controls_follow_the_frame_and_handle_pointer_input() {
         click(pos(w - 21, h - 19));
         assert!(expanded.get() && audio.get_playing());
     }
+}
+
+#[test]
+fn meetings_call_link_follows_the_peer_even_in_another_chat() {
+    use slint::platform::PointerEventButton;
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    let clock = Rc::new(Cell::new(1000));
+    slint::platform::set_platform(Box::new(Headless(
+        window.clone(), Rc::new(RefCell::new(String::new())), clock.clone(),
+    ))).unwrap();
+    let app = AppWindow::new().unwrap();
+    app.set_login_visible(false);
+    app.set_page(1);
+    app.set_chat_active_id("1".into());
+    app.set_chat_active_name("Mika".into());
+    app.set_profile_preview_name("Alex".into());
+    app.set_profile_initial("A".into());
+    app.set_chat_contacts(ModelRc::new(VecModel::from(
+        ["Mika", "Ren", "Kai", "Sam", "Noah"].iter().enumerate()
+            .map(|(i, name)| ChatContact {
+                id: (i+1).to_string().into(), name: (*name).into(),
+                presence: "online".into(), ..Default::default()
+            }).collect::<Vec<_>>(),
+    )));
+    app.set_chat_messages(ModelRc::new(VecModel::from(vec![ChatMessage {
+        id: 1, body: "See you tomorrow!".into(), author: "Mika".into(),
+        time: "15:10".into(), ..Default::default()
+    }])));
+    app.set_call_peer(ChatContact { id: "5".into(), name: "Noah".into(), ..Default::default() });
+    app.set_call_active(true);
+    app.show().unwrap();
+    let render = |width: usize| {
+        window.set_size(slint::LogicalSize::new(width as f32, 560.0));
+        let mut pixels = vec![slint::Rgb8Pixel::default(); width * 560];
+        for _ in 0..4 {
+            clock.set(clock.get() + 150);
+            slint::platform::update_timers_and_animations();
+            window.request_redraw();
+            window.draw_if_needed(|renderer| { renderer.render(&mut pixels, width); });
+        }
+        pixels
+    };
+    let phone = |width: usize, pixels: &[slint::Rgb8Pixel]| {
+        (56..72).flat_map(|y| (width-280..width-115).map(move |x| (x,y)))
+            .filter(|&(x,y)| {
+                let p = pixels[y * width + x];
+                p.r < 80 && p.g > 145 && p.b > 90
+            }).map(|(x,_)| x).collect::<Vec<_>>()
+    };
+    assert!(phone(720, &render(720)).is_empty(), "still ringing");
+    app.set_call_connected(true);
+    for width in [1000, 720] {
+        let pixels = render(width);
+        let icon = phone(width, &pixels);
+        assert!(icon.len() > 15, "missing call indicator at {width}");
+        if let Some(dir) = std::env::var_os("FLINT_CHAT_SCREENSHOT_DIR") {
+            std::fs::create_dir_all(&dir).unwrap();
+            let bytes = pixels.iter().flat_map(|p| [p.r, p.g, p.b]).collect();
+            image::RgbImage::from_raw(width as u32, 560, bytes).unwrap()
+                .save(std::path::Path::new(&dir).join(format!("meetings-{width}.png"))).unwrap();
+        }
+    }
+    app.set_call_peer(ChatContact {
+        id: "5".into(), name: "Noah with a very long display name".into(), ..Default::default()
+    });
+    let x = phone(720, &render(720))[0];
+    let position = slint::LogicalPosition::new(x as f32, 64.);
+    let button = PointerEventButton::Left;
+    app.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+    app.window().dispatch_event(WindowEvent::PointerReleased { position, button });
+    assert_eq!(app.get_page(), 0);
+    assert_eq!(app.get_chat_active_id(), "1");
+    assert!(app.get_call_connected());
+    app.set_page(1);
+    app.set_call_active(false);
+    assert!(phone(720, &render(720)).is_empty(), "stale call indicator");
 }
