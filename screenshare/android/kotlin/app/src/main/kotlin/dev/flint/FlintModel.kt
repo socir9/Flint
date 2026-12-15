@@ -103,19 +103,17 @@ internal class FlintModel private constructor(
         syncBackgroundMessages()
     }
 
-    // Only initiate while a signed-in activity is visible. The service keeps
-    // this model's authenticated realtime session alive, never a second socket.
     fun syncBackgroundMessages() {
-        val intent = android.content.Intent(context, MessageConnectionService::class.java)
-        if (!backgroundMessages || current.user == null || !MessageNotifier.enabled(context)) {
-            context.stopService(intent)
-        } else if (foreground) {
-            try {
-                context.startForegroundService(intent)
-            } catch (_: IllegalStateException) {
-                current = current.copy(notice = "Android prevented background message alerts.")
-            } catch (_: SecurityException) {
-                current = current.copy(notice = "Check permissions for background message alerts.")
+        if (current.restoring) return
+        val user = current.user
+        if (!backgroundMessages || user == null || !MessageNotifier.enabled(context)) {
+            MessageChecks.cancel(context)
+        } else {
+            val scheduled = runCatching {
+                MessageChecks.schedule(context, api, user.id, rememberSession)
+            }.getOrDefault(false)
+            if (!scheduled) {
+                current = current.copy(notice = "Android could not schedule background message checks.")
             }
         }
     }
@@ -179,7 +177,7 @@ internal class FlintModel private constructor(
     private val mediaSaves = mutableMapOf<File, Int>()
 
     override fun onCleared() {
-        context.stopService(android.content.Intent(context, MessageConnectionService::class.java))
+        MessageChecks.detach(context, api)
         stopTyping()
         sounds.stop()
         incomingNotifier.cancel()
@@ -198,9 +196,12 @@ internal class FlintModel private constructor(
     }
 
     fun restore() = action {
-        val user = api.restore()
+        val user = MessageChecks.restore(api)
         current = current.copy(user = user, restoring = false)
-        if (user != null) checkConnection() else messageNotifier.clear()
+        if (user != null) checkConnection() else {
+            MessageChecks.cancel(context)
+            messageNotifier.clear()
+        }
     }
 
     private fun action(report: Boolean = true, block: suspend () -> Unit): Job = viewModelScope.launch {
@@ -218,6 +219,7 @@ internal class FlintModel private constructor(
     fun setForeground(value: Boolean) {
         val returning = value && !foreground
         foreground = value
+        MessageChecks.visibility(value)
         if (!value) {
             resetTyping()
             sounds.stop()
@@ -262,7 +264,7 @@ internal class FlintModel private constructor(
     }
 
     private fun checkConnection() {
-        if (foreground) syncBackgroundMessages()
+        if (foreground || current.user != null) syncBackgroundMessages()
         if (current.user == null) {
             events?.cancel()
             events = null
@@ -332,14 +334,20 @@ internal class FlintModel private constructor(
 
     private fun notifyNewMessage(event: RealtimeEvent) {
         if (event.type != "message.created") return
+        if (!foreground && !backgroundMessages) return
         val user = current.user ?: return
         val openConversation = current.active?.id.takeIf { foreground && current.page == Page.Chats }
         if (!event.shouldNotify(user.id, openConversation, java.time.Instant.now())) return
-        if (recentAlerts.get(event.messageId) != null) return
+        if (recentAlerts.get(event.messageId) != null ||
+            MessageChecks.alreadyAlerted(context, event.conversationId, event.messageId)) return
         val sender = current.conversations.firstOrNull {
             it.id == event.conversationId && it.person.id == event.actorId
         }?.person?.name
-        if (messageNotifier.show(event.conversationId, sender)) recentAlerts.put(event.messageId, Unit)
+        if (messageNotifier.show(event.conversationId, sender)) {
+            recentAlerts.put(event.messageId, Unit)
+            if (backgroundMessages) MessageChecks.alerted(context, event.conversationId, event.messageId,
+                event.createdAt.ifBlank { event.occurredAt })
+        }
     }
 
     private fun updatePeerRead(event: RealtimeEvent) {
@@ -597,7 +605,7 @@ internal class FlintModel private constructor(
 
     fun signOut() {
         callMicrophone.clear()
-        context.stopService(android.content.Intent(context, MessageConnectionService::class.java))
+        MessageChecks.cancel(context)
         resetTyping()
         IncomingCallActions.clearAnswer()
         val oldCall = current.call

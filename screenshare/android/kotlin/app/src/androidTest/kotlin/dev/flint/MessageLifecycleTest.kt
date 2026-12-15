@@ -30,6 +30,61 @@ import org.junit.Test
 
 class MessageLifecycleTest {
     @Test
+    fun rememberedSessionChecksUnreadAfterModelIsGone() = runBlocking {
+        val endpoint = BuildConfig.API_BASE_URL.toHttpUrl()
+        assumeTrue(BuildConfig.DEBUG && endpoint.host == "127.0.0.1" && endpoint.scheme == "http")
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        if (Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation
+            .grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val scheduler = context.getSystemService(android.app.job.JobScheduler::class.java)
+        val alerts = MessageNotifier(context)
+        val session = SessionStore(context)
+        val api = OrbitApi(session)
+        val now = Instant.now().plusSeconds(10)
+        MockWebServer().use { server ->
+            server.start(InetAddress.getByName("127.0.0.1"), endpoint.port)
+            fun reply(json: String) = MockResponse().setBody(json)
+            fun login() = reply("""{"access_token":"local","expires_in":900,"session":{"expires_at":"${now.plusSeconds(900)}"}}""")
+                .addHeader("Set-Cookie", "orbitchat_refresh=fixture; Path=/; HttpOnly")
+            server.enqueue(login())
+            server.enqueue(reply("""{"id":"me"}"""))
+            server.enqueue(login())
+            server.enqueue(reply("""{"id":"me"}"""))
+            server.enqueue(reply("""{"items":[{"id":"cold","last_activity_at":"$now"}]}"""))
+            server.enqueue(reply("""{"unread_count":1}"""))
+            server.enqueue(reply("""{"items":[{"id":"cold-id","author_id":"peer","created_at":"$now"}]}"""))
+            try {
+                val user = api.signIn("fixture", "fixture-only", true, false)
+                assertTrue("fixture session saved", session.read().isNotBlank())
+                assertTrue("message channel enabled", MessageNotifier.enabled(context))
+                withContext(Dispatchers.Main) {
+                    MessageChecks.visibility(true)
+                    assertTrue(MessageChecks.schedule(context, api, user.id, true))
+                    MessageChecks.detach(context, api)
+                    assertTrue(scheduler.getPendingJob(MessageChecks.JOB)!!.isPersisted)
+                    MessageChecks.check(context)
+                }
+                assertTrue("login, restore and unread requests", server.requestCount >= 7)
+                assertEquals(listOf("auth/login", "users/me", "auth/refresh", "users/me", "direct-conversations",
+                    "direct-conversations/cold/read-state", "direct-conversations/cold/messages"),
+                    List(7) { server.takeRequest().requestUrl!!.encodedPath.removePrefix(endpoint.encodedPath) })
+                assertTrue("message alert accepted", MessageChecks.alreadyAlerted(context, "cold", "cold-id"))
+                withTimeout(8_000) {
+                    while (manager.activeNotifications.none { it.tag == "cold" }) delay(50)
+                }
+                assertFalse(manager.activeNotifications.any { it.id == 1803 })
+            } finally {
+                withContext(Dispatchers.Main) { MessageChecks.cancel(context) }
+                alerts.cancel("cold")
+                session.clear()
+            }
+        }
+        Unit
+    }
+
+    @Test
     fun stoppedActivityShowsAnIncomingMessageAndCanDisableBackgroundMode() = runBlocking {
         val endpoint = BuildConfig.API_BASE_URL.toHttpUrl()
         // This scenario owns only the debug application's loopback endpoint.
@@ -41,6 +96,7 @@ class MessageLifecycleTest {
         val manager = context.getSystemService(NotificationManager::class.java)
         val oldChannel = manager.getNotificationChannel(MessageNotifier.CHANNEL)
         val connected = CompletableDeferred<WebSocket>()
+        val fallback = java.util.concurrent.atomic.AtomicReference<Instant?>(null)
         fun response(json: String, status: Int = 200) = MockResponse().setResponseCode(status)
             .setHeader("Content-Type", "application/json").setBody(json)
         MockWebServer().use { server ->
@@ -54,6 +110,13 @@ class MessageLifecycleTest {
                     if (!authenticated) return response("{}", 401)
                     return when (path) {
                         "users/me" -> response("""{"id":"me","username":"fixture"}""")
+                        "direct-conversations" -> fallback.get()?.let {
+                            response("""{"items":[{"id":"missed","last_activity_at":"$it"},{"id":"read","last_activity_at":"$it"}]}""")
+                        } ?: response("""{"items":[]}""")
+                        "direct-conversations/missed/read-state" -> response("""{"unread_count":1}""")
+                        "direct-conversations/read/read-state" -> response("""{"unread_count":0}""")
+                        "direct-conversations/missed/messages" ->
+                            response("""{"items":[{"id":"missed-id","author_id":"peer","created_at":"${fallback.get()}"}]}""")
                         "realtime" -> MockResponse().setHeader("Sec-WebSocket-Protocol", "orbitchat.v1")
                             .withWebSocketUpgrade(object : WebSocketListener() {
                             override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
@@ -73,23 +136,19 @@ class MessageLifecycleTest {
                 withContext(Dispatchers.Main) { model.signIn("fixture", "fixture-only", false, false) }
                 val websocket = withTimeout(12_000) { connected.await() }
                 connection = websocket
-                suspend fun serviceShown(expected: Boolean) = withTimeout(12_000) {
-                    while (manager.activeNotifications.any { it.id == MessageConnectionService.ID } != expected) delay(50)
-                }
+                val scheduler = context.getSystemService(android.app.job.JobScheduler::class.java)
+                fun scheduled() = scheduler.getPendingJob(MessageChecks.JOB)
+                fun noServiceNotice() = assertFalse(manager.activeNotifications.any { it.id == 1803 })
                 assertTrue(model.backgroundMessages)
-                serviceShown(true)
-                fun notice() = manager.activeNotifications.single { it.id == MessageConnectionService.ID }
-                val initial = notice()
-                assertEquals(MessageConnectionService.CHANNEL, initial.notification.channelId)
-                assertNotEquals(MessageNotifier.CHANNEL, initial.notification.channelId)
+                assertNotNull(scheduled())
+                assertFalse(scheduled()!!.isPersisted)
                 withContext(Dispatchers.Main) { model.syncBackgroundMessages() }
                 instrumentation.waitForIdleSync()
-                delay(500) // Allow a duplicate foreground notification to reach NotificationManager.
-                assertEquals(initial.postTime, notice().postTime)
+                noServiceNotice()
                 withContext(Dispatchers.Main) { model.setBackgroundMessages(false) }
-                serviceShown(false)
+                assertNull(scheduled())
                 withContext(Dispatchers.Main) { model.setBackgroundMessages(true) }
-                serviceShown(true)
+                assertNotNull(scheduled())
                 withContext(Dispatchers.Main) { assertTrue(activity.moveTaskToBack(true)) }
                 withTimeout(12_000) {
                     while (withContext(Dispatchers.Main) {
@@ -111,8 +170,23 @@ class MessageLifecycleTest {
                 }
                 val channel = manager.getNotificationChannel(posted.channelId)
                 assertEquals(oldChannel?.importance ?: NotificationManager.IMPORTANCE_HIGH, channel.importance)
+                // Force the actual Android job to recover an unread chat with no WebSocket event.
+                fallback.set(Instant.now())
+                val command = "cmd jobscheduler run -f ${context.packageName} ${MessageChecks.JOB}"
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                    instrumentation.uiAutomation.executeShellCommand(command)
+                ).use { it.readBytes() }
+                withTimeout(12_000) {
+                    while (manager.activeNotifications.none { it.tag == "missed" }) delay(50)
+                }
+                val first = manager.activeNotifications.single { it.tag == "missed" }.postTime
+                withContext(Dispatchers.Main) { MessageChecks.check(context) }
+                assertEquals(first, manager.activeNotifications.single { it.tag == "missed" }.postTime)
+                assertFalse(manager.activeNotifications.any { it.tag == "read" })
+                noServiceNotice()
                 withContext(Dispatchers.Main) { model.signOut() }
-                serviceShown(false)
+                assertNull(scheduled())
+                noServiceNotice()
             } finally {
                 withContext(Dispatchers.Main) {
                     if (model.state.value.user != null) model.signOut()

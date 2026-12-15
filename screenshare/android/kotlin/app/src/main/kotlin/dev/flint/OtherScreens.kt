@@ -307,17 +307,15 @@ private fun MessageAlerts(model: FlintModel) {
     var background by remember { mutableStateOf(model.backgroundMessages) }
     var allowed by remember { mutableStateOf(manager.areNotificationsEnabled()) }
     var importance by remember { mutableIntStateOf(0) }
-    var serviceChannel by remember { mutableStateOf(false) }
     androidx.lifecycle.compose.LifecycleResumeEffect(context) {
         allowed = manager.areNotificationsEnabled()
-        serviceChannel = manager.getNotificationChannel(MessageConnectionService.CHANNEL) != null
         importance = manager.getNotificationChannel(MessageNotifier.CHANNEL)?.importance ?: 0
         onPauseOrDispose { }
     }
     FlintPanel(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Background messages", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("Message alerts in the background", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Switch(checked = background, onCheckedChange = {
                     model.setBackgroundMessages(it)
                     background = it
@@ -326,8 +324,8 @@ private fun MessageAlerts(model: FlintModel) {
             Text(when {
                 !allowed -> "Allow notifications in Android to receive message alerts."
                 importance == android.app.NotificationManager.IMPORTANCE_NONE -> "Message notifications are blocked in Android."
-                !background -> "Messages may be delayed when you leave Flint."
-                else -> "Keeps chat active while minimized, with a quiet ongoing notification. May use more battery."
+                !background -> "Message alerts are off while Flint is in the background."
+                else -> "Flint checks for unread messages without a persistent notification. Android may delay alerts while the app sleeps."
             }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
             if (allowed && importance in 1 until android.app.NotificationManager.IMPORTANCE_HIGH) {
                 Text("For banners, enable pop-up alerts for Messages in Android.", fontSize = 13.sp)
@@ -342,18 +340,6 @@ private fun MessageAlerts(model: FlintModel) {
                 else context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                     android.net.Uri.parse("package:${context.packageName}")))
             }) { Text("Android notification settings") }
-            if (allowed && background && serviceChannel) {
-                Text("To hide the connection notice, turn off only Background messaging. Leave Messages on.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                TextButton(onClick = {
-                    val intent = android.content.Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
-                        .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, MessageConnectionService.CHANNEL)
-                    if (intent.resolveActivity(context.packageManager) != null) context.startActivity(intent)
-                    else context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        android.net.Uri.parse("package:${context.packageName}")))
-                }) { Text("Background notice settings") }
-            }
         }
     }
 }
