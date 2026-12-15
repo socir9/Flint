@@ -98,18 +98,27 @@ Coverage impact: the full monthly scan keeps every Rust file, so nothing loses a
 
 ## GitHub
 
+Snapshot: 2026-12-15 15:05 UTC, after the PR closure pass.
+
 | Check | PR #286 | PR #287 | PR #288 |
 | --- | --- | --- | --- |
-| CodeQL fast languages | success | success | java-kotlin in progress; others success |
+| CodeQL fast languages | success | success | rerun pending on `a3f24e05` |
 | Weekly/full Rust | skipped on PR (expected) | skipped on PR (expected) | skipped on PR (expected) |
-| Android | success | success | in progress |
-| ScreenShare Linux | success | failure: one unrelated test (`private_download_restart_uses_range_and_rejects_corruption`); rerun pending | in progress |
-| ScreenShare Windows | in progress | in progress | in progress |
-| CodeQL check | success | success | neutral (java-kotlin pending) |
+| Android | success | success | pending |
+| ScreenShare Linux | success | rerun in progress (one unrelated test) | pending |
+| ScreenShare Windows | success | success | pending |
+| Copilot threads | 0 inline; overview answered | 1: rejected as false positive, resolved | 5: all valid, fixed and resolved |
+| Mergeability | mergeable; ruleset admin bypass | mergeable; ruleset admin bypass | mergeable; ruleset admin bypass |
 
-Completed: ZIP fix and tests, updater audit, Dependabot configuration, Rust inventory and tiering, diagnostics, reports.
-Pending: Dependabot job observation after merge, alert #309 closure, Rust runtime benchmark, weekly schedule observation, two in-progress CI jobs.
-Blockers: none technical; the runtime benchmark needs a post-merge full scan, and the Dependabot verification needs the config on `main`.
+Copilot statistics: 6 inline threads (1 on #287, 5 on #288) and 3 overview summaries (#288 was reviewed twice). 5 threads were valid and fixed; 1 was rejected with the `dependabot-core` file-fetcher source as evidence. The #286 overview lockfile note was analyzed and answered - no package version was downgraded, `tempfile 3.27.0` only re-resolved to already-present dependency versions after removing `zip 0.6.6` - so no change was needed. No Copilot-caused error remains.
+
+`mergeStateStatus` is `BLOCKED` for all three even with green checks. The repository ruleset lists the admin RepositoryRole as a bypass actor (`bypass_mode: always`), so the owner can merge from the UI. The agent performed no merge.
+
+Recommended merge order: #286 first (critical security fix, all checks green), then #287 (independent Dependabot config), then #288 (CI-only, after its final CodeQL run is green).
+
+Completed: ZIP fix and tests, updater audit, Dependabot configuration, Rust inventory and tiering, diagnostics, Copilot triage, reports.
+Pending: PR #287 rerun, PR #288 final CI, Dependabot job observation after merge, alert #309 closure, Rust runtime benchmark, weekly schedule observation.
+Blockers: no technical blocker in #286; #287 and #288 need their final CI results; runtime benchmark needs a post-merge full scan.
 
 ## Execution summary
 
@@ -119,12 +128,13 @@ Blockers: none technical; the runtime benchmark needs a post-merge full scan, an
 | Updater audit | Done | Code review of `update-core`/`update-helper`/`release-tool`; dual-header tests | No gap found; review is not a formal proof |
 | Dependabot fix | Configured, PR #287 | `dependabot.yml`; lockfile checks | Job behavior pending merge |
 | Required files | Done | Six tracked lockfiles; no new lockfile needed | - |
-| Ecosystem configuration | Done | cargo, uv, gradle, actions, docker, docker-compose | Dockerfile.arch indexing unverified |
-| Rust classification | Done | 205 files; 18 exclusions | Heuristic + manual review |
+| Ecosystem configuration | Done | cargo, uv, gradle, actions, docker, docker-compose; `Dockerfile.arch` matches dependabot-core's Dockerfile regexp | - |
+| Rust classification | Done | 205 tracked files; 18 exclusions | Heuristic + manual review |
 | CodeQL weekly | Implemented, PR #288 | `rust-weekly.yml` | Runtime gain unmeasured |
 | CodeQL monthly | Implemented, PR #288 | Full job without path config | Schedule not yet observed |
 | Runner diagnostics | Implemented, PR #288 | hardware + CLI + extractor steps | - |
 | CodeQL benchmark | Partial | Real "before" profile; source deltas | "After" runtime pending |
-| Validation | Partial | Local Rust/uv/YAML checks; CI in progress | Windows CI and PR #287 rerun pending |
+| Copilot review | Triaged | 6 threads: 5 fixed, 1 rejected with source evidence | No open Copilot thread |
+| Validation | Partial | Local Rust/uv/YAML checks; #286 all green; #287 rerun; #288 final run pending | Final CI results |
 
 Agent wall-clock: approximately 50 minutes, from ~13:41 UTC (after the 13:40 UTC merge of #285) to the 14:30 UTC snapshot. This is derived from commit timestamps, not a stopwatch: diagnosis and repository research ~15 min, implementation ~15 min, local tests ~12 min, active CI checks ~4 min, PR and report preparation ~5 min.
