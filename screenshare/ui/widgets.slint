@@ -208,7 +208,7 @@ export component ThemedScroll inherits MotionEntrance {
     // Apply layout corrections immediately without restarting a wheel animation.
     in property <length> scroll-adjustment;
     private property <length> wheel-y: root.content-y - root.scroll-adjustment;
-    out property <length> visual-content-y: root.wheel-y + root.scroll-adjustment;
+    out property <length> visual-content-y: clamp(root.wheel-y + root.scroll-adjustment, -root.max-scroll, 0px);
     animate wheel-y { duration: root.smooth && !drag.pressed ? 80ms : 0ms; easing: ease-out; }
     callback visual-scroll-changed(length);
     changed visual-content-y => { root.visual-scroll-changed(root.visual-content-y); }

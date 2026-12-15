@@ -732,6 +732,7 @@ export component ChatPanel inherits MotionEntrance {
                 property <int> measured-id: message.id;
                 changed measured-id => { self.report-height(); }
                 changed measured-height => { self.report-height(); }
+                changed slot => { if self.slot != self.measured-height { self.report-height(); } }
                 changed width => { self.report-height(); }
                 property <int> drag-signal: root.drag-revision;
                 changed drag-signal => {

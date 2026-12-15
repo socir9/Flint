@@ -20,7 +20,8 @@ const XRGB: u32 = Format::Xrgb8888 as u32;
 pub(super) struct Import {
     pub global: Option<u32>,
     linear_xrgb: bool,
-    buffer: Option<WlBuffer>,
+    result: Option<Result<WlBuffer, ()>>,
+    pending: bool,
 }
 
 impl Dispatch<Dma, ()> for Displays {
@@ -52,8 +53,13 @@ impl Dispatch<Params, ()> for Displays {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let params::Event::Created { buffer } = event {
-            state.dma.buffer = Some(buffer);
+        match event {
+            params::Event::Created { buffer } if state.dma.pending => {
+                state.dma.result = Some(Ok(buffer));
+            }
+            params::Event::Created { buffer } => buffer.destroy(),
+            params::Event::Failed => state.dma.result = Some(Err(())),
+            _ => {}
         }
     }
     event_created_child!(Displays, Params, [params::EVT_CREATED_OPCODE => (WlBuffer, ())]);
@@ -76,7 +82,10 @@ impl Pixels {
                 let Some((card, output)) = filename.to_str().and_then(|s| s.split_once('-')) else {
                     return false;
                 };
-                card.starts_with("card") && output == name && entry.path().join("enabled").exists()
+                card.starts_with("card")
+                    && output == name
+                    && std::fs::read_to_string(entry.path().join("enabled"))
+                        .is_ok_and(|value| value.trim() == "enabled")
             })?;
         let node = std::fs::read_dir(connector.path().join("device/device/drm"))
             .ok()?
@@ -143,6 +152,12 @@ pub(super) struct Target {
     pixels: Pixels,
 }
 
+impl Drop for Target {
+    fn drop(&mut self) {
+        self.buffer.destroy();
+    }
+}
+
 impl Target {
     pub fn read(&self, packed: &mut [u8]) -> bool {
         self.pixels.read(packed)
@@ -169,11 +184,21 @@ impl Target {
         params.add(fd.as_fd(), 0, bo.offset(0), bo.stride(), 0, 0);
         // Asynchronous import can fail without disconnecting the SHM fallback.
         params.create(width as i32, height as i32, XRGB, params::Flags::empty());
-        queue.roundtrip(state).ok()?;
+        state.dma.pending = true;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        while state.dma.result.is_none() {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if remaining.is_zero()
+                || super::paced::dispatch_for(queue, state, -1, remaining).is_none()
+            {
+                break;
+            }
+        }
+        state.dma.pending = false;
         params.destroy();
         dma.destroy();
         Some(Self {
-            buffer: state.dma.buffer.take()?,
+            buffer: state.dma.result.take()?.ok()?,
             pixels,
         })
     }

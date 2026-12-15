@@ -18,7 +18,8 @@ slint::slint! {
             value <=> root.volume; edited(value) => { root.volume-events += 1; }
         }
         MediaSlider { x: 20px; y: 80px; width: 300px;
-            value <=> root.position; edited(value) => { root.seek-events += 1; }
+            value: root.position;
+            edited(value) => { root.position = value; root.seek-events += 1; }
         }
     }
 }
