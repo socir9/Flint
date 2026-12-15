@@ -1004,6 +1004,12 @@ impl Rtc {
         let mut command = crate::process::command("ffmpeg");
         command.args(["-nostdin", "-hide_banner", "-loglevel", "error"]);
         if synthetic {
+            #[cfg(feature = "synthetic-media-tests")]
+            let fps = if std::env::var("FLINT_TEST_FAST_CAPTURE").as_deref() == Ok("1") {
+                300
+            } else {
+                fps
+            };
             command
                 .args(["-re", "-f", "lavfi", "-i"])
                 .arg(format!("testsrc2=size={width}x{height}:rate={fps}"));
@@ -1090,6 +1096,12 @@ impl Rtc {
                 }
                 }
             }
+        }
+        // GDI timestamps can jump during publication or encoder startup. Do not
+        // let FFmpeg synthesize a backlog of duplicate desktop frames.
+        #[cfg(windows)]
+        if !settings.camera {
+            command.args(["-fps_mode", "passthrough"]);
         }
         command.arg("-vf").arg(format!("scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2")).args(["-an","-pix_fmt","yuv420p","-f","rawvideo","pipe:1"]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
         #[cfg(target_os = "linux")]
@@ -1235,6 +1247,7 @@ impl Rtc {
         tokio::spawn(async move {
             let mut sampler = crate::media_stats::Sampler::default();
             let mut interval = tokio::time::interval(Duration::from_secs(1));
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             let started = std::time::Instant::now();
             let mut previous: Option<(std::time::Instant, u64, u64)> = None;
             let mut last_progress = started;
@@ -1316,7 +1329,18 @@ impl Rtc {
             let mut bytes = first_frame;
             let mut first = true;
             let mut preview_due = std::time::Instant::now();
+            // Apply backpressure before reading another raw frame. The first
+            // tick is immediate. Missed slots must never cause a catch-up burst.
+            let mut cadence = tokio::time::interval(Duration::from_secs_f64(1.0 / fps as f64));
+            cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
+                if !settings.camera {
+                    tokio::select! {
+                        biased;
+                        _ = stop.cancelled() => break,
+                        _ = cadence.tick() => {}
+                    }
+                }
                 let read = if first {
                     first = false;
                     Ok(bytes.len())

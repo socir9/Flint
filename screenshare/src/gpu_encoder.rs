@@ -439,6 +439,10 @@ impl Encoder {
                 return None;
             }
             let cancel = stop.child_token();
+            // The requested rate is a ceiling. Until WebRTC reports bandwidth,
+            // a full-rate keyframe can fill its pacer for several seconds.
+            let bitrate_ceiling = bitrate;
+            let bitrate = if fps > 60 { bitrate.min(2_000_000) } else { bitrate };
             let Some((mut running, first_packet)) = launch(
                 &name,
                 codec,
@@ -472,12 +476,12 @@ impl Encoder {
                 }
                 let mut packet = Some(first_packet);
                 let mut bitrate = bitrate;
-                let bitrate_ceiling = bitrate;
                 let mut restarted = Instant::now();
                 let mut last_key = restarted;
                 let mut pending_key = false;
                 let mut pending_rate = bitrate;
                 let mut controls = tokio::time::interval(Duration::from_millis(100));
+                let mut upgrade = None;
                 loop {
                     if let Some(bytes) = packet.take() {
                         let key = is_keyframe(&bytes, codec);
@@ -508,6 +512,18 @@ impl Encoder {
                     }
                     tokio::select! {
                         biased;_=worker_cancel.cancelled()=>break,
+                        result = async { upgrade.as_mut().unwrap().await }, if upgrade.is_some() => {
+                            upgrade = None;
+                            restarted = Instant::now();
+                            if let Some((rate, (next, first))) = result {
+                                // The estimate can fall while the new encoder is warming up.
+                                if rate <= pending_rate + pending_rate / 4 {
+                                    running = next;
+                                    packet = Some(first);
+                                    bitrate = rate;
+                                }
+                            }
+                        },
                         unit = running.units.recv() => match unit {
                             Some(unit) => packet = Some(unit),
                             None => { worker_cancel.cancel(); break; }
@@ -525,6 +541,23 @@ impl Encoder {
                             }
                             let changed = pending_rate.abs_diff(bitrate) > bitrate / 4;
                             if restart_due(pending_key, changed, restarted.elapsed(), last_key.elapsed()) {
+                                if fps > 60 && pending_rate > bitrate && changed {
+                                    // Keep the old stream live until the higher-rate encoder
+                                    // has a usable keyframe. A busy GPU can reject a second session.
+                                    if upgrade.is_none() {
+                                        let raw = last_frame.clone();
+                                        let rate = pending_rate;
+                                        let name = &worker_name;
+                                        let stop = &worker_cancel;
+                                        let device = worker_device.as_deref();
+                                        upgrade = Some(Box::pin(async move {
+                                            launch(name, codec, width, height, fps, rate, &raw, stop, device)
+                                                .await.map(|next| (rate, next))
+                                        }));
+                                    }
+                                    continue;
+                                }
+                                upgrade = None;
                                 let _ = running.child.kill().await;
                                 let _ = running.child.wait().await;
                                 match launch(&worker_name, codec, width, height, fps, pending_rate,
