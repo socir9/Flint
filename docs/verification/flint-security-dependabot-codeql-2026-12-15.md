@@ -86,13 +86,16 @@ Benchmark:
 | Rust files | 205 | 187 weekly / 205 full | -18 (-8.8%) weekly |
 | Rust source | 2,513.8 KB | 2,448.6 KB weekly | -65.2 KB (-2.6%) |
 | Rust lines | 65,418 | 63,747 weekly | -1,671 (-2.6%) |
-| CodeQL database | ~1,065 MiB | pending | not measured |
-| Extraction | 17.3 min | pending | not measured |
-| Analysis | >80 min, cancelled | pending | not measured |
-| Peak RAM | unknown | pending | not measured |
+| CodeQL database | ~1,065 MiB | 916 MiB weekly | -149 MiB (-14.0%) |
+| Extraction | 17.3 min | 12.5 min weekly | -4.8 min (-27.7%) |
+| Analysis | >80 min, cancelled | >135 min, timed out at 150 | no completed scan |
+| Peak RAM | unknown | unknown | not measured |
 | Queries | 38 | 38 | 0 |
-| Alerts | unknown (no SARIF) | pending | not measured |
-| **Real speedup** | - | - | **not measured** |
+| Completed queries | 1 | 3 | +2 |
+| Alerts | unknown (no SARIF) | unknown (timed out) | not measured |
+| **Real speedup** | - | - | **none demonstrated; weekly scan times out** |
+
+The Weekly run (`49589550546`) timed out after 149.6 minutes with 3/38 queries complete. The Full run (`49589554948`) is still in progress on the same commit and is not reported as complete.
 
 Coverage impact: the full monthly scan keeps every Rust file, so nothing loses analysis permanently. Remaining options: larger runner (rejected, unavailable for a personal account), disabling specific slow queries (needs per-query data and user consent), and keeping the CodeQL CLI fresh (Dependabot).
 
@@ -164,7 +167,7 @@ Rust benchmark on the same commit `b855a966`:
 | Rust Weekly | 49589550546 | in progress |
 | Rust Full | 49589554948 | pending (serialized by the `codeql-rust` concurrency group) |
 
-Final extraction, query-evaluation, total-time, database-size and resource metrics will be appended when both scans finish. No speedup is claimed yet.
+The Weekly run (`49589550546`) timed out after 149.6 minutes with 3/38 queries complete; the Full run (`49589554948`) is still in progress on the same commit. The comparison table records the confirmed Weekly metrics; no speedup is claimed and the Full scan is not reported as complete.
 
 SARIF categories: `/language:rust/weekly` and `/language:rust/full`. Before the change there were zero open Rust code-scanning alerts (the four open alerts are Python rules), so the category split orphaned no Rust alert. Duplicate analysis origins will be checked after both scans upload.
 
