@@ -347,12 +347,20 @@ fn same_geometry_visible_edit_retains_an_accepted_measurement()
     fixture.settle();
     let scope = fixture.app.get_chat_active_id();
     let width = fixture.app.get_chat_history_viewport_width();
-    assert!(fixture.app.get_chat_history_rows().iter().any(|row| row.id == 100));
+    let slot = |app: &AppWindow| {
+        let index = app.get_chat_history_rows().iter().position(|row| row.id == 100).unwrap();
+        app.get_chat_history_heights().row_data(index).unwrap()
+    };
+    let rendered = slot(&fixture.app);
+    assert!(rendered > 100.0, "wrapped text must exceed the single-line estimate");
     let before = fixture.app.get_chat_history_height();
-    fixture.app.invoke_chat_history_measured(scope, 100, width, 180.0);
+    // A mounted delegate must replace a stale slot with its actual measurement,
+    // even if neither its text nor its rendered height has changed.
+    fixture.app.invoke_chat_history_measured(scope, 100, width, rendered - 40.0);
     fixture.settle();
     let measured = fixture.app.get_chat_history_height();
-    assert!((measured - before).abs() > 5.0, "test requires an accepted measurement");
+    assert!((slot(&fixture.app) - rendered).abs() < 0.1);
+    assert!((measured - before).abs() < 0.1, "stale slot left the row clipped");
 
     last.body = format!("{}xx", "Same-width wrapped test. ".repeat(20)).into();
     model.set_row_data(99, last);
