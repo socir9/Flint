@@ -75,7 +75,7 @@ Slowest stages: query evaluation (>80 min and still running when cancelled at 10
 
 Slowest queries: **unknown**. Only `ExtractionWarnings` completed (29.9 s); the other 37 were still running at cancellation. They are not guessed.
 
-Analyzed Rust files: 207 before (205 in `screenshare` plus 2 generated fixture files); 183 in the weekly scan and 207 in the full scan after this change. Weekly exclusions: 22 files / 87 KB plus the `artifacts` tree, each justified in the inventory. Critical code retained: all production crates, updater tests, backend-live, archive/download/install/store/manifest tests, and every example with real network, media, file or system behaviour.
+Analyzed Rust files: 205 before; 187 in the weekly scan and 205 in the full scan after this change. Weekly exclusions: 18 files / 65 KB, each justified in the inventory. Critical code retained: all production crates, updater tests, backend-live, archive/download/install/store/manifest tests, and every example with real network, media, file or system behaviour.
 
 Schedule: fast languages on PR and `main` push; Rust weekly Monday 03:17 UTC; Rust full monthly on day 1 at 04:43 UTC. Categories `/language:rust/weekly` and `/language:rust/full` keep alert origins separate so the weekly scan cannot close full-scan alerts.
 
@@ -83,9 +83,9 @@ Benchmark:
 
 | Metric | Before | After | Difference |
 | --- | ---: | ---: | ---: |
-| Rust files | 207 | 183 weekly / 207 full | -24 (-11.6%) weekly |
-| Rust source | 2,515.1 KB | 2,427.0 KB weekly | -88.1 KB (-3.5%) |
-| Rust lines | 65,449 | 63,186 weekly | -2,263 (-3.5%) |
+| Rust files | 205 | 187 weekly / 205 full | -18 (-8.8%) weekly |
+| Rust source | 2,513.8 KB | 2,448.6 KB weekly | -65.2 KB (-2.6%) |
+| Rust lines | 65,418 | 63,747 weekly | -1,671 (-2.6%) |
 | CodeQL database | ~1,065 MiB | pending | not measured |
 | Extraction | 17.3 min | pending | not measured |
 | Analysis | >80 min, cancelled | pending | not measured |
@@ -120,7 +120,7 @@ Blockers: none technical; the runtime benchmark needs a post-merge full scan, an
 | Dependabot fix | Configured, PR #287 | `dependabot.yml`; lockfile checks | Job behavior pending merge |
 | Required files | Done | Six tracked lockfiles; no new lockfile needed | - |
 | Ecosystem configuration | Done | cargo, uv, gradle, actions, docker, docker-compose | Dockerfile.arch indexing unverified |
-| Rust classification | Done | 205 files; 22 exclusions | Heuristic + manual review |
+| Rust classification | Done | 205 files; 18 exclusions | Heuristic + manual review |
 | CodeQL weekly | Implemented, PR #288 | `rust-weekly.yml` | Runtime gain unmeasured |
 | CodeQL monthly | Implemented, PR #288 | Full job without path config | Schedule not yet observed |
 | Runner diagnostics | Implemented, PR #288 | hardware + CLI + extractor steps | - |

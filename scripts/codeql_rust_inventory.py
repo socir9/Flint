@@ -45,8 +45,8 @@ IO_PATTERNS = re.compile(
 # trust material is.
 STRONG_PATTERNS = re.compile(
     r"std::process|Command::new|TcpStream|TcpListener|UdpSocket|reqwest|"
-    r"tokio::net|WebSocket|livekit|unsafe\s*\{|extern \"C\"|std::fs|fs::File|"
-    r"File::create|File::open|OpenOptions|std::env|\benv::|zip::|tar::|"
+    r"tokio::net|WebSocket|livekit|unsafe\s*\{|extern \"C\"|std::fs|fs::|"
+    r"tempfile|File::create|File::open|OpenOptions|std::env|\benv::|zip::|tar::|"
     r"\bextract\b|\binstall\b|token|credential|secret|signature|\bverify\b|"
     r"backend",
 )
@@ -198,7 +198,6 @@ def main() -> None:
         print("paths-ignore:")
         for row in excluded:
             print(f"  - screenshare/{row['path']}")
-        print("  - artifacts")
         return
     inline_tests = sum(
         1
@@ -221,9 +220,8 @@ def main() -> None:
     print(f"- Files with inline `#[cfg(test)]`: **{inline_tests}**")
     print(f"- Weekly exclusions proposed: **{len(excluded)}** files, "
           f"**{sum(row['kb'] for row in excluded):.0f} KB**")
-    print("- Two further `.rs` files live under `artifacts/` as generated test "
-          "evidence; they are excluded from the weekly scan as part of the "
-          "`artifacts` path and remain in the monthly full scan.")
+    print("- `artifacts/` contains only `.gitkeep` in Git; locally generated "
+          "evidence is untracked and is not part of the baseline.")
     print()
     print("## Inventory")
     print()

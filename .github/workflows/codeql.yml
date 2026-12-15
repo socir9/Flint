@@ -26,11 +26,6 @@ permissions:
   contents: read
   packages: read
   security-events: write
-concurrency:
-  # Weekly and monthly schedules share this group, so a full scan can never
-  # cancel or overlap a weekly scan.
-  group: codeql-${{ github.ref }}-${{ github.event_name }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
@@ -40,6 +35,10 @@ jobs:
       (inputs.mode == 'fast' || inputs.mode == 'all-full'))
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    concurrency:
+      # Fast scans never wait behind a long Rust scan.
+      group: codeql-fast-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     strategy:
       fail-fast: false
       matrix:
@@ -92,7 +91,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 150
     concurrency:
-      group: codeql-rust-${{ github.ref }}
+      # Ref-independent: a manual scan on a branch and a scheduled scan on main
+      # never run at the same time. GitHub keeps one pending run per group.
+      group: codeql-rust
       cancel-in-progress: false
     steps:
       - name: Checkout repository
@@ -135,7 +136,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     concurrency:
-      group: codeql-rust-${{ github.ref }}
+      group: codeql-rust
       cancel-in-progress: false
     steps:
       - name: Checkout repository
