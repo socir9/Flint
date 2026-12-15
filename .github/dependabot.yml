@@ -1,0 +1,106 @@
+version: 2
+
+updates:
+  # Rust workspaces. Cargo updates run at the workspace root that owns the
+  # lockfile; members such as update-core must not get their own Cargo.lock.
+  - package-ecosystem: cargo
+    directories:
+      - /screenshare
+      - /screenshare/android
+      - /screenshare/android/preview
+      - /screenshare/tests/flint-parity
+    schedule:
+      interval: weekly
+      day: monday
+      time: "04:00"
+      timezone: Europe/Warsaw
+    open-pull-requests-limit: 5
+    labels: [dependencies]
+    commit-message:
+      prefix: "chore(rust)"
+    groups:
+      rust-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  # Python environments managed by uv (pyproject.toml + uv.lock).
+  - package-ecosystem: uv
+    directories:
+      - /server
+      - /infra/network
+    schedule:
+      interval: weekly
+      day: monday
+      time: "04:15"
+      timezone: Europe/Warsaw
+    open-pull-requests-limit: 5
+    labels: [dependencies, "python:uv"]
+    commit-message:
+      prefix: "chore(python)"
+    groups:
+      python-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  # The root Gradle composite includes both Android builds.
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "04:30"
+      timezone: Europe/Warsaw
+    open-pull-requests-limit: 5
+    labels: [dependencies]
+    commit-message:
+      prefix: "chore(gradle)"
+    groups:
+      gradle-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  # Workflows pin actions to full commit SHAs; keep those pins updated.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "04:45"
+      timezone: Europe/Warsaw
+    open-pull-requests-limit: 5
+    labels: [dependencies]
+    commit-message:
+      prefix: "chore(actions)"
+    groups:
+      actions-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directories:
+      - /server
+      - /infra/minio
+      - /screenshare/packaging
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:00"
+      timezone: Europe/Warsaw
+    open-pull-requests-limit: 3
+    labels: [dependencies]
+    commit-message:
+      prefix: "chore(docker)"
+
+  - package-ecosystem: docker-compose
+    directories:
+      - /
+      - /deploy
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:15"
+      timezone: Europe/Warsaw
+    open-pull-requests-limit: 3
+    labels: [dependencies]
+    commit-message:
+      prefix: "chore(compose)"
