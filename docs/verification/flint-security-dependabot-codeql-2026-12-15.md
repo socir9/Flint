@@ -172,3 +172,26 @@ The Weekly run (`49589550546`) timed out after 149.6 minutes with 3/38 queries c
 SARIF categories: `/language:rust/weekly` and `/language:rust/full`. Before the change there were zero open Rust code-scanning alerts (the four open alerts are Python rules), so the category split orphaned no Rust alert. Duplicate analysis origins will be checked after both scans upload.
 
 Remaining blockers: benchmark completion, Dependabot Docker re-check after #289, and the owner's merge of #289.
+
+## CodeQL engine profiling (local, 2026-12-15 20:47 UTC)
+
+Local run: 16 threads / 32,768 MB, 187 Rust files, CodeQL 2.27.7, `codeql/rust-queries` 0.1.48, Windows on Ryzen 7 5800X3D (8C/16T, 64 GB). Result: **PASS**, 38/38 queries, SARIF exported, wall **115.6 min** (6,936 s).
+
+Most expensive shared predicates (maximum iteration time observed, with the number of queries sharing the computation):
+
+| Predicate | Time | Shared by |
+| --- | ---: | ---: |
+| `TypeInference::...::AssocFunctionCall.hasIncompatibleTarget/5` | 312.5 s | 26 queries |
+| `TypeInference::...::NoCompatibleTarget::idOfImplOrTraitItemNode/1` (join rhs) | 209.6 s | 26 queries |
+| `TypeInference::...::satisfiesConcreteTypesToIndex/4` | 177.8 s | 26 queries |
+| `TypeInference::...::assocFunctionInfoNonBlanketLikeCheck/11` (shared) | 159.5 s | 26 queries |
+| `PathResolution::ImplOrTraitItemNode::getTraitTy/0` (join rhs) | 148.2 s | 26 queries |
+| `TypeInference::...::getNthTypeAt/5` | 139.8 s | 26 queries |
+
+Most expensive queries by the sum of their top predicates (overlapping, so not additive): `WeakSensitiveDataHashing` 2,446 s, `HardcodedCryptographicValue` 2,264 s, `DisabledCertificateCheck` 2,248 s, `UseOfHttp` 2,174 s, `AccessInvalidPointer` 2,171 s, `UncontrolledAllocationSize` 2,171 s, `UnsafeDeserialization` 2,171 s, `CleartextTransmission` 2,157 s, `CommandInjection` 2,146 s, `CleartextLogging` 2,132 s.
+
+Interpretation: Rust associated-function resolution in type inference is shared by 26 queries and is the biggest common computation. Each dataflow query also has its own `Stage1::fwdFlow` at roughly 270-340 s. The cost is query evaluation over shared type inference and dataflow, not extraction or file count. 16 threads completed the suite where the 4-thread GitHub job timed out at 150 min, but the CPU differs, so this is not a clean thread-scaling measurement - that is what the server matrix measures.
+
+Resources: free space on `E:` fell from 66.2 GB to 2.8 GB (about 63 GB of query disk cache). CPU averaged 34.6% of the whole machine (max 100%). The Windows RSS sampler only saw the launcher process (10 MB), so memory use is not reported for this run.
+
+Server (`technolutions`, 40 threads / 62 GiB): the Weekly database was created with 922.82 MiB relations + 56.03 MiB string pool and 25 min 44 s extraction. The 16-thread analysis is running; its result is not yet available.
