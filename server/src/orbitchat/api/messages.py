@@ -342,6 +342,11 @@ async def update_message(
     tags=["messages"],
     responses=MUTATION_RESPONSES,
     operation_id="messagesDelete",
+    description=(
+        "In a one-to-one direct conversation either participant can delete a message and "
+        "all its attachments for both participants. Channel messages require authorship "
+        "or channel moderation permissions and role hierarchy."
+    ),
 )
 async def delete_message(
     message_id: UUID,

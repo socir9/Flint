@@ -227,9 +227,11 @@ async def test_attachment_upload_message_authorization_download_and_cleanup(
         await resources.close()
 
 
+@pytest.mark.parametrize("recipient_deletes", [False, True])
 async def test_direct_conversation_attachment_is_target_bound_and_private(
     api_client: TestClient,
     integration_settings: Settings,
+    recipient_deletes: bool,
 ) -> None:
     alice_token, _ = _account(api_client, "alice")
     bob_token, bob_id = _account(api_client, "bob")
@@ -252,51 +254,52 @@ async def test_direct_conversation_attachment_is_target_bound_and_private(
         json={"participant_id": bob_id},
     ).json()
 
-    data = b"private attachment"
-    prepared = _prepare(
-        api_client,
-        alice_token,
-        None,
-        data,
-        filename="private.txt",
-        content_type="text/plain",
-        conversation_id=conversation["id"],
-    ).json()
-    assert _upload(prepared, data, "private.txt", "text/plain") in {200, 204}
-    assert (
-        api_client.post(
+    files = [
+        ("private.txt", "text/plain", b"private attachment"),
+        ("private.png", "image/png", PNG_1X1),
+    ]
+    upload_ids: list[str] = []
+    for filename, content_type, data in files:
+        prepared = _prepare(
+            api_client,
+            alice_token,
+            None,
+            data,
+            filename=filename,
+            content_type=content_type,
+            conversation_id=conversation["id"],
+        ).json()
+        assert _upload(prepared, data, filename, content_type) in {200, 204}
+        completed = api_client.post(
             f"/api/v1/uploads/{prepared['id']}/complete",
             headers=authorization(alice_token),
             json={},
-        ).status_code
-        == 200
-    )
+        )
+        assert completed.status_code == 200
+        upload_ids.append(prepared["id"])
     message = api_client.post(
         f"/api/v1/direct-conversations/{conversation['id']}/messages",
         headers={**authorization(alice_token), "Idempotency-Key": "private-file"},
-        json={"attachment_ids": [prepared["id"]]},
+        json={"attachment_ids": upload_ids},
     )
     assert message.status_code == 201, message.text
-    assert (
-        api_client.get(
-            f"/api/v1/uploads/{prepared['id']}/content", headers=authorization(bob_token)
-        ).content
-        == data
-    )
-    assert (
-        api_client.get(
-            f"/api/v1/uploads/{prepared['id']}/content",
-            headers=authorization(outsider_token),
-        ).status_code
-        == 404
-    )
-    assert (
-        api_client.delete(
-            f"/api/v1/messages/{message.json()['id']}", headers=authorization(alice_token)
-        ).status_code
-        == 204
-    )
-    assert await run_upload_cleanup(100) == 1
+    for upload_id, (_, _, expected) in zip(upload_ids, files, strict=True):
+        url = f"/api/v1/uploads/{upload_id}/content"
+        assert api_client.get(url, headers=authorization(bob_token)).content == expected
+        assert api_client.get(url, headers=authorization(outsider_token)).status_code == 404
+    path = f"/api/v1/messages/{message.json()['id']}"
+    assert api_client.delete(path, headers=authorization(outsider_token)).status_code == 404
+    deleting_token = bob_token if recipient_deletes else alice_token
+    assert api_client.delete(path, headers=authorization(deleting_token)).status_code == 204
+    for token in (alice_token, bob_token):
+        headers = authorization(token)
+        deleted = api_client.get(path, headers=headers).json()
+        assert deleted["deleted_at"] is not None
+        assert deleted["attachments"] == []
+        for upload_id in upload_ids:
+            content = api_client.get(f"/api/v1/uploads/{upload_id}/content", headers=headers)
+            assert content.status_code == 404
+    assert await run_upload_cleanup(100) == len(files)
 
 
 async def _storage_key(settings: Settings, upload_id: str) -> str:

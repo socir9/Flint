@@ -3645,9 +3645,9 @@ impl ChatBackend for ChatAdapter {
         if !self
             .messages
             .iter()
-            .any(|m| m.id == id && m.conversation == conversation.to_string() && m.outgoing)
+            .any(|m| m.id == id && m.conversation == conversation.to_string())
         {
-            return Err("Only your own messages can be deleted.".into());
+            return Err("Message not found in this conversation.".into());
         }
         let id = self
             .hub
@@ -4346,6 +4346,49 @@ mod tests {
             adapter.messages[0].id, before,
             "realtime must not displace the historical viewport"
         );
+    }
+
+    #[test]
+    fn received_message_delete_uses_the_mapped_dm_and_waits_for_the_server() {
+        let directory = tempfile::tempdir().unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let hub = fixture_hub(directory.path().into(), &format!("http://{address}/api/v1/"));
+        let scope = Uuid::new_v4();
+        let remote_id = Uuid::new_v4();
+        let mut incoming = fixture_message(scope, remote_id, "received");
+        incoming.author_id = Some(Uuid::new_v4());
+        hub.upsert_message(0, incoming).unwrap();
+        let mut adapter = ChatAdapter::new(hub.clone());
+        for event in adapter.poll_events() {
+            adapter.apply_event(event).unwrap();
+        }
+        let id = adapter.messages[0].id;
+        assert!(!adapter.messages[0].outgoing);
+        assert!(adapter.delete(&Uuid::new_v4().to_string(), id).is_err());
+        assert!(adapter.edit(&scope.to_string(), id, "edited").is_err());
+        hub.runtime.block_on(async {
+            let router = axum::Router::new().route(
+                &format!("/api/v1/messages/{remote_id}"),
+                axum::routing::delete(|| async { axum::http::StatusCode::NO_CONTENT }),
+            );
+            let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+            let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+            adapter.delete(&scope.to_string(), id).unwrap();
+            assert_eq!(adapter.messages.len(), 1);
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while !adapter.messages.is_empty() {
+                    for event in adapter.poll_events() {
+                        assert!(!matches!(event, ChatEvent::Failure(_)));
+                        adapter.apply_event(event).unwrap();
+                    }
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            }).await.unwrap();
+            server.abort();
+        });
+        assert!(adapter.delete(&scope.to_string(), id).is_err());
     }
 
     #[test]

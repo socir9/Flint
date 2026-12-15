@@ -13,7 +13,7 @@ from sqlalchemy import func, select, update
 from orbitchat.app import create_app
 from orbitchat.config import Settings
 from orbitchat.core.pagination import encode_cursor
-from orbitchat.db.models import Message, OutboxEvent, Permission, ReadState
+from orbitchat.db.models import AuditLog, Message, OutboxEvent, Permission, ReadState
 from orbitchat.db.session import Database
 from tests.helpers import PASSWORD, authorization, register
 
@@ -654,7 +654,9 @@ async def test_message_target_failures_permissions_cursor_and_read_state_transit
     assert deleted["deleted_at"] is not None
 
 
-def test_direct_messages_respect_blocks_and_membership(api_client: TestClient) -> None:
+async def test_direct_messages_respect_blocks_and_membership(
+    api_client: TestClient, integration_settings: Settings
+) -> None:
     alice_token, alice_id = _account(api_client, "alice")
     bob_token, bob_id = _account(api_client, "bob")
     outsider_token, _ = _account(api_client, "outsider")
@@ -683,9 +685,11 @@ def test_direct_messages_respect_blocks_and_membership(api_client: TestClient) -
         json={"content": "Private hello", "client_nonce": "alice-1"},
     )
     assert first.status_code == 201, first.text
-    denied_delete = api_client.delete(f"/api/v1/messages/{first.json()['id']}", headers=bob_headers)
-    assert denied_delete.status_code == 403
-    assert denied_delete.json()["error"]["code"] == "message_delete_denied"
+    path = f"/api/v1/messages/{first.json()['id']}"
+    assert api_client.delete(path, headers=authorization(outsider_token)).status_code == 404
+    edit = api_client.patch(path, headers=bob_headers, json={"content": "not mine"})
+    assert edit.status_code == 403
+    assert edit.json()["error"]["code"] == "message_edit_denied"
     assert (
         api_client.get(f"/api/v1/messages/{first.json()['id']}", headers=alice_headers).json()[
             "content"
@@ -712,6 +716,39 @@ def test_direct_messages_respect_blocks_and_membership(api_client: TestClient) -
     )
     assert read.status_code == 200
     assert read.json()["direct_conversation_id"] == conversation_id
+
+    # A recipient's retry must not duplicate events or audit records.
+    for _ in range(2):
+        assert api_client.delete(path, headers=bob_headers).status_code == 204
+    for headers in (alice_headers, bob_headers):
+        deleted = api_client.get(path, headers=headers).json()
+        assert deleted["deleted_at"] is not None
+        assert deleted["content"] is None
+        assert deleted["author_id"] == alice_id
+
+    database = Database(integration_settings)
+    try:
+        async with database.sessions() as session:
+            events = list(
+                await session.scalars(
+                    select(OutboxEvent).where(OutboxEvent.event_type == "message.deleted")
+                )
+            )
+            assert len(events) == 2
+            assert {str(event.recipient_user_id) for event in events} == {alice_id, bob_id}
+            assert all(event.data["message_id"] == first.json()["id"] for event in events)
+            audit = (
+                await session.scalars(
+                    select(AuditLog).where(
+                        AuditLog.action == "message.deleted",
+                        AuditLog.target_id == UUID(first.json()["id"]),
+                    )
+                )
+            ).one()
+            assert str(audit.actor_id) == bob_id
+            assert audit.server_id is None
+    finally:
+        await database.close()
 
     assert api_client.post(f"/api/v1/blocks/{alice_id}", headers=bob_headers).status_code == 204
     blocked = api_client.post(

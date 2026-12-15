@@ -213,13 +213,17 @@ impl Realtime {
         .map_err(|_| "Realtime never reached authenticated readiness")?
     }
     async fn message_created(&mut self, id: Uuid) -> TestResult<Envelope> {
+        self.message_event(id, "message.created").await
+    }
+    async fn message_event(&mut self, id: Uuid, kind: &str) -> TestResult<Envelope> {
         tokio::time::timeout(Duration::from_secs(20), async {
             while let Some(event) = self.events.recv().await {
                 if let Event::Envelope(_, envelope) = event {
                     let sequence = envelope.sequence.max(*self._applied.borrow());
                     self._applied.send_replace(sequence);
-                    if envelope.kind == "message.created"
-                        && (envelope.data["message"]["id"] == id.to_string()
+                    if envelope.kind == kind
+                        && (envelope.data["message_id"] == id.to_string()
+                            || envelope.data["message"]["id"] == id.to_string()
                             || envelope.data["id"] == id.to_string())
                     {
                         return Ok(envelope);
@@ -231,6 +235,30 @@ impl Realtime {
         .await
         .map_err(|_| "Message did not arrive through production realtime client")?
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires a disposable API with realtime delivery"]
+async fn recipient_deletes_for_both_direct_participants() -> TestResult {
+    let Accounts { alice, bob, conversation } = accounts().await?;
+    let mut sender = Realtime::new(alice.clone());
+    let mut recipient = Realtime::new(bob.clone());
+    tokio::try_join!(sender.ready(), recipient.ready())?;
+    let message = alice
+        .send_message(Scope::Conversation(conversation), "shared", Uuid::new_v4(), None, &[])
+        .await?;
+    recipient.message_created(message.id).await?;
+    let path = format!("messages/{}", message.id);
+    let _: Value = bob.mutate(Method::DELETE, &path, None).await?;
+    tokio::try_join!(
+        sender.message_event(message.id, "message.deleted"),
+        recipient.message_event(message.id, "message.deleted"),
+    )?;
+    for client in [&alice, &bob] {
+        let deleted: Message = client.get(&path).await?;
+        assert!(deleted.deleted_at.is_some() && deleted.content.is_none());
+    }
+    Ok(())
 }
 
 async fn await_control(directory: &std::path::Path, name: &str) -> TestResult {
@@ -386,11 +414,6 @@ async fn backend_contract() -> TestResult {
             Some(json!({"content":"cross-account edit"})),
         )
         .await,
-        &[403],
-    )?;
-    require_denied(
-        bob.mutate::<Value>(Method::DELETE, &format!("messages/{}", created.id), None)
-            .await,
         &[403],
     )?;
     let edited: Message = alice

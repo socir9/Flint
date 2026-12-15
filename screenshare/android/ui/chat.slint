@@ -316,7 +316,7 @@ export component MessageRow inherits Rectangle {
     options := PopupWindow {
         x: max(0px, root.width - self.width);
         y: row-menu.y + row-menu.height + 4px; width: 212px;
-        height: (root.message.outgoing ? 190px : 144px) + (root.message.attachment != "" ? 44px : 0px) + 8px;
+        height: 190px + (root.message.attachment != "" ? 44px : 0px) + 8px;
         close-policy: close-on-click-outside;
         Rectangle {
             x: 0px; y: 8px; width: parent.width; height: parent.height - 8px;
@@ -356,12 +356,12 @@ export component MessageRow inherits Rectangle {
                     Text { x: 48px; height: parent.height; text: "Delete for me"; color: #f35a72; font-size: 14px; vertical-alignment: center; }
                     clicked => { root.hide(root.message.id); options.close(); }
                 }
-                if root.message.outgoing: Action {
-                    label: "Delete message"; height: 44px;
+                Action {
+                    label: "Delete for everyone"; height: 44px;
                     background: self.hovered ? #f35a72.with-alpha(0.10) : transparent;
                     Image { x: 12px; y: 12px; width: 20px; height: 20px; source: @image-url("icons/delete.svg"); colorize: #f35a72; }
-                    Text { x: 48px; height: parent.height; text: "Delete message"; color: #f35a72; font-size: 14px; vertical-alignment: center; }
-                    clicked => { root.delete(root.message.id); options.close(); }
+                    Text { x: 48px; height: parent.height; text: "Delete for everyone"; color: #f35a72; font-size: 14px; vertical-alignment: center; }
+                    clicked => { let id = root.message.id; options.close(); root.delete(id); }
                 }
             }
         }
@@ -432,9 +432,47 @@ export component ChatPanel inherits Rectangle {
     animate reply-progress { duration: 135ms; easing: ease-out; }
     in-out property <bool> emoji-open;
     private property <bool> contacts-open: false;
-    changed active-id => { root.emoji-open = false; root.contacts-open = false; }
+    changed active-id => { if delete-confirm.is-open { delete-confirm.close(); } root.emoji-open = false; root.contacts-open = false; }
     callback edit-message(int);
     callback delete-message(int);
+    // Keep the original target even if a virtual row is recycled while confirming.
+    private property <int> delete-id;
+    private property <string> delete-scope;
+    function ask-delete(id: int) {
+        root.delete-id = id;
+        root.delete-scope = root.active-id;
+        delete-confirm.show();
+    }
+    delete-confirm := PopupWindow {
+        width: min(320px, root.width - 24px); height: 164px;
+        x: (root.width - self.width) / 2; y: (root.height - self.height) / 2;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Theme.surface; border-radius: 14px; border-width: 1px; border-color: Theme.line;
+            Text { x: 18px; y: 16px; height: 24px; text: "Delete for everyone?"; color: Theme.text; font-size: 17px; font-weight: 600; }
+            Text {
+                x: 18px; y: 45px; width: parent.width - 36px; height: 54px;
+                text: "This removes the message and all its attachments from both sides of the chat.";
+                wrap: word-wrap; color: Theme.muted; font-size: 14px;
+            }
+            Action {
+                x: 14px; y: 106px; width: (parent.width - 36px) / 2; height: 44px;
+                label: "Cancel"; background: self.hovered ? Theme.selected : transparent;
+                Text { text: parent.label; color: Theme.text; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+                clicked => { delete-confirm.close(); }
+            }
+            Action {
+                x: parent.width - self.width - 14px; y: 106px; width: (parent.width - 36px) / 2; height: 44px;
+                label: "Delete for everyone"; background: #f35a72.with-alpha(self.hovered ? 0.22 : 0.12);
+                Text { text: "Delete"; color: #f35a72; font-weight: 600; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+                clicked => {
+                    let id = root.delete-id;
+                    delete-confirm.close();
+                    if root.active-id == root.delete-scope { root.delete-message(id); }
+                }
+            }
+        }
+    }
     callback hide-message(int);
     callback open-media(string);
     callback preview-attachment(int);
@@ -545,7 +583,7 @@ export component ChatPanel inherits Rectangle {
                     swipe-reply(id) => { root.reply-message(id); }
                     edit(id) => { root.edit-message(id); composer.focus(); }
                     copy(value) => { root.copy-text(value); }
-                    delete(id) => { root.delete-message(id); }
+                    delete(id) => { root.ask-delete(id); }
                     hide(id) => { root.hide-message(id); }
                     open-media(path) => { root.open-media(path); }
                     preview-attachment(id) => { root.preview-attachment(id); }

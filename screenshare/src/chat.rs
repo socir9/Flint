@@ -1086,7 +1086,9 @@ impl ChatBackend for DemoBackend {
         Ok(())
     }
     fn delete(&mut self, conversation: &str, id: i32) -> Result<(), String> {
-        let index = self.own_message(conversation, id)?;
+        let index = self.messages.iter()
+            .position(|m| m.conversation == conversation && m.id == id)
+            .ok_or("Message not found in this conversation.")?;
         self.messages.remove(index);
         Ok(())
     }
@@ -1301,7 +1303,7 @@ impl ChatController {
         if self.draft().editing == Some(id) {
             self.cancel_edit();
         }
-        self.status = "Message deleted.".into();
+        self.status.clear();
         Ok(())
     }
     fn visible_messages(&self) -> Vec<Message> {
@@ -1321,7 +1323,7 @@ impl ChatController {
             .find(|m| m.id == id)
             .ok_or("Message not found.")?;
         if message.outgoing {
-            return Err("Use Delete message for your own messages.".into());
+            return Err("Use Delete for everyone for your own messages.".into());
         }
         self.hidden_messages.insert((self.active.clone(), id));
         self.status = "Message deleted for you.".into();
@@ -3660,7 +3662,9 @@ mod tests {
     fn ownership_and_conversation_are_checked_by_backend() {
         let mut s = controller();
         assert!(s.backend.edit("alex", 1, "no").is_err());
-        assert!(s.backend.delete("alex", 1).is_err());
+        assert!(s.backend.delete("mika", 1).is_err());
+        s.delete(1).unwrap();
+        assert!(!s.backend.messages("alex").iter().any(|m| m.id == 1));
         assert!(s.backend.delete("mika", 2).is_err());
         assert!(s.backend.send("missing", "hello", None).is_err());
         assert!(s.send("  \n ").is_err());

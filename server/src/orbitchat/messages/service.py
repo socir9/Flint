@@ -837,7 +837,15 @@ class MessageService:
             raise ApiError(
                 422, "invalid_moderation_target", "Delete your own messages without moderation"
             )
-        if not own:
+        # direct_scope already verified the caller's membership. Only the two
+        # participants in this DM can remove each other's messages.
+        participant_delete = own or (
+            not moderator_request
+            and scope.conversation is not None
+            and len(scope.recipients) == 2
+            and message.author_id in scope.recipients
+        )
+        if not participant_delete:
             if scope.channel is None:
                 raise ApiError(403, "message_delete_denied", "Cannot delete this message")
             permissions = await evaluate_permissions(
@@ -851,9 +859,7 @@ class MessageService:
             await self._ensure_author_moderatable(permissions, message.author_id)
         if message.deleted_at is not None:
             return
-        observation = (
-            await self._account_budget(context.user.id) if own and not moderator_request else None
-        )
+        observation = await self._account_budget(context.user.id) if participant_delete else None
         now = datetime.now(UTC)
         message.content = None
         message.deleted_at = now
@@ -880,7 +886,7 @@ class MessageService:
             occurred_at=now,
             data={"message_id": str(message.id), "deleted_at": now.isoformat()},
         )
-        if own:
+        if participant_delete:
             add_audit_event(
                 self.session,
                 action="message.deleted",

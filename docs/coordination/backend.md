@@ -1,5 +1,15 @@
 # Backend coordination
 
+## 2026-12-15 — Shared deletion in direct conversations
+
+Either member of a two-person DM can use `DELETE /messages/{message_id}`
+for messages sent by either participant. The server verifies membership, charges
+the caller's mutation budget, records the caller in the audit log and queues
+`message.deleted` for both users. Attached objects lose download access in the
+same transaction and go through existing storage cleanup. Edits remain author-only.
+The moderator endpoint and channel permissions are unchanged. No migration is required.
+Deploy the server change before releasing clients that expose recipient deletion.
+
 ## 2026-10-14 — owner-requested eight-character passwords
 
 Registration and password changes now accept eight Unicode characters, retaining

@@ -7137,6 +7137,9 @@ paths:
       tags:
       - messages
       summary: Delete Message
+      description: In a one-to-one direct conversation either participant can delete a message and all
+        its attachments for both participants. Channel messages require authorship or channel moderation
+        permissions and role hierarchy.
       operationId: messagesDelete
       security:
       - bearerAuth: []

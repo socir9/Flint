@@ -1052,3 +1052,76 @@ fn meetings_call_link_follows_the_peer_even_in_another_chat() {
     app.set_call_active(false);
     assert!(phone(720, &render(720)).is_empty(), "stale call indicator");
 }
+
+#[test]
+fn received_file_has_distinct_local_and_confirmed_shared_delete_actions() {
+    use slint::platform::PointerEventButton;
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    let clock = Rc::new(Cell::new(1000));
+    slint::platform::set_platform(Box::new(Headless(
+        window.clone(), Rc::new(RefCell::new(String::new())), clock.clone(),
+    ))).unwrap();
+    let app = AppWindow::new().unwrap();
+    history_window::setup(&app);
+    window.set_size(slint::LogicalSize::new(1100.0, 740.0));
+    app.set_login_visible(false);
+    app.set_page(1);
+    app.set_chat_active_id("one".into());
+    app.set_chat_messages(ModelRc::new(VecModel::from(vec![ChatMessage {
+        id: 17, author: "Mika".into(), attachment: "photo.png".into(),
+        attachment_kind: "image".into(), ..Default::default()
+    }])));
+    let hidden = Rc::new(Cell::new(0));
+    let deleted = Rc::new(Cell::new(0));
+    let local = hidden.clone();
+    let shared = deleted.clone();
+    app.on_chat_hide_message(move |id| local.set(id));
+    app.on_chat_delete_message(move |id| shared.set(id));
+    app.show().unwrap();
+    let draw = || {
+        for _ in 0..4 {
+            clock.set(clock.get() + 150);
+            slint::platform::update_timers_and_animations();
+            row_background(&window);
+        }
+    };
+    let click = |x, y| {
+        let position = slint::LogicalPosition::new(x, y);
+        let button = PointerEventButton::Left;
+        app.window().dispatch_event(WindowEvent::PointerMoved { position });
+        draw();
+        app.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+        app.window().dispatch_event(WindowEvent::PointerReleased { position, button });
+        draw();
+        if let Some(dir) = std::env::var_os("FLINT_CHAT_SCREENSHOT_DIR") {
+            std::fs::create_dir_all(&dir).unwrap();
+            let mut pixels = vec![slint::Rgb8Pixel::default(); 1100 * 740];
+            window.request_redraw();
+            window.draw_if_needed(|renderer| { renderer.render(&mut pixels, 1100); });
+            let bytes = pixels.iter().flat_map(|p| [p.r, p.g, p.b]).collect();
+            image::RgbImage::from_raw(1100, 740, bytes).unwrap()
+                .save(std::path::Path::new(&dir).join(format!("delete-{x}-{y}.png"))).unwrap();
+        }
+    };
+    draw();
+    let menu = || click(1062., 132.);
+    menu();
+    click(978., 354.);
+    assert_eq!(hidden.get(), 17);
+    assert_eq!(deleted.get(), 0);
+    menu();
+    click(978., 398.);
+    click(572., 416.); // Cancel
+    assert_eq!(deleted.get(), 0);
+    menu();
+    click(978., 398.);
+    assert_eq!(deleted.get(), 0);
+    click(732., 416.); // Confirm
+    assert_eq!(deleted.replace(0), 17);
+    menu();
+    click(978., 398.);
+    app.set_chat_active_id("two".into());
+    draw();
+    click(732., 416.);
+    assert_eq!(deleted.get(), 0, "confirmation must not follow a chat switch");
+}

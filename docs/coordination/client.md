@@ -1,5 +1,13 @@
 # Client coordination
 
+## 2026-12-15 — Direct message deletion
+
+Desktop and Android show **Delete for me** and **Delete for everyone** on received
+DMs. The latter requires confirmation, applies to the whole message and its attachments,
+and waits for the server response or deletion event. An older server may reject the
+request. The existing local hide option remains session-only. Copies already saved
+outside the chat remain on the device.
+
 ## 2026-10-14 — Flint 0.2.22 publication and password policy
 
 Owner requested minimum 8 characters, normal PR/merge, production rollout and local
