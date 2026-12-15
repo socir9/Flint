@@ -36,8 +36,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     concurrency:
-      # Fast scans never wait behind a long Rust scan.
-      group: codeql-fast-${{ github.ref }}
+      # Fast scans never wait behind a long Rust scan, and each matrix
+      # language cancels only its own superseded run.
+      group: codeql-fast-${{ github.ref }}-${{ matrix.language }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     strategy:
       fail-fast: false
