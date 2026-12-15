@@ -1,6 +1,7 @@
 /target/
 /artifacts/
 /platform/.gradle/
+/platform/.kotlin/
 /platform/app/build/
 /platform/build/
 /platform/local.properties

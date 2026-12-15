@@ -1,5 +1,7 @@
 * text=auto eol=lf
 *.ps1 text eol=crlf
+gradlew.bat text eol=crlf
+gradle/wrapper/gradle-wrapper.jar binary
 
 # GitHub Linguist language detection
 *.rs linguist-language=Rust linguist-detectable

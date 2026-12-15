@@ -21,6 +21,8 @@ RTK.md
 .worktrees/
 /.tmp/
 /.codex/
+/.gradle/
+/build/
 
 # Private release signing material must stay outside every Git checkout.
 *.pfx

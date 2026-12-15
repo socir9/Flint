@@ -1,0 +1,4 @@
+// Keep the two Android builds independent, including their plugin versions.
+rootProject.name = 'Flint'
+includeBuild('screenshare/android/kotlin') { name = 'compose' }
+includeBuild('screenshare/android/platform') { name = 'platform' }
