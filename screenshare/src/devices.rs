@@ -222,6 +222,24 @@ fn with_defaults(mut devices: Vec<Device>, saved: &str, label: &str) -> (Vec<Dev
             label: label.into(),
         },
     );
+    select_device(devices, saved)
+}
+
+fn monitor_choices(mut devices: Vec<Device>, saved: &str, default: &str) -> (Vec<Device>, i32) {
+    use screenshare::capture_sources::ALL_MONITORS;
+    if !cfg!(target_os = "linux") {
+        return with_defaults(devices, saved, "Both (all monitors)");
+    }
+    devices.sort_by(|a, b| a.label.cmp(&b.label));
+    if devices.iter().any(|d| d.id.starts_with("monitor:")) {
+        devices.push(Device { id: ALL_MONITORS.into(), label: "All monitors".into() });
+    } else {
+        devices.insert(0, Device { id: String::new(), label: "No active monitor".into() });
+    }
+    select_device(devices, if saved.is_empty() { default } else { saved })
+}
+
+fn select_device(mut devices: Vec<Device>, saved: &str) -> (Vec<Device>, i32) {
     let index = if let Some(index) = devices.iter().position(|device| device.id == saved) {
         index
     } else {
@@ -262,7 +280,10 @@ fn refresh(app: &AppWindow, state: Arc<Mutex<State>>) {
     let weak = app.as_weak();
     std::thread::spawn(move || {
         let cameras = discover_cameras();
-        let mut monitors = screenshare::capture_sources::monitors()
+        let sources = screenshare::capture_sources::monitors();
+        let default_monitor = screenshare::capture_sources::default_monitor(&sources)
+            .map(|s| s.id.clone()).unwrap_or_default();
+        let mut monitors = sources
             .into_iter()
             .map(|s| Device {
                 id: s.id,
@@ -333,7 +354,7 @@ fn refresh(app: &AppWindow, state: Arc<Mutex<State>>) {
                 }
             }
             let (monitors, monitor_index) =
-                with_defaults(monitors, &state.preferences.monitor, "Both (all monitors)");
+                monitor_choices(monitors, &state.preferences.monitor, &default_monitor);
             let (microphones, microphone_index) = with_defaults(
                 microphones,
                 &state.preferences.microphone,
@@ -360,7 +381,7 @@ fn refresh(app: &AppWindow, state: Arc<Mutex<State>>) {
             state.microphones = microphones;
             app.set_devices_loading(false);
             let message = if cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some() {
-                if monitor_count == 0 { "No active monitors found. Refresh sources after connecting a display." } else { "Choose a monitor or Both; sharing starts directly." }
+                if monitor_count == 0 { "No active monitors found. Refresh sources after connecting a display." } else { "Choose a monitor or All monitors; sharing starts directly." }
             } else { match (monitor_count, microphone_count) {
                 (0, 0) => "No devices found. Check your desktop and audio services, then refresh.",
                 (0, _) => "No monitors found. Refresh after connecting a display.",
@@ -505,6 +526,23 @@ pub fn setup(app: &AppWindow) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn empty_preference_selects_one_monitor_and_explicit_choices_survive_refresh() {
+        for (saved, expected) in [
+            ("", "monitor:DP-2"),
+            ("monitor:DP-1", "monitor:DP-1"),
+            ("all-monitors", "all-monitors"),
+            ("monitor:missing", "monitor:missing"),
+            ("window:1", "window:1"),
+        ] {
+            let devices = ["window:1", "monitor:DP-1", "monitor:DP-2"]
+                .into_iter().map(|id| Device { id: id.into(), label: id.into() }).collect();
+            let (choices, index) = monitor_choices(devices, saved, "monitor:DP-2");
+            assert_eq!(choices[index as usize].id, expected);
+        }
+    }
 
     #[test]
     fn monitor_parsers_only_list_active_outputs() {

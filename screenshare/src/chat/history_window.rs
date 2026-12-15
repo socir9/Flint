@@ -39,6 +39,24 @@ struct History {
     jump_anchor: Option<i32>,
 }
 
+impl History {
+    fn visible_anchor(&self, y: f32, viewport: f32) -> Option<(i32, f32)> {
+        let (id, within) = self.layout.anchor(y)?;
+        if within > 0.0 && !self.measurements.is_empty() {
+            let index = self.layout.index(id)?;
+            let remaining = self.layout.height(index) - within;
+            if remaining < viewport && self.source.row_data(index).is_some_and(|row| {
+                row.id == id && (row.attachment_kind == "image" || row.extra_attachments.row_count() > 0)
+            }) {
+                if let Some(next) = self.source.row_data(index + 1) {
+                    return Some((next.id, -remaining));
+                }
+            }
+        }
+        Some((id, within))
+    }
+}
+
 pub fn setup(app: &AppWindow) {
     let history = Rc::new(RefCell::new(History::default()));
     let queued = Rc::new(Cell::new(false));
@@ -145,6 +163,15 @@ fn estimate(message: &ChatMessage) -> f32 {
     } else {
         26.0
     };
+    // A single photo starts as a 288 px square until its aspect ratio is known.
+    if message.attachment_kind == "image" && message.body.is_empty()
+        && message.extra_attachments.row_count() == 0
+    {
+        let reply = if message.reply_label.is_empty() { 0.0 } else { 34.0 };
+        let edited = if message.edited { 16.0 } else { 0.0 };
+        let reactions = if message.reactions.row_count() == 0 { 0.0 } else { 32.0 };
+        return header + day + reply + 12.0 + 288.0 + edited + reactions + 4.0 + SPACING;
+    }
     let lines = message.body.lines().count().clamp(1, 24) as f32;
     let media = match message.attachment_kind.as_str() {
         "image" => 190.0,
@@ -207,6 +234,7 @@ fn refresh_window(app: &AppWindow, state: &RefCell<History>) {
         expire_rows(app, &scope, &app.get_chat_history_rows(), &empty);
         if app.get_chat_history_rows().row_count() != 0 {
             app.set_chat_history_rows(ModelRc::default());
+            app.set_chat_history_heights(ModelRc::default());
         }
         return;
     }
@@ -225,7 +253,7 @@ fn refresh_window(app: &AppWindow, state: &RefCell<History>) {
     );
     let input = (-app.get_chat_scroll_position()).max(0.0);
     let visual = (-app.get_chat_history_visual_y()).max(0.0);
-    let (old_scope, old_range, range, top, total, target, replace, update_rows, highlight) = {
+    let (old_scope, old_range, range, top, total, target, replace, update_rows, highlight, heights, adjust) = {
         let mut state = state.borrow_mut();
         let old_scope = state.scope.clone();
         let old_range = state.window.clone();
@@ -243,7 +271,14 @@ fn refresh_window(app: &AppWindow, state: &RefCell<History>) {
         }
         let seek_latest = scroll_revision != state.scroll_revision;
         let follow = scope_changed || first || seek_latest || input >= old_max - 2.0;
-        let anchor = state.layout.anchor(input);
+        // Preserve the message the reader can see, even mid-wheel animation.
+        // When the top edge cuts through a photo, pin the next visible row.
+        let anchor_y = if (visual - input).abs() < viewport {
+            visual
+        } else {
+            input
+        };
+        let anchor = state.visible_anchor(anchor_y, viewport);
         if scope_changed {
             state.ratios.clear();
         }
@@ -338,14 +373,22 @@ fn refresh_window(app: &AppWindow, state: &RefCell<History>) {
             max
         } else if geometry_changed && !scope_changed {
             anchor
-                .and_then(|(id, within)| state.layout.offset(id).map(|top| top + within))
+                .and_then(|(id, within)| state.layout.offset(id).map(|top| top + within + (input - anchor_y)))
                 .unwrap_or(input)
                 .clamp(0.0, max)
         } else {
             input.clamp(0.0, max)
         };
         let snap = (input - target).abs() >= POSITION_TOLERANCE;
-        let y = if snap { target } else { visual };
+        let adjust = snap && !scope_changed && !first && !seek_latest
+            && state.jump_anchor.is_none() && !width_changed && !viewport_changed;
+        let y = if adjust {
+            (visual + target - input).clamp(0.0, max)
+        } else if snap {
+            target
+        } else {
+            visual
+        };
         // Keep the existing delegates until the viewport approaches their edge.
         // The inner band covers both thumbnail prefetch and attachment proximity.
         let required =
@@ -388,6 +431,13 @@ fn refresh_window(app: &AppWindow, state: &RefCell<History>) {
             .row_data(range.start)
             .and_then(|row| state.layout.offset(row.id))
             .unwrap_or_default();
+        // Only project the mounted window. A late thumbnail changes its slot
+        // in the same UI turn as the corresponding scroll correction.
+        let heights = (geometry_changed || range != old_range).then(|| {
+            range.clone()
+                .map(|index| state.layout.height(index) - SPACING)
+                .collect::<Vec<_>>()
+        });
         state.scope = scope.clone();
         state.source = source.clone();
         state.width = width;
@@ -407,11 +457,21 @@ fn refresh_window(app: &AppWindow, state: &RefCell<History>) {
             replace,
             update_rows,
             highlight,
+            heights,
+            adjust,
         )
     };
     let snap = (input - target).abs() >= POSITION_TOLERANCE;
-    if snap {
+    if let Some(heights) = heights {
+        if app.get_chat_history_heights().iter().ne(heights.iter().copied()) {
+            app.set_chat_history_heights(ModelRc::new(VecModel::from(heights)));
+        }
+    }
+    if adjust {
+        app.set_chat_history_adjustment(app.get_chat_history_adjustment() + (input - target));
+    } else if snap {
         app.set_chat_history_snap(true);
+        app.set_chat_history_adjustment(0.0);
     }
     if app.get_chat_history_height() != total {
         app.set_chat_history_height(total);
@@ -421,6 +481,8 @@ fn refresh_window(app: &AppWindow, state: &RefCell<History>) {
     }
     if snap {
         app.set_chat_scroll_position(-target);
+    }
+    if snap && !adjust {
         let weak = app.as_weak();
         Timer::single_shot(Duration::from_millis(0), move || {
             if let Some(app) = weak.upgrade() {
