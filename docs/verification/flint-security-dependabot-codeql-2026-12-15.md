@@ -140,3 +140,32 @@ Blockers: no technical blocker in #286; #287 and #288 need their final CI result
 | Validation | Partial | Local Rust/uv/YAML checks; #286 and #287 fully green; #288 CodeQL green, ScreenShare rerun pending | Final ScreenShare result |
 
 Agent wall-clock: approximately 50 minutes, from ~13:41 UTC (after the 13:40 UTC merge of #285) to the 14:30 UTC snapshot. This is derived from commit timestamps, not a stopwatch: diagnosis and repository research ~15 min, implementation ~15 min, local tests ~12 min, active CI checks ~4 min, PR and report preparation ~5 min.
+
+## Merge and verification pass (2026-12-15 16:45 UTC)
+
+All three PRs were merged with the owner's explicit admin-bypass consent, in order:
+
+| PR | Merge commit | Verification on main |
+| --- | --- | --- |
+| #286 | `e9425b8e` | CodeQL push run 49586312250: success |
+| #287 | `1d95aa2f` | CodeQL push run 49587605970: success |
+| #288 | `b855a966` | CodeQL push run 49589492379: in progress at snapshot |
+
+Merge blocker: ruleset `protect` has the **Restrict updates** rule, so `mergeStateStatus` is `BLOCKED` and GitHub reports `viewerCanMergeAsAdmin=true`. Required checks, review threads and conflicts were already clean; the owner separately consented to the admin bypass. No other control was bypassed.
+
+Dependabot alert #309: **fixed** at 16:13:30 UTC (`state=fixed`). No other open ZIP alert.
+
+Dependabot verification after #287: every configured ecosystem ran on `main`. `cargo`, `uv`, `gradle`, `github_actions` and `docker_compose` succeeded. `docker` failed only because `screenshare/packaging/Dockerfile.arch` builds from the unpublished `orbitchat-slint-arch-audit-20261009` image. Follow-up PR #289 removes that directory.
+
+Rust benchmark on the same commit `b855a966`:
+
+| Scan | Run | Status at snapshot |
+| --- | --- | --- |
+| Rust Weekly | 49589550546 | in progress |
+| Rust Full | 49589554948 | pending (serialized by the `codeql-rust` concurrency group) |
+
+Final extraction, query-evaluation, total-time, database-size and resource metrics will be appended when both scans finish. No speedup is claimed yet.
+
+SARIF categories: `/language:rust/weekly` and `/language:rust/full`. Before the change there were zero open Rust code-scanning alerts (the four open alerts are Python rules), so the category split orphaned no Rust alert. Duplicate analysis origins will be checked after both scans upload.
+
+Remaining blockers: benchmark completion, Dependabot Docker re-check after #289, and the owner's merge of #289.
