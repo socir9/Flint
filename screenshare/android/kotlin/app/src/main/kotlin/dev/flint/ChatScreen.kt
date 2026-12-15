@@ -373,15 +373,13 @@ private fun MessageRow(
                 } else if (message.attachments.isEmpty()) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                         verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(message.body,
-                            fontSize = if (largeEmoji) 36.sp else 17.sp, lineHeight = if (largeEmoji) 42.sp else 22.sp,
-                            letterSpacing = 0.sp, color = palette.foreground)
+                        MessageBody(message.body, background, palette.foreground, largeEmoji = largeEmoji)
                         Text(if (message.edited) "edited  $time" else time, Modifier.align(Alignment.Bottom),
                             color = palette.muted, fontSize = 12.sp, lineHeight = 15.sp, letterSpacing = 0.sp)
                     }
                 } else {
-                    if (message.body.isNotBlank()) Text(message.body, Modifier.padding(bottom = 4.dp),
-                        fontSize = 17.sp, lineHeight = 22.sp, color = palette.foreground)
+                    if (message.body.isNotBlank()) MessageBody(message.body, background, palette.foreground,
+                        Modifier.padding(bottom = 4.dp))
                     message.attachments.forEach {
                         InlineChatAttachment(it, model, audio, (bubbleWidth - 24.dp).coerceAtLeast(1.dp), palette, clearHighlight)
                     }
