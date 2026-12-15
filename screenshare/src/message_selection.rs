@@ -1,27 +1,19 @@
-use crate::{AppWindow, ChatSelection, ChatTextSpan};
+use crate::{AppWindow, ChatLink, ChatSelection, ChatTextSpan};
 use slint::private_unstable_api::re_exports::{
-    ItemRc, ItemWeak, LogicalPoint, TextInput, WindowInner,
+    ItemRc, ItemWeak, LogicalPoint, TextCursorAffinity, TextInput, WindowInner,
 };
 use slint::{ComponentHandle, Model, SharedString};
-use std::{
-    cell::RefCell,
-    collections::HashMap,
-    ops::ControlFlow,
-    rc::Rc,
-};
+use std::{cell::RefCell, collections::HashMap, ops::ControlFlow, rc::Rc};
 
 // Use the active Slint renderer's caret hit testing so wrapped lines, shaping,
 // and proportional fonts agree exactly with the selection painted by TextInput.
-fn text_offset(
+fn text_item(
     app: &AppWindow,
     cache: &mut Option<(i32, ItemWeak)>,
     id: i32,
-    point: LogicalPoint,
     origin: LogicalPoint,
-) -> i32 {
-    let Some(tree) = WindowInner::from_pub(app.window()).try_component() else {
-        return 0;
-    };
+) -> Option<ItemRc> {
+    let tree = WindowInner::from_pub(app.window()).try_component()?;
     let matches_origin = |item: &ItemRc| {
         let position = item.map_to_window(item.geometry().origin);
         (position.x - origin.x).abs() < 0.1 && (position.y - origin.y).abs() < 0.1
@@ -40,8 +32,21 @@ fn text_offset(
             }
         })
     });
-    let Some(item) = item else { return 0 };
+    let item = item?;
     *cache = Some((id, item.downgrade()));
+    Some(item)
+}
+
+fn text_offset(
+    app: &AppWindow,
+    cache: &mut Option<(i32, ItemWeak)>,
+    id: i32,
+    point: LogicalPoint,
+    origin: LogicalPoint,
+) -> i32 {
+    let Some(item) = text_item(app, cache, id, origin) else {
+        return 0;
+    };
     let (Some(input), Some(adapter)) = (item.downcast::<TextInput>(), item.window_adapter()) else {
         return 0;
     };
@@ -52,8 +57,123 @@ fn text_offset(
         .0 as i32
 }
 
+// Keep the original selectable text. Each underline and hit target covers
+// just the part of the address on one visual line, in UTF-8 byte coordinates.
+fn link_rects(app: &AppWindow, id: i32, body: &str, origin: LogicalPoint) -> Vec<ChatLink> {
+    let mut links = Vec::new();
+    if !body.contains("://") {
+        return links;
+    }
+    let Some(item) = text_item(app, &mut None, id, origin) else {
+        return links;
+    };
+    let (Some(input), Some(adapter)) = (item.downcast::<TextInput>(), item.window_adapter()) else {
+        return links;
+    };
+    let input = input.as_pin_ref();
+    let caret = |offset, affinity| {
+        adapter
+            .renderer()
+            .text_input_cursor_rect_for_byte_offset(input, &item, offset, affinity)
+    };
+    for address in screenshare::web_links::shared_links(body) {
+        let mut start = address.as_ptr() as usize - body.as_ptr() as usize;
+        let end = start + address.len();
+        let address = SharedString::from(address);
+        while start < end {
+            let first = caret(start, TextCursorAffinity::NextCharacter);
+            let edge = LogicalPoint::new(item.geometry().width(), first.center().y);
+            let stop = input
+                .byte_offset_for_position(edge, &adapter, &item)
+                .0
+                .min(end);
+            if stop <= start {
+                break;
+            }
+            let last = caret(stop, TextCursorAffinity::PreviousCharacter);
+            if (first.origin.y - last.origin.y).abs() < 1.0 && last.origin.x > first.origin.x {
+                links.push(ChatLink {
+                    address: address.clone(),
+                    left: first.origin.x,
+                    top: first.origin.y,
+                    width: last.origin.x - first.origin.x,
+                    height: first.height(),
+                });
+            }
+            start = stop;
+        }
+    }
+    links
+}
+
+fn open_link(text: &str) -> bool {
+    let Some(url) = screenshare::web_links::web_url(text) else {
+        return false;
+    };
+    #[cfg(windows)]
+    {
+        use windows::{
+            core::{w, HSTRING, PCWSTR},
+            Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
+        };
+        let address = HSTRING::from(url.as_str());
+        // SAFETY: the validated HTTP(S) URL lives through the synchronous call.
+        let result = unsafe {
+            ShellExecuteW(
+                None,
+                w!("open"),
+                &address,
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        result.0 as isize > 32
+    }
+    #[cfg(not(windows))]
+    {
+        use std::process::{Command, Stdio};
+        let Ok(mut child) = Command::new("gio")
+            .arg("open")
+            .arg(url.as_str())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        else {
+            return false;
+        };
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        true
+    }
+}
+
 pub fn setup(app: &AppWindow) {
     let selection = app.global::<ChatSelection>();
+    selection.on_may_have_links(|text| text.contains("://"));
+    let weak = app.as_weak();
+    selection.on_links(move |id, body, x, y| {
+        weak.upgrade()
+            .map(|app| {
+                slint::ModelRc::new(slint::VecModel::from(link_rects(
+                    &app,
+                    id,
+                    &body,
+                    LogicalPoint::new(x, y),
+                )))
+            })
+            .unwrap_or_default()
+    });
+    let weak = app.as_weak();
+    selection.on_open_link(move |address| {
+        if !open_link(&address) {
+            if let Some(app) = weak.upgrade() {
+                app.set_chat_status("Could not open this link.".into());
+            }
+        }
+    });
     let spans = Rc::new(RefCell::new(HashMap::<i32, (i32, i32)>::new()));
 
     let selected = spans.clone();

@@ -71,7 +71,19 @@ def video(args):
                             "-p", address + ":17982:17982/udp", "-v", str(configuration) + ":/fixture.yaml:ro",
                             IMAGE, "--config", "/fixture.yaml"], check=True, stdout=subprocess.DEVNULL)
             time.sleep(2)
-            check(args, environment, "gpu_encoder::tests::hardware_frames_reach_a_real_receiver")
+            if args.mode == "share-120":
+                environment["SCREENSHARE_TEST_DISPOSABLE"] = "1"
+                if args.fast_capture:
+                    environment["FLINT_TEST_FAST_CAPTURE"] = "1"
+                subprocess.run([
+                    sys.executable, str(ROOT / "screenshare/scripts/headless-checks.py"),
+                    "--target-dir", str(args.target_dir), "--evidence-dir", str(args.evidence_dir),
+                    args.name, "--", "cargo", "test", "--locked", "--manifest-path", "screenshare/Cargo.toml",
+                    "-p", "screenshare", "--features", "synthetic-media-tests", "--test", "share_120",
+                    "--", "--ignored", "--nocapture",
+                ], cwd=ROOT, env=environment, check=True, timeout=600)
+            else:
+                check(args, environment, "gpu_encoder::tests::hardware_frames_reach_a_real_receiver")
         finally:
             subprocess.run(["docker", "stop", "--time", "2", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             subprocess.run(["docker", "rm", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -140,12 +152,13 @@ def pulse(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["video", "pulse", "pulse-failure"])
+    parser.add_argument("mode", choices=["video", "share-120", "pulse", "pulse-failure"])
     parser.add_argument("--target-dir", type=Path, required=True)
     parser.add_argument("--evidence-dir", type=Path, required=True)
     parser.add_argument("--name", required=True)
     parser.add_argument("--codec", choices=["h264", "hevc", "av1"], default="av1")
     parser.add_argument("--media-ip")
+    parser.add_argument("--fast-capture", action="store_true", help="Feed share-120 at 300 fps to exercise backpressure")
     arguments = parser.parse_args()
     os.environ["DISABLE_TELEMETRY"] = "1"
-    (video if arguments.mode == "video" else pulse)(arguments)
+    (video if arguments.mode in ("video", "share-120") else pulse)(arguments)

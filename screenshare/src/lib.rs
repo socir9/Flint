@@ -14,6 +14,7 @@ mod microphone_processing;
 pub mod media_join;
 pub mod media_stats;
 pub mod video_policy;
+pub mod web_links;
 
 pub mod audio_devices;
 
