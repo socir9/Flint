@@ -98,17 +98,19 @@ Coverage impact: the full monthly scan keeps every Rust file, so nothing loses a
 
 ## GitHub
 
-Snapshot: 2026-12-15 15:05 UTC, after the PR closure pass.
+Snapshot: 2026-12-15 15:20 UTC, after the PR closure pass.
 
 | Check | PR #286 | PR #287 | PR #288 |
 | --- | --- | --- | --- |
-| CodeQL fast languages | success | success | rerun pending on `a3f24e05` |
+| CodeQL fast languages | success | success | success |
 | Weekly/full Rust | skipped on PR (expected) | skipped on PR (expected) | skipped on PR (expected) |
-| Android | success | success | pending |
-| ScreenShare Linux | success | rerun in progress (one unrelated test) | pending |
+| Android | success | success | success |
+| ScreenShare Linux | success | success (rerun) | failure on the pre-existing checkpoint race; fix pushed, rerun pending |
 | ScreenShare Windows | success | success | pending |
 | Copilot threads | 0 inline; overview answered | 1: rejected as false positive, resolved | 5: all valid, fixed and resolved |
 | Mergeability | mergeable; ruleset admin bypass | mergeable; ruleset admin bypass | mergeable; ruleset admin bypass |
+
+The repeated ScreenShare failure is not random flakiness. The progress callback reports bytes received, but the resume checkpoint is persisted only every 5 seconds or 64 MiB. The test cancelled right after the callback and the next attempt correctly resumed from the last durable checkpoint, which was often 0 (observed ranges `[0, 0]` instead of `[0, 8388608]`). The fix waits for the journal's committed offset before cancelling; no assertion was weakened. The targeted test then passed 5/5 locally and ~5.8 s per run.
 
 Copilot statistics: 6 inline threads (1 on #287, 5 on #288) and 3 overview summaries (#288 was reviewed twice). 5 threads were valid and fixed; 1 was rejected with the `dependabot-core` file-fetcher source as evidence. The #286 overview lockfile note was analyzed and answered - no package version was downgraded, `tempfile 3.27.0` only re-resolved to already-present dependency versions after removing `zip 0.6.6` - so no change was needed. No Copilot-caused error remains.
 
@@ -117,7 +119,7 @@ Copilot statistics: 6 inline threads (1 on #287, 5 on #288) and 3 overview summa
 Recommended merge order: #286 first (critical security fix, all checks green), then #287 (independent Dependabot config), then #288 (CI-only, after its final CodeQL run is green).
 
 Completed: ZIP fix and tests, updater audit, Dependabot configuration, Rust inventory and tiering, diagnostics, Copilot triage, reports.
-Pending: PR #287 rerun, PR #288 final CI, Dependabot job observation after merge, alert #309 closure, Rust runtime benchmark, weekly schedule observation.
+Pending: PR #288 ScreenShare rerun, Dependabot job observation after merge, alert #309 closure, Rust runtime benchmark, weekly schedule observation.
 Blockers: no technical blocker in #286; #287 and #288 need their final CI results; runtime benchmark needs a post-merge full scan.
 
 ## Execution summary
@@ -135,6 +137,6 @@ Blockers: no technical blocker in #286; #287 and #288 need their final CI result
 | Runner diagnostics | Implemented, PR #288 | hardware + CLI + extractor steps | - |
 | CodeQL benchmark | Partial | Real "before" profile; source deltas | "After" runtime pending |
 | Copilot review | Triaged | 6 threads: 5 fixed, 1 rejected with source evidence | No open Copilot thread |
-| Validation | Partial | Local Rust/uv/YAML checks; #286 all green; #287 rerun; #288 final run pending | Final CI results |
+| Validation | Partial | Local Rust/uv/YAML checks; #286 and #287 fully green; #288 CodeQL green, ScreenShare rerun pending | Final ScreenShare result |
 
 Agent wall-clock: approximately 50 minutes, from ~13:41 UTC (after the 13:40 UTC merge of #285) to the 14:30 UTC snapshot. This is derived from commit timestamps, not a stopwatch: diagnosis and repository research ~15 min, implementation ~15 min, local tests ~12 min, active CI checks ~4 min, PR and report preparation ~5 min.

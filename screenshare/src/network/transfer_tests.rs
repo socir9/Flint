@@ -340,6 +340,37 @@ async fn private_download_restart_uses_range_and_rejects_corruption() {
         .await
         .unwrap()
         .unwrap();
+    // The callback reports received bytes, not a durable checkpoint. Wait for
+    // the journal to commit the 8 MiB before cancelling, otherwise the resume
+    // may legitimately restart from the last committed offset.
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let committed = std::fs::read_dir(&path)
+            .unwrap()
+            .filter_map(|entry| {
+                let entry = entry.ok()?;
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                if !(name.starts_with(".download-") && name.ends_with(".json")) {
+                    return None;
+                }
+                let bytes = std::fs::read(entry.path()).ok()?;
+                serde_json::from_slice::<serde_json::Value>(&bytes)
+                    .ok()?
+                    .get("committed")?
+                    .as_u64()
+            })
+            .max()
+            .unwrap_or(0);
+        if committed >= 8 * 1024 * 1024 {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "partial download checkpoint was not committed"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     cancel.cancel();
     assert_eq!(task.await.unwrap().err().unwrap().code, "cancelled");
     let api = fixture_api(&address).await;
