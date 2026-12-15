@@ -18,7 +18,7 @@ semver = "=1.0.28"
 base64 = "=0.23.1"
 ed25519-dalek = { version = "=3.0.0", features = ["pkcs8", "alloc"] }
 sha2 = "0.10"
-zip = { version = "=8.6.0", default-features = false, features = ["deflate"] }
+zip = { version = "=9.9.0", default-features = false, features = ["deflate"] }
 tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
 cap-std = "=4.0.3"

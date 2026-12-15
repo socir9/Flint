@@ -216,6 +216,8 @@ pub(crate) fn scan<R: Read + Seek>(
             }
             for index in 0..archive.len() {
                 let mut entry = archive.by_index(index).map_err(archive_error)?;
+                // Names come from the central directory only; local headers are
+                // never used for paths (GHSA-m665-v7pm-7grj).
                 let mode = entry.unix_mode().unwrap_or(0);
                 let kind = mode & 0o170000;
                 if entry.encrypted()
@@ -227,7 +229,7 @@ pub(crate) fn scan<R: Read + Seek>(
                         "Archive links, special files or privileged modes are forbidden",
                     ));
                 }
-                let name = entry.name().to_owned();
+                let name = entry.name().map_err(archive_error)?.into_owned();
                 scanner.entry(
                     &name,
                     entry.is_dir(),
@@ -317,5 +319,59 @@ impl Staged {
         )?;
         fs::sync_dir(&candidate)?;
         Ok(inventory)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    // Build an archive whose Local File Header name differs from the Central
+    // Directory name, the "zip cloaking" shape from GHSA-m665-v7pm-7grj.
+    fn dual_header_zip(central: &str, local_prefix: &str) -> (Vec<u8>, String) {
+        let local = format!(
+            "{local_prefix}{}",
+            "x".repeat(central.len().saturating_sub(local_prefix.len()))
+        );
+        assert_eq!(central.len(), local.len());
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        writer
+            .start_file(
+                central,
+                zip::write::SimpleFileOptions::default()
+                    .compression_method(zip::CompressionMethod::Stored),
+            )
+            .unwrap();
+        writer.write_all(b"payload").unwrap();
+        let mut bytes = writer.finish().unwrap().into_inner();
+        let header = bytes.windows(4).position(|w| w == b"PK\x03\x04").unwrap();
+        let name_len = u16::from_le_bytes([bytes[header + 26], bytes[header + 27]]) as usize;
+        assert_eq!(name_len, local.len());
+        bytes[header + 30..header + 30 + name_len].copy_from_slice(local.as_bytes());
+        (bytes, local)
+    }
+
+    #[test]
+    fn extraction_writes_the_central_directory_name() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = Dir::open_ambient_dir(temp.path(), cap_std::ambient_authority()).unwrap();
+        let (bytes, local) = dual_header_zip("safe.txt", "evil");
+        let inventory = scan(Cursor::new(bytes), Distribution::WindowsZip, Some(&root)).unwrap();
+        assert_eq!(inventory.files[0].path, "safe.txt");
+        assert_eq!(
+            std::fs::read(temp.path().join("safe.txt")).unwrap(),
+            b"payload".to_vec()
+        );
+        assert!(!temp.path().join(local).exists());
+    }
+
+    #[test]
+    fn extraction_rejects_unsafe_central_directory_name() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = Dir::open_ambient_dir(temp.path(), cap_std::ambient_authority()).unwrap();
+        let (bytes, _) = dual_header_zip("../escape.txt", "benign");
+        assert!(scan(Cursor::new(bytes), Distribution::WindowsZip, Some(&root)).is_err());
+        assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 0);
     }
 }

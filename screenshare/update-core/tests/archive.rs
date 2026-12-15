@@ -73,6 +73,49 @@ fn zip_symlink_is_rejected() {
         .is_err()
     );
 }
+
+// Build an archive whose Local File Header name differs from the Central
+// Directory name, the "zip cloaking" shape from GHSA-m665-v7pm-7grj.
+fn zip_with_local_alias(central: &str, local_prefix: &str) -> Vec<u8> {
+    let local = format!(
+        "{local_prefix}{}",
+        "x".repeat(central.len().saturating_sub(local_prefix.len()))
+    );
+    assert_eq!(central.len(), local.len());
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    zip.start_file(
+        central,
+        zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored),
+    )
+    .unwrap();
+    zip.write_all(b"owned fixture").unwrap();
+    let mut bytes = zip.finish().unwrap().into_inner();
+    let header = bytes.windows(4).position(|w| w == b"PK\x03\x04").unwrap();
+    let name_len = u16::from_le_bytes([bytes[header + 26], bytes[header + 27]]) as usize;
+    assert_eq!(name_len, local.len());
+    bytes[header + 30..header + 30 + name_len].copy_from_slice(local.as_bytes());
+    bytes
+}
+
+#[test]
+fn dual_header_archive_uses_central_directory_name() {
+    let inventory = archive::inspect(
+        Cursor::new(zip_with_local_alias("safe.txt", "evil")),
+        Distribution::WindowsZip,
+    )
+    .unwrap();
+    assert_eq!(inventory.files.len(), 1);
+    assert_eq!(inventory.files[0].path, "safe.txt");
+    // A benign local name must not mask an unsafe central-directory path.
+    assert!(
+        archive::inspect(
+            Cursor::new(zip_with_local_alias("../escape.txt", "benign")),
+            Distribution::WindowsZip
+        )
+        .is_err()
+    );
+}
 fn tar_entry(path: &str, kind: tar::EntryType) -> Vec<u8> {
     let mut tar = tar::Builder::new(Vec::new());
     let mut header = tar::Header::new_gnu();
