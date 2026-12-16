@@ -10,13 +10,14 @@ APP_ID=6251607
 INSTALLATION_ID=193713438
 REPO=socir9/Flint
 
-# This script runs as ExecStartPre inside the VM network namespace. GitHub is
-# reachable only through the egress proxy, so use it explicitly.
+# ExecStartPre inherits the VM network namespace; GitHub is only reachable
+# through the egress proxy.
 export HTTP_PROXY=http://10.200.0.1:3128
 export HTTPS_PROXY=http://10.200.0.1:3128
 export NO_PROXY=
 
 [ -d "$RUN" ] && [ ! -L "$RUN" ] || { echo "Unsafe run directory"; exit 1; }
+admin_key=$(cat /home/scr/codeql-vm/vm_key.pub)
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -40,16 +41,29 @@ jit=$(curl -fsS -X POST -H "Authorization: Bearer $token" -H 'Accept: applicatio
 cat > "$tmp/user-data" <<'CLOUD'
 #cloud-config
 hostname: codeql-runner
+manage_resolv_conf: true
+resolv_conf:
+  nameservers: ['10.200.0.1']
+  search: []
+  options: []
 http_proxy: http://10.200.0.1:3128
 https_proxy: http://10.200.0.1:3128
 apt:
   http_proxy: http://10.200.0.1:3128
   https_proxy: http://10.200.0.1:3128
-packages: [libicu74]
+packages: [libicu74, nftables]
 users:
+  - name: admin
+    groups: [sudo]
+    shell: /bin/bash
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    ssh_authorized_keys:
+      - __ADMIN_KEY__
   - name: runner
     shell: /bin/bash
     lock_passwd: true
+bootcmd:
+  - mkdir -p /etc/codeql /usr/local/bin /opt/actions-runner
 write_files:
   - path: /etc/profile.d/95-codeql-proxy.sh
     permissions: '0644'
@@ -82,19 +96,62 @@ write_files:
       ExecStopPost=+/sbin/poweroff
       [Install]
       WantedBy=multi-user.target
+  - path: /etc/nftables.conf
+    permissions: '0644'
+    content: |
+      flush ruleset
+      table inet guest {
+        chain input {
+          type filter hook input priority 0; policy drop;
+          iif lo accept
+          ct state established,related accept
+          udp dport 68 accept
+          tcp dport 22 accept
+          icmp type echo-request accept
+        }
+        chain output {
+          type filter hook output priority 0; policy drop;
+          oif lo accept
+          ct state established,related accept
+          udp dport 67 accept
+          ip daddr 10.200.0.1 udp dport 53 accept
+          ip daddr 10.200.0.1 tcp dport 3128 accept
+          ip daddr 10.0.3.3 udp dport 53 accept
+        }
+      }
+  - path: /usr/local/bin/bootstrap-jit
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+      set -x
+      export HTTP_PROXY=http://10.200.0.1:3128
+      export HTTPS_PROXY=http://10.200.0.1:3128
+      mkdir -p /mnt /opt/actions-runner
+      mount -t 9p -o trans=virtio,version=9p2000.L,ro runner-tools /mnt || exit 1
+      cp -a /mnt/. /opt/actions-runner/
+      chown -R runner:runner /opt/actions-runner
+      runuser -u runner -- env HTTP_PROXY="$HTTP_PROXY" HTTPS_PROXY="$HTTPS_PROXY" \
+          bash -c 'curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.98.0' \
+          || echo RUSTUP_FAILED
+      systemctl daemon-reload
+      systemctl enable --now codeql-jit-runner.service || echo RUNNER_SERVICE_FAILED
+      nft -f /etc/nftables.conf || echo NFT_FAILED
+      exit 0
 runcmd:
-  - mkdir -p /mnt /opt/actions-runner /etc/codeql
-  - mount -t 9p -o trans=virtio,version=9p2000.L,ro runner-tools /mnt
-  - cp -a /mnt/. /opt/actions-runner/
-  - chown -R runner:runner /opt/actions-runner
-  - runuser -u runner -- bash -c 'curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.98.0'
-  - systemctl daemon-reload
-  - systemctl enable --now codeql-jit-runner.service
+  - /usr/local/bin/bootstrap-jit
 CLOUD
-sed -i "s|__JIT__|$jit|" "$tmp/user-data"
+sed -i -e "s|__JIT__|$jit|" -e "s|__ADMIN_KEY__|$admin_key|" "$tmp/user-data"
 printf 'instance-id: codeql-%s\nlocal-hostname: codeql-runner\n' "$(date +%s)" > "$tmp/meta-data"
+cat > "$tmp/network-config" <<'NET'
+version: 2
+ethernets:
+  all-en:
+    match:
+      name: "en*"
+    dhcp4: true
+NET
 
-cloud-localds "$tmp/seed.iso" "$tmp/user-data" "$tmp/meta-data"
+cloud-localds -N "$tmp/network-config" "$tmp/seed.iso" "$tmp/user-data" "$tmp/meta-data"
 qemu-img create -f qcow2 -F qcow2 -b "$IMG" "$tmp/disk.qcow2" 120G >/dev/null
 rm -f "$RUN/seed.iso" "$RUN/disk.qcow2"
 mv -T "$tmp/seed.iso" "$RUN/seed.iso"
