@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 FROM node:24.24.0-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS node-runtime
 
-FROM python:3.12.16-alpine3.25@sha256:5d6f524024bca435ef0e1202bdc601fa883718491fc0a53bd139d08aeef2d419
+FROM python:3.15.2-alpine3.25@sha256:1142f8d998f17781f98d18136dfa8f0793e30694ef1d495f3b64490b0efc570c
 
 RUN apk add --no-cache ffmpeg=9.1-r0 libstdc++
 # Pyright needs Node. Do not copy npm and its bundled packages into the test image.
