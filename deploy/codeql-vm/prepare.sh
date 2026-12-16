@@ -44,16 +44,12 @@ hostname: codeql-runner
 manage_resolv_conf: true
 resolv_conf:
   nameservers: ['10.200.0.1']
-  search: []
-  options: []
-http_proxy: http://10.200.0.1:3128
-https_proxy: http://10.200.0.1:3128
 apt:
   http_proxy: http://10.200.0.1:3128
   https_proxy: http://10.200.0.1:3128
 packages: [libicu74, nftables]
 users:
-  - name: admin
+  - name: vmadmin
     groups: [sudo]
     shell: /bin/bash
     sudo: ALL=(ALL) NOPASSWD:ALL
@@ -127,6 +123,10 @@ write_files:
       set -euxo pipefail
       export HTTP_PROXY=http://10.200.0.1:3128
       export HTTPS_PROXY=http://10.200.0.1:3128
+      ip -4 addr
+      ip -4 route
+      cat /etc/resolv.conf
+      id runner
       mkdir -p /mnt /opt/actions-runner
       mount -t 9p -o trans=virtio,version=9p2000.L,ro runner-tools /mnt
       cp -a /mnt/. /opt/actions-runner/
@@ -150,7 +150,12 @@ ethernets:
   all-en:
     match:
       name: "en*"
-    dhcp4: true
+    addresses: [10.0.3.15/24]
+    routes:
+      - to: default
+        via: 10.0.3.2
+    nameservers:
+      addresses: [10.200.0.1]
 NET
 
 cloud-localds -N "$tmp/network-config" "$tmp/seed.iso" "$tmp/user-data" "$tmp/meta-data"
