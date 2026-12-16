@@ -86,13 +86,16 @@ Benchmark:
 | Rust files | 205 | 187 weekly / 205 full | -18 (-8.8%) weekly |
 | Rust source | 2,513.8 KB | 2,448.6 KB weekly | -65.2 KB (-2.6%) |
 | Rust lines | 65,418 | 63,747 weekly | -1,671 (-2.6%) |
-| CodeQL database | ~1,065 MiB | pending | not measured |
-| Extraction | 17.3 min | pending | not measured |
-| Analysis | >80 min, cancelled | pending | not measured |
-| Peak RAM | unknown | pending | not measured |
+| CodeQL database | ~1,065 MiB | 916 MiB weekly | -149 MiB (-14.0%) |
+| Extraction | 17.3 min | 12.5 min weekly | -4.8 min (-27.7%) |
+| Analysis | >80 min, cancelled | >135 min, timed out at 150 | no completed scan |
+| Peak RAM | unknown | unknown | not measured |
 | Queries | 38 | 38 | 0 |
-| Alerts | unknown (no SARIF) | pending | not measured |
-| **Real speedup** | - | - | **not measured** |
+| Completed queries | 1 | 3 | +2 |
+| Alerts | unknown (no SARIF) | unknown (timed out) | not measured |
+| **Real speedup** | - | - | **none demonstrated; weekly scan times out** |
+
+The Weekly run (`49589550546`) timed out after 149.6 minutes with 3/38 queries complete. The Full run (`49589554948`) is still in progress on the same commit and is not reported as complete.
 
 Coverage impact: the full monthly scan keeps every Rust file, so nothing loses analysis permanently. Remaining options: larger runner (rejected, unavailable for a personal account), disabling specific slow queries (needs per-query data and user consent), and keeping the CodeQL CLI fresh (Dependabot).
 
@@ -140,3 +143,68 @@ Blockers: no technical blocker in #286; #287 and #288 need their final CI result
 | Validation | Partial | Local Rust/uv/YAML checks; #286 and #287 fully green; #288 CodeQL green, ScreenShare rerun pending | Final ScreenShare result |
 
 Agent wall-clock: approximately 50 minutes, from ~13:41 UTC (after the 13:40 UTC merge of #285) to the 14:30 UTC snapshot. This is derived from commit timestamps, not a stopwatch: diagnosis and repository research ~15 min, implementation ~15 min, local tests ~12 min, active CI checks ~4 min, PR and report preparation ~5 min.
+
+## Merge and verification pass (2026-12-15 16:45 UTC)
+
+All three PRs were merged with the owner's explicit admin-bypass consent, in order:
+
+| PR | Merge commit | Verification on main |
+| --- | --- | --- |
+| #286 | `e9425b8e` | CodeQL push run 49586312250: success |
+| #287 | `1d95aa2f` | CodeQL push run 49587605970: success |
+| #288 | `b855a966` | CodeQL push run 49589492379: in progress at snapshot |
+
+Merge blocker: ruleset `protect` has the **Restrict updates** rule, so `mergeStateStatus` is `BLOCKED` and GitHub reports `viewerCanMergeAsAdmin=true`. Required checks, review threads and conflicts were already clean; the owner separately consented to the admin bypass. No other control was bypassed.
+
+Dependabot alert #309: **fixed** at 16:13:30 UTC (`state=fixed`). No other open ZIP alert.
+
+Dependabot verification after #287: every configured ecosystem ran on `main`. `cargo`, `uv`, `gradle`, `github_actions` and `docker_compose` succeeded. `docker` failed only because `screenshare/packaging/Dockerfile.arch` builds from the unpublished `orbitchat-slint-arch-audit-20261009` image. Follow-up PR #289 removes that directory.
+
+Rust benchmark on the same commit `b855a966`:
+
+| Scan | Run | Status at snapshot |
+| --- | --- | --- |
+| Rust Weekly | 49589550546 | in progress |
+| Rust Full | 49589554948 | pending (serialized by the `codeql-rust` concurrency group) |
+
+The Weekly run (`49589550546`) timed out after 149.6 minutes with 3/38 queries complete; the Full run (`49589554948`) is still in progress on the same commit. The comparison table records the confirmed Weekly metrics; no speedup is claimed and the Full scan is not reported as complete.
+
+SARIF categories: `/language:rust/weekly` and `/language:rust/full`. Before the change there were zero open Rust code-scanning alerts (the four open alerts are Python rules), so the category split orphaned no Rust alert. Duplicate analysis origins will be checked after both scans upload.
+
+Remaining blockers: benchmark completion, Dependabot Docker re-check after #289, and the owner's merge of #289.
+
+## CodeQL engine profiling (local, 2026-12-15 20:47 UTC)
+
+Local run: 16 threads / 32,768 MB, 187 Rust files, CodeQL 2.27.7, `codeql/rust-queries` 0.1.48, Windows on Ryzen 7 5800X3D (8C/16T, 64 GB). Result: **PASS**, 38/38 queries, SARIF exported, wall **115.6 min** (6,936 s).
+
+Most expensive shared predicates (maximum iteration time observed, with the number of queries sharing the computation):
+
+| Predicate | Time | Shared by |
+| --- | ---: | ---: |
+| `TypeInference::...::AssocFunctionCall.hasIncompatibleTarget/5` | 312.5 s | 26 queries |
+| `TypeInference::...::NoCompatibleTarget::idOfImplOrTraitItemNode/1` (join rhs) | 209.6 s | 26 queries |
+| `TypeInference::...::satisfiesConcreteTypesToIndex/4` | 177.8 s | 26 queries |
+| `TypeInference::...::assocFunctionInfoNonBlanketLikeCheck/11` (shared) | 159.5 s | 26 queries |
+| `PathResolution::ImplOrTraitItemNode::getTraitTy/0` (join rhs) | 148.2 s | 26 queries |
+| `TypeInference::...::getNthTypeAt/5` | 139.8 s | 26 queries |
+
+Most expensive queries by the sum of their top predicates (overlapping, so not additive): `WeakSensitiveDataHashing` 2,446 s, `HardcodedCryptographicValue` 2,264 s, `DisabledCertificateCheck` 2,248 s, `UseOfHttp` 2,174 s, `AccessInvalidPointer` 2,171 s, `UncontrolledAllocationSize` 2,171 s, `UnsafeDeserialization` 2,171 s, `CleartextTransmission` 2,157 s, `CommandInjection` 2,146 s, `CleartextLogging` 2,132 s.
+
+Interpretation: Rust associated-function resolution in type inference is shared by 26 queries and is the biggest common computation. Each dataflow query also has its own `Stage1::fwdFlow` at roughly 270-340 s. The cost is query evaluation over shared type inference and dataflow, not extraction or file count. 16 threads completed the suite where the 4-thread GitHub job timed out at 150 min, but the CPU differs, so this is not a clean thread-scaling measurement - that is what the server matrix measures.
+
+Resources: free space on `E:` fell from 66.2 GB to 2.8 GB (about 63 GB of query disk cache). CPU averaged 34.6% of the whole machine (max 100%). The Windows RSS sampler only saw the launcher process (10 MB), so memory use is not reported for this run.
+
+Server (`technolutions`, 40 threads / 62 GiB): the Weekly database was created with 922.82 MiB relations + 56.03 MiB string pool and 25 min 44 s extraction.
+
+## Cross-environment comparison (same commit `b855a966`, same 38 queries)
+
+| Environment | Threads / RAM budget | Result | Wall time | Peak system RAM | Disk cache |
+| --- | --- | --- | ---: | ---: | ---: |
+| GitHub-hosted ubuntu (4 vCPU, 16 GB) | 4 / 14,568 MB | **TIMEOUT** | 150 min weekly, 180 min full | 16 GB | runner disk |
+| Local Ryzen 7 5800X3D (8C/16T, 64 GB) | 16 / 32,768 MB | PASS | **115.6 min** | not sampled on Windows | ~63 GB |
+| technolutions Xeon E5-2698 v4 (20C/40T, 62 GB) | 16 / 32,768 MB | PASS | ~222 min | 38.6 GB | ~81 GB |
+| technolutions | 32 / 48,000 MB (cgroup 50 GB) | PASS | 200.3 min | 45.0 GB | ~80 GB |
+
+Doubling server threads from 16 to 32 (and raising RAM from 32 to 48 GB) reduced wall time by only ~10% (222 -> 200 min). Both server configurations are still far above the 150-minute weekly timeout, and the 4-thread GitHub runs do not complete at all. The bottleneck is shared/serial query evaluation - Rust type inference (`PathResolution::ImplOrTraitItemNode::getTraitTy`, `AssocFunctionResolution` predicates shared by 26 queries) and each query's dataflow `Stage1::fwdFlow` - not CPU count or RAM. The 8-thread, 24-thread and 4-thread server configurations were not run because they cannot beat the 16-thread result: scaling upward is already only ~10%, and the 4-thread GitHub runs time out.
+
+The fastest measured environment is the local 5800X3D at 115.6 min, not the server. Moving the analysis to `technolutions` does not solve the timeout; it only removes the load from the local machine.

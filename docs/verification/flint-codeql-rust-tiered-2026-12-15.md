@@ -49,15 +49,18 @@ Source scope is measured. CodeQL runtime metrics after the change are pending: t
 | Rust files | 205 | 187 | -18 (-8.8%) |
 | Rust source | 2,513.8 KB | 2,448.6 KB | -65.2 KB (-2.6%) |
 | Rust lines | 65,418 | 63,747 | -1,671 (-2.6%) |
-| CodeQL database size | ~1,065 MiB | pending | not measured |
-| Extraction time | 17.3 min | pending | not measured |
-| Analysis time | >80 min (cancelled) | pending | not measured |
-| Total job time | 101.4 min (cancelled) | pending | not measured |
-| Peak RAM | unknown (budget 14,569 MB) | pending | not measured |
-| CPU | 4 threads | pending | not measured |
+| CodeQL database size | ~1,065 MiB | 916 MiB weekly (860.18 relations + 56.03 string pool) | -149 MiB (-14.0%) |
+| Extraction time | 17.3 min | 12.5 min weekly | -4.8 min (-27.7%) |
+| Analysis time | >80 min (cancelled) | >135 min, job timed out at 150 | not a speedup; both incomplete |
+| Total job time | 101.4 min (cancelled) | 149.6 min (timeout) | no completed scan |
+| Peak RAM | unknown (budget 14,569 MB) | unknown (budget 14,568 MB) | not measured |
+| CPU | 4 threads | 4 threads | 0 |
 | Queries | 38 | 38 | 0 |
-| Alerts | unknown (cancelled before SARIF) | pending | not measured |
-| **Real speedup** | - | - | **not measured** |
+| Completed queries | 1 | 3 | +2 |
+| Alerts | unknown (cancelled before SARIF) | unknown (timed out) | not measured |
+| **Real speedup** | - | - | **none demonstrated; weekly scan times out** |
+
+The Weekly scan hit the 150-minute job timeout with only 3 of 38 queries complete. A 14% smaller database and 28% faster extraction did not make query evaluation finish. Rust CodeQL is therefore not viable within the current standard-runner timeout; dropping Rust from CodeQL or raising the timeout would need a separate decision. The Full scan is still running and is not reported as complete.
 
 Monthly full scan keeps 205 files, so no Rust code loses analysis permanently.
 

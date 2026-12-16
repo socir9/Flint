@@ -80,7 +80,8 @@ updates:
     directories:
       - /server
       - /infra/minio
-      - /screenshare/packaging
+      # screenshare/packaging/Dockerfile.arch builds from a local-only audit
+      # image that Dependabot cannot resolve; its digest is updated manually.
     schedule:
       interval: weekly
       day: monday
