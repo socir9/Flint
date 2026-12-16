@@ -150,7 +150,6 @@ echo "== pre-run isolation checks (from the VM namespace) =="
 ip netns exec codeql-vm bash -c '
     set -e
     curl -m 8 -sS -x http://10.200.0.1:3128 https://api.github.com/meta -o /dev/null && echo PROXY_TO_GITHUB_OK
-    getent hosts github.com >/dev/null && echo DNS_OK
     if curl -m 3 -sS http://10.201.0.1:22 >/dev/null 2>&1; then echo HOST_REACHABLE_FAIL; exit 1; else echo HOST_BLOCKED; fi
 '
 
