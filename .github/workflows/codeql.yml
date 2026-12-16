@@ -84,13 +84,16 @@ jobs:
   # Categories are distinct per scan level. A weekly run that does not see a
   # file can therefore never mark a full-scan alert as fixed, and GitHub keeps
   # both analysis origins on the alert instead of closing one of them.
+  # Self-hosted jobs: only scheduled or manually dispatched runs on trusted
+  # main. Never pull requests. The runner is an isolated KVM VM on
+  # technolutions with no host secrets; fork workflows also require approval.
   analyze-rust-weekly:
     name: Analyze (rust, weekly)
     if: >-
       (github.event_name == 'schedule' && github.event.schedule == '17 3 * * 1') ||
       (github.event_name == 'workflow_dispatch' && inputs.mode == 'rust-weekly')
-    runs-on: ubuntu-latest
-    timeout-minutes: 150
+    runs-on: [self-hosted, linux, x64, codeql-rust, technolutions]
+    timeout-minutes: 360
     concurrency:
       # Ref-independent: a manual scan on a branch and a scheduled scan on main
       # never run at the same time. GitHub keeps one pending run per group.
@@ -134,8 +137,8 @@ jobs:
       (github.event_name == 'schedule' && github.event.schedule == '43 4 1 * *') ||
       (github.event_name == 'workflow_dispatch' &&
       (inputs.mode == 'rust-full' || inputs.mode == 'all-full'))
-    runs-on: ubuntu-latest
-    timeout-minutes: 180
+    runs-on: [self-hosted, linux, x64, codeql-rust, technolutions]
+    timeout-minutes: 360
     concurrency:
       group: codeql-rust
       cancel-in-progress: false
