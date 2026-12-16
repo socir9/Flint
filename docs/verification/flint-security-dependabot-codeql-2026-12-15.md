@@ -194,4 +194,17 @@ Interpretation: Rust associated-function resolution in type inference is shared 
 
 Resources: free space on `E:` fell from 66.2 GB to 2.8 GB (about 63 GB of query disk cache). CPU averaged 34.6% of the whole machine (max 100%). The Windows RSS sampler only saw the launcher process (10 MB), so memory use is not reported for this run.
 
-Server (`technolutions`, 40 threads / 62 GiB): the Weekly database was created with 922.82 MiB relations + 56.03 MiB string pool and 25 min 44 s extraction. The 16-thread analysis is running; its result is not yet available.
+Server (`technolutions`, 40 threads / 62 GiB): the Weekly database was created with 922.82 MiB relations + 56.03 MiB string pool and 25 min 44 s extraction.
+
+## Cross-environment comparison (same commit `b855a966`, same 38 queries)
+
+| Environment | Threads / RAM budget | Result | Wall time | Peak system RAM | Disk cache |
+| --- | --- | --- | ---: | ---: | ---: |
+| GitHub-hosted ubuntu (4 vCPU, 16 GB) | 4 / 14,568 MB | **TIMEOUT** | 150 min weekly, 180 min full | 16 GB | runner disk |
+| Local Ryzen 7 5800X3D (8C/16T, 64 GB) | 16 / 32,768 MB | PASS | **115.6 min** | not sampled on Windows | ~63 GB |
+| technolutions Xeon E5-2698 v4 (20C/40T, 62 GB) | 16 / 32,768 MB | PASS | ~222 min | 38.6 GB | ~81 GB |
+| technolutions | 32 / 48,000 MB (cgroup 50 GB) | PASS | 200.3 min | 45.0 GB | ~80 GB |
+
+Doubling server threads from 16 to 32 (and raising RAM from 32 to 48 GB) reduced wall time by only ~10% (222 -> 200 min). Both server configurations are still far above the 150-minute weekly timeout, and the 4-thread GitHub runs do not complete at all. The bottleneck is shared/serial query evaluation - Rust type inference (`PathResolution::ImplOrTraitItemNode::getTraitTy`, `AssocFunctionResolution` predicates shared by 26 queries) and each query's dataflow `Stage1::fwdFlow` - not CPU count or RAM. The 8-thread, 24-thread and 4-thread server configurations were not run because they cannot beat the 16-thread result: scaling upward is already only ~10%, and the 4-thread GitHub runs time out.
+
+The fastest measured environment is the local 5800X3D at 115.6 min, not the server. Moving the analysis to `technolutions` does not solve the timeout; it only removes the load from the local machine.
