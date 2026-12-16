@@ -68,7 +68,7 @@ ip netns exec codeql-vm runuser -u codeqlvm -- qemu-system-x86_64 \
     -drive file="$tmp/disk.qcow2",if=virtio,cache=none,discard=unmap \
     -drive file="$tmp/seed.iso",if=virtio,format=raw,readonly=on \
     -virtfs local,path="$BASE/runner",mount_tag=runner-tools,security_model=none,readonly=on \
-    -netdev user,id=net0,net=10.0.3.0/24,host=10.0.3.2,dhcpstart=10.0.3.15,dns=10.200.0.1 \
+    -netdev user,id=net0,net=10.0.3.0/24,host=10.0.3.2,dhcpstart=10.0.3.15 \
     -device virtio-net-pci,netdev=net0 \
     -display none -serial file:"$tmp/serial.log" -rtc base=utc &
 pid=$!
