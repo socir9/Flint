@@ -10,6 +10,12 @@ APP_ID=6251607
 INSTALLATION_ID=193713438
 REPO=socir9/Flint
 
+# This script runs as ExecStartPre inside the VM network namespace. GitHub is
+# reachable only through the egress proxy, so use it explicitly.
+export HTTP_PROXY=http://10.200.0.1:3128
+export HTTPS_PROXY=http://10.200.0.1:3128
+export NO_PROXY=
+
 [ -d "$RUN" ] && [ ! -L "$RUN" ] || { echo "Unsafe run directory"; exit 1; }
 
 tmp=$(mktemp -d)

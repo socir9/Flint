@@ -103,9 +103,11 @@ GUARD
 cat > /usr/local/libexec/codeql-vm/require-guard.sh <<'GUARD'
 #!/usr/bin/env bash
 set -euo pipefail
-nft list table inet codeql_egress >/dev/null
-[ "$(ip netns exec codeql-egress sysctl -n net.ipv4.ip_forward)" = 0 ]
-[ "$(ip netns exec codeql-egress sysctl -n net.ipv6.conf.all.forwarding)" = 0 ]
+# ExecStartPre inherits the VM network namespace. The firewall lives in the
+# host namespace, so enter it explicitly (PID 1) before checking.
+/usr/bin/nsenter -t 1 -n /usr/sbin/nft list table inet codeql_egress >/dev/null
+[ "$(/usr/bin/nsenter -t 1 -n /usr/sbin/ip netns exec codeql-egress /usr/sbin/sysctl -n net.ipv4.ip_forward)" = 0 ]
+[ "$(/usr/bin/nsenter -t 1 -n /usr/sbin/ip netns exec codeql-egress /usr/sbin/sysctl -n net.ipv6.conf.all.forwarding)" = 0 ]
 GUARD
 cat > /usr/local/libexec/codeql-vm/guard-watch.sh <<'GUARD'
 #!/usr/bin/env bash
