@@ -173,8 +173,8 @@ UNIT
 cat > /etc/systemd/system/codeql-vm.service <<'UNIT'
 [Unit]
 Description=Flint CodeQL Rust self-hosted runner VM
-Requires=codeql-netns.service codeql-egress.service codeql-guard.service
-After=codeql-netns.service codeql-egress.service codeql-guard.service
+Requires=codeql-netns.service codeql-egress.service codeql-guard.service codeql-forward-guard.service
+After=codeql-netns.service codeql-egress.service codeql-guard.service codeql-forward-guard.service
 [Service]
 User=codeqlvm
 Group=codeqlvm
