@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Runs as codeqlvm inside the codeql-vm network namespace.
+set -euo pipefail
+BASE=/var/lib/codeql-vm
+VM_CPUS=16
+VM_MEM_MB=40960
+
+exec qemu-system-x86_64 \
+    -name codeql-vm \
+    -machine q35 \
+    -enable-kvm -cpu host -smp "$VM_CPUS" -m "$VM_MEM_MB" \
+    -drive file="$BASE/disk.qcow2",if=virtio,cache=none,discard=unmap \
+    -drive file="$BASE/seed.iso",if=virtio,format=raw,readonly=on \
+    -virtfs local,path="$BASE/runner",mount_tag=runner-tools,security_model=none,readonly=on \
+    -netdev user,id=net0,net=10.0.3.0/24,host=10.0.3.2,dhcpstart=10.0.3.15,dns=10.200.0.1 \
+    -device virtio-net-pci,netdev=net0 \
+    -display none \
+    -serial file:"$BASE/serial.log" \
+    -monitor unix:"$BASE/monitor.sock",server,nowait \
+    -rtc base=utc
