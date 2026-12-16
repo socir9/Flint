@@ -5,33 +5,58 @@ set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Run as root (sudo)."; exit 1; }
 here=$(cd "$(dirname "$0")" && pwd)
 BASE=/var/lib/codeql-vm
+RUN=$BASE/run
+IMG=$BASE/base
 KEY=/etc/flint-codeql/app.pem
+RUNNER_VERSION=2.339.0
+RUNNER_SHA256=f0838d46be1acab720e7d01fdb60ff7b3b5b6c763c3de9d045aadfcbbb4a1599
 
 echo "== packages =="
 apt-get update -qq
 apt-get install -y -qq squid dnsmasq
+# The host must not run global Squid/dnsmasq; only the netns instances exist.
+systemctl disable --now squid dnsmasq 2>/dev/null || true
+systemctl mask squid dnsmasq
 
 echo "== user, directories, key =="
 id codeqlvm >/dev/null 2>&1 || useradd --system --create-home --home-dir "$BASE" --shell /usr/sbin/nologin codeqlvm
 usermod -aG kvm codeqlvm
 install -d -m 700 -o root -g root /etc/flint-codeql
 install -d -m 755 -o root -g root /etc/codeql-vm /usr/local/libexec/codeql-vm
-install -d -m 750 -o codeqlvm -g codeqlvm "$BASE" "$BASE/runner"
-if [ -f /home/scr/.config/flint-codeql/app.pem ]; then
+install -d -m 750 -o root -g codeqlvm "$BASE"
+install -d -m 755 -o root -g root "$IMG" "$BASE/runner"
+install -d -m 750 -o codeqlvm -g codeqlvm "$RUN"
+if [ -e /home/scr/.config/flint-codeql/app.pem ]; then
+    { [ -f /home/scr/.config/flint-codeql/app.pem ] && [ ! -L /home/scr/.config/flint-codeql/app.pem ]; } \
+        || { echo "Key source must be a regular file, not a symlink"; exit 1; }
     install -m 600 -o root -g root /home/scr/.config/flint-codeql/app.pem "$KEY"
-    echo "Key copied. Remove the source copy after verification: shred -u ~/.config/flint-codeql/app.pem"
 fi
 [ -f "$KEY" ] || { echo "Missing $KEY"; exit 1; }
+chown root:root "$KEY"; chmod 600 "$KEY"
+
+tmp=$(mktemp -d /root/codeql-install.XXXXXX)
+trap 'rm -rf "$tmp"' EXIT
 
 echo "== base image and runner tools =="
-[ -f "$BASE/base.img" ] || cp /home/scr/codeql-vm/noble-base.img "$BASE/base.img"
-chown codeqlvm:codeqlvm "$BASE/base.img"
-if [ ! -x "$BASE/runner/run.sh" ]; then
-    version=v2.339.0
-    curl -L --fail -sS "https://github.com/actions/runner/releases/download/$version/actions-runner-linux-x64-${version#v}.tar.gz" \
-        | tar -xz -C "$BASE/runner"
+if [ ! -f "$IMG/base.img" ]; then
+    src=/home/scr/codeql-vm/noble-base.img
+    { [ -f "$src" ] && [ ! -L "$src" ]; } || { echo "Invalid base image: $src"; exit 1; }
+    cp -- "$src" "$tmp/base.img"
+    rm -f "$IMG/base.img"
+    mv -T "$tmp/base.img" "$IMG/base.img"
 fi
-chown -R codeqlvm:codeqlvm "$BASE/runner"
+chown root:root "$IMG/base.img"; chmod 644 "$IMG/base.img"
+if [ ! -x "$BASE/runner/run.sh" ]; then
+    curl -L --fail -sS -o "$tmp/runner.tar.gz" \
+        "https://github.com/actions/runner/releases/download/v$RUNNER_VERSION/actions-runner-linux-x64-$RUNNER_VERSION.tar.gz"
+    echo "$RUNNER_SHA256  $tmp/runner.tar.gz" | sha256sum -c -
+    mkdir -p "$tmp/runner"
+    tar -xzf "$tmp/runner.tar.gz" -C "$tmp/runner"
+    rm -rf "$BASE/runner"
+    mv -T "$tmp/runner" "$BASE/runner"
+fi
+chown -R root:root "$BASE/runner"
+chmod -R go-w "$BASE/runner"
 
 echo "== installed files =="
 install -m 644 "$here/squid.conf" /etc/codeql-vm/squid.conf
@@ -120,10 +145,15 @@ Nice=19
 WantedBy=multi-user.target
 UNIT
 
-echo "== host NAT for the egress namespace (separate table, Docker untouched) =="
+echo "== host NAT and INPUT guard for the egress namespace (separate table) =="
 nft delete table inet codeql_egress 2>/dev/null || true
 nft -f - <<'NFT'
 table inet codeql_egress {
+    chain input {
+        type filter hook input priority 0; policy accept;
+        iifname "veth-egress" ct state established,related accept
+        iifname "veth-egress" drop
+    }
     chain forward {
         type filter hook forward priority 0; policy accept;
         iifname "veth-egress" fib daddr type local drop

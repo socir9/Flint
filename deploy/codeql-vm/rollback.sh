@@ -4,6 +4,7 @@ set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Run as root (sudo)."; exit 1; }
 
 systemctl disable --now codeql-vm.service codeql-egress.service codeql-netns.service 2>/dev/null || true
+systemctl unmask squid dnsmasq 2>/dev/null || true
 nft delete table inet codeql_egress 2>/dev/null || true
 rm -f /etc/systemd/system/codeql-vm.service \
       /etc/systemd/system/codeql-egress.service \

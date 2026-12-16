@@ -3,10 +3,14 @@
 # runner configuration and resets the VM disk overlay before every boot.
 set -euo pipefail
 BASE=/var/lib/codeql-vm
+RUN=$BASE/run
+IMG=$BASE/base/base.img
 KEY=/etc/flint-codeql/app.pem
 APP_ID=6251607
 INSTALLATION_ID=193713438
 REPO=socir9/Flint
+
+[ -d "$RUN" ] && [ ! -L "$RUN" ] || { echo "Unsafe run directory"; exit 1; }
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -30,12 +34,24 @@ jit=$(curl -fsS -X POST -H "Authorization: Bearer $token" -H 'Accept: applicatio
 cat > "$tmp/user-data" <<'CLOUD'
 #cloud-config
 hostname: codeql-runner
+http_proxy: http://10.200.0.1:3128
+https_proxy: http://10.200.0.1:3128
+apt:
+  http_proxy: http://10.200.0.1:3128
+  https_proxy: http://10.200.0.1:3128
 packages: [libicu74]
 users:
   - name: runner
     shell: /bin/bash
     lock_passwd: true
 write_files:
+  - path: /etc/profile.d/95-codeql-proxy.sh
+    permissions: '0644'
+    content: |
+      export HTTP_PROXY=http://10.200.0.1:3128
+      export HTTPS_PROXY=http://10.200.0.1:3128
+      export ALL_PROXY=http://10.200.0.1:3128
+      export NO_PROXY=localhost,127.0.0.1
   - path: /etc/codeql/jit-config
     permissions: '0640'
     owner: root:runner
@@ -51,6 +67,7 @@ write_files:
       After=network-online.target
       [Service]
       User=runner
+      Environment=PATH=/home/runner/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
       Environment=HTTP_PROXY=http://10.200.0.1:3128
       Environment=HTTPS_PROXY=http://10.200.0.1:3128
       Environment=ALL_PROXY=http://10.200.0.1:3128
@@ -64,14 +81,16 @@ runcmd:
   - mount -t 9p -o trans=virtio,version=9p2000.L,ro runner-tools /mnt
   - cp -a /mnt/. /opt/actions-runner/
   - chown -R runner:runner /opt/actions-runner
+  - runuser -u runner -- bash -c 'curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.98.0'
   - systemctl daemon-reload
   - systemctl enable --now codeql-jit-runner.service
 CLOUD
 sed -i "s|__JIT__|$jit|" "$tmp/user-data"
 printf 'instance-id: codeql-%s\nlocal-hostname: codeql-runner\n' "$(date +%s)" > "$tmp/meta-data"
 
-cloud-localds "$BASE/seed.iso" "$tmp/user-data" "$tmp/meta-data"
-chown codeqlvm:codeqlvm "$BASE/seed.iso"
-rm -f "$BASE/disk.qcow2"
-qemu-img create -f qcow2 -F qcow2 -b "$BASE/base.img" "$BASE/disk.qcow2" 120G >/dev/null
-chown codeqlvm:codeqlvm "$BASE/disk.qcow2"
+cloud-localds "$tmp/seed.iso" "$tmp/user-data" "$tmp/meta-data"
+qemu-img create -f qcow2 -F qcow2 -b "$IMG" "$tmp/disk.qcow2" 120G >/dev/null
+rm -f "$RUN/seed.iso" "$RUN/disk.qcow2"
+mv -T "$tmp/seed.iso" "$RUN/seed.iso"
+mv -T "$tmp/disk.qcow2" "$RUN/disk.qcow2"
+chown codeqlvm:codeqlvm "$RUN/seed.iso" "$RUN/disk.qcow2"
