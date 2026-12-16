@@ -35,6 +35,8 @@ import livekit.org.webrtc.DefaultVideoDecoderFactory
 import livekit.org.webrtc.DefaultVideoEncoderFactory
 import livekit.org.webrtc.EglBase
 import livekit.org.webrtc.audio.JavaAudioDeviceModule
+import livekit.org.webrtc.audio.restoreSystemInput
+import io.livekit.android.room.track.LocalAudioTrack
 
 private fun nativeEncoderCodecs(@Suppress("UNUSED_PARAMETER") camera: Boolean): List<String> {
     val egl = EglBase.create()
@@ -64,7 +66,7 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
     // native track. Later End must join that same teardown before finishing FGS.
     private val retiringMedia = java.util.concurrent.ConcurrentHashMap<String, CompletableDeferred<Unit>>()
     // One running and one conflated pending operation per control; never one waiting job per click.
-    private val controls = listOf("camera","screen","microphone","volumes","processing").associateWith {
+    private val controls = listOf("camera","screen","microphone","volumes","processing","bitrate").associateWith {
         Channel<suspend () -> Unit>(Channel.CONFLATED)
     }
     init {
@@ -340,22 +342,18 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
     @Volatile private var appliedInputId = ""
 
     private fun applyInputDevice(current: Room, deviceId: String) {
-        if (deviceId.isEmpty()) return
-        val device = activity.inputDevice(deviceId)
-            ?: throw IllegalArgumentException("Selected microphone is no longer available.")
+        if (deviceId.isEmpty() && appliedInputId.isEmpty()) return
         val module = current.lkObjects.audioDeviceModule as? JavaAudioDeviceModule
             ?: throw IllegalStateException("Microphone routing is unavailable.")
-        module.setPreferredInputDevice(device)
+        if (deviceId.isEmpty()) module.restoreSystemInput()
+        else module.setPreferredInputDevice(activity.inputDevice(deviceId)
+            ?: throw IllegalArgumentException("Selected microphone is no longer available."))
         appliedInputId = deviceId
     }
 
     fun selectInputDevice(deviceId: String): String {
         if (deviceId.isNotEmpty() && activity.inputDevice(deviceId) == null)
             return "ERROR:Selected microphone is no longer available."
-        if (connected && deviceId.isEmpty() && appliedInputId.isNotEmpty()) {
-            selectedInputId = ""
-            return "ERROR:Reconnect the call to return to the system microphone."
-        }
         selectedInputId = deviceId
         val current = room
         if (current != null && connected) {
@@ -546,7 +544,7 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
         }
         val commandEpoch = connectionEpoch.get()
         val commandRoom = room ?: return "ERROR:Wait for the media connection."
-        if (!connected && action !in listOf("rtcVideoStop","rtcInputGain","rtcVolumes","rtcProcessing") &&
+        if (!connected && action !in listOf("rtcVideoStop","rtcInputGain","rtcVolumes","rtcProcessing","rtcBitrate") &&
             !(action == "rtcMute" && data.optBoolean("muted"))) return "ERROR:Call is disconnected."
         val commandTransport = transportEpoch.get()
         if (action == "rtcInputGain") {
@@ -654,6 +652,7 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
                                 activity.microphoneChanged(commandId, enabled)
                             }
                         }
+                        "rtcBitrate" -> changeBitrate(current, data.getInt("bitrate").coerceIn(64000, 320000))
                         "rtcVolumes" -> {
                             screenGain=data.optDouble("screen",1.0).coerceIn(0.0,1.0)
                             voiceGain=data.optDouble("voice",1.0).coerceIn(0.0,1.0)
@@ -772,6 +771,7 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
             "rtcVideo", "rtcVideoStop" -> source
             "rtcCameraSwitch" -> "camera"
             "rtcMute" -> "microphone"
+            "rtcBitrate" -> "bitrate"
             "rtcVolumes" -> "volumes"
             "rtcProcessing" -> "processing"
             else -> return "ERROR:Unknown RTC action."
@@ -944,6 +944,25 @@ class RealtimeBridge @JvmOverloads constructor(private val activity: RtcHost,
     }
     @Synchronized internal fun reconnected() { if (room != null && id.isNotEmpty()) { connected = true; activity.transportChanged(id, false) } }
     fun isConnected(): Boolean = connected
+    fun usesCallMicrophone() = connected && microphoneWanted && !microphoneGain.muted
+    fun microphoneLevel() = microphoneGain.level()
+    @Synchronized internal fun localVoiceInput(callId: String): LocalVoiceInput? =
+        if (callId == id && usesCallMicrophone()) microphoneGain.listen() else null
+
+    // LiveKit 2.29 exposes the existing WebRTC sender to its module. Adjust
+    // its encodings in place without touching capture, mute or permission.
+    @Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
+    private fun changeBitrate(current: Room, bitrate: Int) {
+        current.audioTrackPublishDefaults = AudioTrackPublishDefaults(audioBitrate = bitrate, dtx = false, red = true)
+        screenAudioBitrate = bitrate
+        for (source in listOf(Track.Source.MICROPHONE, Track.Source.SCREEN_SHARE_AUDIO)) {
+            val track = current.localParticipant.getTrackPublication(source)?.track as? LocalAudioTrack ?: continue
+            val sender = track.sender ?: continue
+            val parameters = sender.parameters
+            parameters.encodings.forEach { it.maxBitrateBps = bitrate }
+            check(sender.setParameters(parameters)) { "Audio bitrate change failed." }
+        }
+    }
     fun frame(): ByteArray? = frame.getAndSet(null)
     fun recycleFrame(buffer: ByteArray) { videoEngine?.recycleFrame(buffer) }
     fun localFrame(): ByteArray? {

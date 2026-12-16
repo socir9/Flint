@@ -61,6 +61,32 @@ class ReplacementMediaOrderTest {
     private fun set(value: Any, name: String, data: Any) {
         value.javaClass.getDeclaredField(name).also { it.isAccessible = true }.set(value, data)
     }
+    @Test fun changingAudioSettingsKeepsTheRoomAndDoesNotStartRecording() = withOwner { session, _ ->
+        session.start("ongoing")
+        val bridge = session.bridge
+        val room = mock(Room::class.java, RETURNS_DEEP_STUBS)
+        val module = mock(livekit.org.webrtc.audio.JavaAudioDeviceModule::class.java)
+        val record = mock(module.javaClass.getField("audioInput").type)
+        set(module, "audioInput", record)
+        `when`(room.lkObjects.audioDeviceModule).thenReturn(module)
+        set(bridge, "room", room)
+        set(bridge, "connected", true)
+        set(bridge, "appliedInputId", "12")
+        set(bridge, "selectedInputId", "12")
+        assertEquals("OK", bridge.selectInputDevice(""))
+        runCurrent()
+        assertTrue(mockingDetails(record).invocations.any {
+            it.method.name == "setPreferredDevice" && it.arguments.single() == null
+        })
+        assertEquals("OK", bridge.request("rtcBitrate", """{"id":"ongoing","bitrate":192000}"""))
+        runCurrent()
+        verify(room).audioTrackPublishDefaults = io.livekit.android.room.participant.AudioTrackPublishDefaults(
+            audioBitrate = 192000, dtx = false, red = true)
+        verify(module, never()).setAudioRecordEnabled(true)
+        verify(room, never()).disconnect()
+        assertTrue(bridge.isConnected())
+    }
+
     private suspend fun TestScope.replacement(session: CallSession, worker: Boolean, closeOnly: Boolean = false, pauseDisable: Boolean = false, rejection: String? = null) {
         val bridge = session.bridge
         session.start("old")

@@ -33,6 +33,7 @@ public class FlintActivity extends NativeActivity {
     private volatile String lastError = "", micError = "", mediaError = "";
     private volatile boolean listening, mediaLoading, mediaPlaying;
     private volatile double micLevel;
+    private volatile long callMeterUntil;
     private volatile int mediaPosition, mediaDuration;
     private MediaPlayer callSound, notificationSound, media;
     private OriginalVideoDialog originalVideo;
@@ -207,7 +208,14 @@ public class FlintActivity extends NativeActivity {
                 case "soundVolume": soundVolume=gain(Double.parseDouble(payload)); ui(()->{if(callSound!=null)callSound.setVolume(soundVolume,soundVolume); if(notificationSound!=null)notificationSound.setVolume(soundVolume,soundVolume);}); return "OK";
                 case "validateAudio": { MediaMetadataRetriever check=new MediaMetadataRetriever(); try { check.setDataSource(payload); if(!"yes".equals(check.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)))throw new IOException("Choose a supported audio file."); }finally{check.release();} return "OK"; }
                 case "microphone": if(payload.equals("stop")){stopMicrophone();return "OK";} return startMicrophone();
-                case "microphoneLevel": return micError.isEmpty()?String.valueOf(micLevel):"ERROR:"+micError;
+                case "microphoneLevel":
+                    if (callMeterUntil != 0) {
+                        if (SystemClock.elapsedRealtime() < callMeterUntil && rtc.usesCallMicrophone())
+                            return String.valueOf(rtc.microphoneLevel());
+                        stopMicrophone();
+                        return "ERROR:Microphone test finished.";
+                    }
+                    return micError.isEmpty()?String.valueOf(micLevel):"ERROR:"+micError;
                 case "share": { JSONObject options=new JSONObject(payload); CaptureService.state="pending"; ui(()->requestShare(options)); return "OK"; }
                 case "shareStop": ui(()->stopService(new Intent(this,CaptureService.class))); CaptureService.state="stopped"; return "OK";
                 case "shareState": return CaptureService.state;
@@ -333,9 +341,14 @@ public class FlintActivity extends NativeActivity {
         try{notificationSound=soundPlayer(data,"notification");notificationSound.setOnPreparedListener(MediaPlayer::start);notificationSound.setOnCompletionListener(p->{p.release();if(notificationSound==p)notificationSound=null;});notificationSound.prepareAsync();}catch(Exception error){lastError=error.toString();}
     }
     private String startMicrophone(){
-        if(rtc.isConnected())return "ERROR:Leave the call before starting a separate microphone test.";
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){ui(()->requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},73));return "ERROR:Allow microphone access, then tap Check microphone again.";}
-        stopMicrophone();final int generation=micGeneration.incrementAndGet();micError="";listening=true;
+        stopMicrophone();
+        micError = "";
+        if (rtc.usesCallMicrophone()) {
+            callMeterUntil = SystemClock.elapsedRealtime() + 15000;
+            return "OK";
+        }
+        final int generation=micGeneration.incrementAndGet();listening=true;
         new Thread(()->{
             AudioRecord record=null;
             try{
@@ -352,6 +365,7 @@ public class FlintActivity extends NativeActivity {
         return "OK";
     }
     private void stopMicrophone(){
+        callMeterUntil = 0;
         micGeneration.incrementAndGet();listening=false;micLevel=0;
         AudioRecord current=recorder;
         if(current!=null){try{current.stop();}catch(IllegalStateException ignored){}}

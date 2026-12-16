@@ -766,10 +766,10 @@ internal class FlintModel private constructor(
     suspend fun recordVoice(finish: Deferred<Boolean>, onStarted: () -> Unit) {
         val thread = current.active?.id ?: return
         val started = epoch
-        if (current.importingHere || current.sendingHere || current.call != null ||
+        if (current.importingHere || current.sendingHere ||
             current.draft.editing.isNotBlank() || current.draft.files.isNotEmpty()) return
         try {
-            captureVoice(context, finish, onStarted) { file ->
+            captureVoice(context, current.call?.id, finish, onStarted) { file ->
                 val sameDraft = epoch == started && current.active?.id == thread && current.page == Page.Chats &&
                     !current.importingHere && !current.sendingHere && current.draft.editing.isBlank() && current.draft.files.size < 10
                 if (sameDraft) draft(current.draft.copy(files = current.draft.files + file, nonce = UUID.randomUUID().toString()))

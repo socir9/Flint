@@ -157,15 +157,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "Checking must never authorize restart"
     );
     app.set_call_active(true);
-    app.invoke_updates_install();
-    pump(&time, 100);
+    click(&app, 1050.0, 230.0);
+    assert!(app.get_updates_scanning());
+    assert!(!app.get_updates_installing());
+    pump(&time, 200);
+    assert_eq!(checks.load(Ordering::SeqCst), 2);
+    assert!(app.get_updates_ready());
     assert_eq!(
         installs.load(Ordering::SeqCst),
         0,
         "Active call must block restart"
     );
-    assert!(app.get_updates_status().contains("Finish the active call"));
+    assert!(app.get_updates_status().contains("after the call"));
+    app.invoke_updates_install();
     app.set_call_active(false);
+    pump(&time, 200);
+    assert_eq!(checks.load(Ordering::SeqCst), 3);
+    assert_eq!(installs.load(Ordering::SeqCst), 0);
+    assert!(!runtime.restart_requested());
     active_work.store(true, Ordering::SeqCst);
     app.invoke_updates_install();
     pump(&time, 100);
@@ -194,7 +203,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // A transfer starting during the fresh check blocks preparation.
     active_work.store(true, Ordering::SeqCst);
     pump(&time, 240);
-    assert_eq!(checks.load(Ordering::SeqCst), 2);
+    assert_eq!(checks.load(Ordering::SeqCst), 4);
     assert_eq!(installs.load(Ordering::SeqCst), 0);
     assert!(!app.get_updates_installing());
     active_work.store(false, Ordering::SeqCst);
@@ -203,7 +212,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.invoke_updates_install();
     app.invoke_updates_install();
     pump(&time, 360);
-    assert_eq!(checks.load(Ordering::SeqCst), 3);
+    assert_eq!(checks.load(Ordering::SeqCst), 5);
     assert!(!app.get_updates_scanning());
     assert_eq!(installs.load(Ordering::SeqCst), 1);
     assert!(!app.get_updates_restarting());
@@ -212,7 +221,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(!app.get_updates_ready());
     click(&app, 460.0, 315.0);
     pump(&time, 360);
-    assert_eq!(checks.load(Ordering::SeqCst), 4);
+    assert_eq!(checks.load(Ordering::SeqCst), 6);
     assert_eq!(installs.load(Ordering::SeqCst), 2);
     assert!(app.get_updates_restarting());
     assert!(runtime.restart_requested());

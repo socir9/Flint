@@ -13,6 +13,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
     app.on_microphone_check_toggled(move || {
         if let Some(app) = weak.upgrade() {
             let active = !app.get_microphone_check_active();
+            app.set_microphone_check_level(0.0);
             match native::request("microphone", if active { "start" } else { "stop" }) {
                 Ok(_) => {
                     app.set_microphone_check_active(active);
@@ -27,6 +28,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
                 }
                 Err(error) => {
                     app.set_microphone_check_active(false);
+                    app.set_microphone_check_level(0.0);
                     app.set_microphone_check_status(error.into());
                 }
             }
@@ -45,6 +47,8 @@ pub fn setup(app: &AppWindow) -> Runtime {
             if app.get_page() != 2 {
                 let _ = native::request("microphone", "stop");
                 app.set_microphone_check_active(false);
+                app.set_microphone_check_level(0.0);
+                app.set_microphone_check_status("Microphone test stopped.".into());
                 return;
             }
             match native::request("microphoneLevel", "") {
@@ -54,6 +58,7 @@ pub fn setup(app: &AppWindow) -> Runtime {
                 }
                 Err(error) => {
                     app.set_microphone_check_active(false);
+                    app.set_microphone_check_level(0.0);
                     app.set_microphone_check_status(error.into());
                 }
             }

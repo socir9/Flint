@@ -311,6 +311,8 @@ fn call_output_test_button_is_reachable_without_playing_audio() -> Result<(), Bo
     let app = AppWindow::new()?;
     app.set_login_visible(false);
     app.set_page(2);
+    app.set_call_active(true);
+    app.set_call_connected(true);
     window.set_size(slint::LogicalSize::new(1000.0, 740.0));
     app.show()?;
     let previous = app.get_settings_scroll_range();
@@ -336,5 +338,46 @@ fn call_output_test_button_is_reachable_without_playing_audio() -> Result<(), Bo
         app.window().dispatch_event(event);
     }
     assert!(pressed.get(), "the test sound button must be clickable");
+    Ok(())
+}
+
+#[test]
+fn preview_buttons_dismiss_only_the_preview_while_connected() -> Result<(), Box<dyn std::error::Error>> {
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Headless(window.clone())))?;
+    let app = AppWindow::new()?;
+    window.set_size(slint::LogicalSize::new(1000.0, 740.0));
+    app.set_login_visible(false);
+    app.set_page(2);
+    app.set_call_active(true);
+    app.set_call_connected(true);
+    app.set_call_muted(true);
+    app.show()?;
+    app.set_settings_scroll_position(-800.0);
+    let click = |x, y| {
+        let position = slint::LogicalPosition::new(x, y);
+        for event in [
+            WindowEvent::PointerMoved { position },
+            WindowEvent::PointerPressed { position, button: PointerEventButton::Left },
+            WindowEvent::PointerReleased { position, button: PointerEventButton::Left },
+        ] { app.window().dispatch_event(event); }
+    };
+    let mut pixels = vec![slint::Rgb8Pixel::default(); 1000 * 740];
+    let mut draw = || {
+        slint::platform::update_timers_and_animations();
+        window.window().request_redraw();
+        window.draw_if_needed(|renderer| { renderer.render(&mut pixels, 1000); });
+    };
+    draw();
+    for x in [435.0, 565.0] {
+        std::thread::sleep(Duration::from_millis(180));
+        draw();
+        click(460.0, 385.0);
+        assert!(app.get_incoming_preview());
+        draw();
+        click(x, 430.0);
+        assert!(!app.get_incoming_preview());
+        assert!(app.get_call_active() && app.get_call_connected() && app.get_call_muted());
+    }
     Ok(())
 }

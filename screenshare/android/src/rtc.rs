@@ -330,6 +330,9 @@ impl Rtc {
     pub fn select_microphone(&self, device: &str) -> Result<(), String> {
         native::request("audioRoute", device).map(|_| ())
     }
+    pub fn set_audio_bitrate(&self, bitrate: u64) -> Result<(), String> {
+        native::request("rtcBitrate", &serde_json::json!({"id":self.id,"bitrate":bitrate}).to_string()).map(|_| ())
+    }
     pub fn set_input_volume(&self, percent: f32) {
         let percent = if percent.is_finite() {
             percent.clamp(0.0, 100.0)

@@ -94,6 +94,7 @@ struct CaptureRun {
 /// screen share (and without asking for capture consent again).
 struct ScreenAudio {
     capture_id: u64,
+    original_sid: livekit::id::TrackSid,
     sid: livekit::id::TrackSid,
     stop: CancellationToken,
 }
@@ -107,6 +108,7 @@ pub struct Rtc {
     audio: Mutex<Option<PlatformAudio>>,
     raw_microphone: Mutex<Option<crate::microphone::Microphone>>,
     mic: Mutex<Option<LocalAudioTrack>>,
+    audio_bitrate: tokio::sync::watch::Sender<u64>,
     remote_audio: Mutex<Vec<(RemoteAudioTrack, TrackSource, RemoteTrackPublication)>>,
     audio_playback_cancel: Mutex<std::collections::HashMap<livekit::id::TrackSid, CancellationToken>>,
     receive_gains: Mutex<(f32, f32)>,
@@ -331,6 +333,7 @@ impl Rtc {
             audio: Mutex::new(None),
             raw_microphone: Mutex::new(None),
             mic: Mutex::new(None),
+            audio_bitrate: tokio::sync::watch::channel(bitrate.clamp(64_000, 320_000)).0,
             remote_audio: Mutex::new(Vec::new()),
             audio_playback_cancel: Mutex::new(std::collections::HashMap::new()),
             receive_gains: Mutex::new((1.0, 1.0)),
@@ -440,6 +443,7 @@ impl Rtc {
             }
             *rtc.audio.lock().unwrap() = Some(audio);
             *rtc.mic.lock().unwrap() = Some(track);
+            rtc.watch_audio_bitrate();
             if !start_muted {
                 rtc.set_muted(false)?;
             }
@@ -722,6 +726,90 @@ impl Rtc {
     }
     pub fn media_error(&self)->String{
         preferred_media_error(&self.error.lock().unwrap(),self.raw_microphone.lock().unwrap().as_ref().map(|input|input.status()).as_deref())
+    }
+    pub fn set_audio_bitrate(&self, bitrate: u64) {
+        let bitrate = bitrate.clamp(64_000, 320_000);
+        self.audio_bitrate.send_if_modified(|current| {
+            let changed = *current != bitrate;
+            *current = bitrate;
+            changed
+        });
+    }
+
+    fn watch_audio_bitrate(self: &Arc<Self>) {
+        let weak = Arc::downgrade(self);
+        let mut requests = self.audio_bitrate.subscribe();
+        let stop = self.cancel.clone();
+        self.runtime.spawn(async move {
+            loop {
+                tokio::select! {
+                    biased;
+                    _ = stop.cancelled() => break,
+                    result = requests.changed() => if result.is_err() { break },
+                }
+                let Some(rtc) = weak.upgrade() else { break };
+                let bitrate = *requests.borrow_and_update();
+                for source in [TrackSource::Microphone, TrackSource::ScreenshareAudio] {
+                    if let Err(error) = rtc.replace_audio_encoding(source, bitrate).await {
+                        if !stop.is_cancelled() {
+                            *rtc.audio_status.lock().unwrap() = error;
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    // The SDK exposes encoding options at publish time. Keep the old track
+    // live until a muted replacement using the very same PCM source is ready.
+    async fn replace_audio_encoding(&self, source: TrackSource, bitrate: u64) -> Result<(), String> {
+        let participant = self.room.local_participant();
+        let sid = if source == TrackSource::Microphone {
+            self.mic.lock().unwrap().as_ref().map(|track| track.sid())
+        } else {
+            self.screen_audio.lock().unwrap().as_ref().map(|audio| audio.sid.clone())
+        };
+        let Some(publication) = sid.as_ref().and_then(|id| participant.get_track_publication(id)) else {
+            return Ok(());
+        };
+        let mut options = publication.publish_options();
+        if options.audio_encoding.as_ref().is_some_and(|e| e.max_bitrate == bitrate) {
+            return Ok(());
+        }
+        let Some(LocalTrack::Audio(old)) = publication.track() else { return Ok(()) };
+        let replacement = LocalAudioTrack::create_audio_track(&old.name(), old.rtc_source());
+        replacement.mute();
+        options.audio_encoding = Some(livekit::options::AudioEncoding { max_bitrate: bitrate });
+        let new = publication_while_consented(&self.cancel, participant.publish_track(
+            LocalTrack::Audio(replacement.clone()), options,
+        )).await?.map_err(|_| "Audio quality change failed. The previous track is still active.")?;
+
+        let switched = if source == TrackSource::Microphone {
+            let mut slot = self.mic.lock().unwrap();
+            if slot.as_ref().is_some_and(|track| track.sid() == old.sid())
+                && !self.cancel.is_cancelled() && *self.audio_bitrate.borrow() == bitrate {
+                old.mute();
+                if !self.is_muted() { replacement.unmute(); }
+                *slot = Some(replacement);
+                true
+            } else { false }
+        } else {
+            let mut slot = self.screen_audio.lock().unwrap();
+            if let Some(audio) = slot.as_mut().filter(|a| a.sid == old.sid() && !a.stop.is_cancelled()
+                && !self.cancel.is_cancelled() && *self.audio_bitrate.borrow() == bitrate) {
+                old.mute();
+                replacement.unmute();
+                audio.sid = new.sid();
+                true
+            } else { false }
+        };
+        let retired = if switched { old.sid() } else { new.sid() };
+        participant.unpublish_track(&retired).await.map_err(|_| "Could not retire the previous muted audio track.")?;
+        Ok(())
+    }
+
+    pub fn microphone_monitor(&self) -> Option<crate::microphone::Monitor> {
+        self.raw_microphone.lock().unwrap().as_ref()?.monitor()
     }
     pub fn microphone_needs_selection(&self,wanted:&str)->bool{
         let failed=self.raw_microphone.lock().unwrap().as_ref().is_some_and(|input|!input.status().is_empty());
@@ -1171,7 +1259,7 @@ impl Rtc {
         let audio = if settings.capture_audio && !settings.camera {
             let audio_stop = stop.child_token();
             match self.start_screen_audio(audio_stop.clone(), settings.audio_bitrate_bps).await {
-                Ok(sid) => Some(ScreenAudio { capture_id: settings.request_id, sid, stop: audio_stop }),
+                Ok(sid) => Some(ScreenAudio { capture_id: settings.request_id, original_sid: sid.clone(), sid, stop: audio_stop }),
                 Err(error) => {
                     stop.cancel();
                     let _ = child.kill().await; let _ = child.wait().await;
@@ -1447,11 +1535,13 @@ impl Rtc {
             // Release the dead publication so a later "audio on" can start a
             // fresh one instead of believing the old handle is still alive.
             if let Some(rtc) = weak.upgrade() {
-                {
+                let retired = {
                     let mut slot = rtc.screen_audio.lock().unwrap();
-                    if slot.as_ref().is_some_and(|audio| audio.sid == cleanup_sid) { slot.take(); }
-                }
-                let _ = rtc.room.local_participant().unpublish_track(&cleanup_sid).await;
+                    if slot.as_ref().is_some_and(|audio| audio.original_sid == cleanup_sid) {
+                        slot.take().unwrap().sid
+                    } else { cleanup_sid }
+                };
+                let _ = rtc.room.local_participant().unpublish_track(&retired).await;
             }
         });
         Ok(sid)
@@ -1528,7 +1618,7 @@ impl Rtc {
                     capture.as_ref().is_some_and(|run| run.id == capture_id)
                 };
             if keep {
-                *self.screen_audio.lock().unwrap() = Some(ScreenAudio { capture_id, sid, stop });
+                *self.screen_audio.lock().unwrap() = Some(ScreenAudio { capture_id, original_sid: sid.clone(), sid, stop });
             } else {
                 stop.cancel();
                 let _ = self.room.local_participant().unpublish_track(&sid).await;
@@ -1755,6 +1845,81 @@ mod capture_start_tests {
 mod remote_video_ownership_tests {
     use super::*;
     use livekit::id::TrackSid;
+
+    #[tokio::test]
+    #[ignore = "Requires owned loopback LiveKit and disposable tokens"]
+    async fn live_audio_settings_keep_the_same_room_and_mute() -> Result<(), Box<dyn std::error::Error>> {
+        let url = std::env::var("ORBITCHAT_TEST_LIVEKIT_URL")?;
+        let tokens: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(std::env::var("ORBITCHAT_TEST_MEDIA_TOKENS")?)?,
+        )?;
+        let rtc = Rtc::connect_synthetic(&url, tokens["sender"].as_str().unwrap()).await?;
+        let peer = Rtc::connect_synthetic(&url, tokens["receiver"].as_str().unwrap()).await?;
+        let local = rtc.room.local_participant();
+        let original = local.sid();
+        let source = crate::microphone::source();
+        let mic = crate::microphone::Microphone::start("owned-synthetic-sine", "synthetic",
+            source.clone(), 100.0, rtc.cancel.child_token()).await?;
+        let track = paused_microphone_track(libwebrtc::audio_source::RtcAudioSource::Native(source));
+        local.publish_track(LocalTrack::Audio(track.clone()), TrackPublishOptions {
+            source: TrackSource::Microphone, dtx: false, ..Default::default()
+        }).await?;
+        *rtc.mic.lock().unwrap() = Some(track);
+        *rtc.raw_microphone.lock().unwrap() = Some(mic);
+        rtc.publish_synthetic_tone(true, 440).await?;
+        let screen = local.track_publications().into_values()
+            .find(|p| p.source() == TrackSource::ScreenshareAudio).unwrap().sid();
+        *rtc.screen_audio.lock().unwrap() = Some(ScreenAudio {
+            original_sid: screen.clone(), sid: screen, capture_id: 1, stop: rtc.cancel.child_token(),
+        });
+        rtc.watch_audio_bitrate();
+        for (muted, bitrate) in [(true, 64000), (false, 192000), (true, 128000)] {
+            rtc.set_muted(muted)?;
+            if !muted {
+                let input = rtc.microphone_monitor().unwrap();
+                let samples = tokio::task::spawn_blocking(move ||
+                    input.recv_timeout(Duration::from_secs(3))).await??;
+                assert!(samples.iter().any(|&sample| sample != 0));
+            }
+            rtc.set_audio_bitrate(bitrate);
+            tokio::time::timeout(Duration::from_secs(12), async {
+                loop {
+                    let tracks = local.track_publications();
+                    let sid = rtc.mic.lock().unwrap().as_ref().unwrap().sid();
+                    let remote = peer.room.remote_participants();
+                    let screen = rtc.screen_audio.lock().unwrap().as_ref().unwrap().sid.clone();
+                    if tracks.len() == 2 && tracks.values().all(|p|
+                        p.publish_options().audio_encoding.is_some_and(|a| a.max_bitrate == bitrate))
+                        && remote.get(&local.identity()).is_some_and(|user| {
+                            let received = user.track_publications();
+                            received.len() == 2 &&
+                                received.get(&sid).is_some_and(|p| p.is_muted() == muted) &&
+                                received.get(&screen).is_some_and(|p| !p.is_muted())
+                        }) {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(40)).await;
+                }
+            }).await?;
+            // Check actual decoded PCM after the retired tracks have gone.
+            let baseline = peer.synthetic_observations();
+            tokio::time::timeout(Duration::from_secs(8), async {
+                loop {
+                    let now = peer.synthetic_observations();
+                    let playing = |name| now.get(name).is_some_and(|data|
+                        data.nonzero_frames > baseline.get(name).map_or(0, |v| v.nonzero_frames) + 10);
+                    if playing("screen_audio") && (muted || playing("microphone")) { break; }
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            }).await?;
+            assert_eq!(local.sid(), original);
+            assert_eq!(rtc.is_muted(), muted);
+            assert_eq!(rtc.mic.lock().unwrap().as_ref().unwrap().is_muted(), muted);
+        }
+        rtc.cancel();
+        peer.cancel();
+        Ok(())
+    }
 
     const WIDTH: u32 = 320;
     const HEIGHT: u32 = 180;

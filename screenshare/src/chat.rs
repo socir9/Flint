@@ -596,6 +596,10 @@ pub trait ChatBackend {
     fn stream_diagnostics(&self, _contact: &str) -> StreamDiagnostics {
         StreamDiagnostics::default()
     }
+    #[cfg(not(target_os = "android"))]
+    fn microphone_monitor(&self) -> Option<screenshare::microphone::Monitor> {
+        None
+    }
     fn set_audio_settings(
         &mut self,
         _contact: &str,
@@ -1609,7 +1613,8 @@ impl ChatController {
                 app.set_call_muted(muted);
                 app.set_call_active(true);
                 app.set_call_connected(connected);
-                app.set_call_open(true);
+                // A restored call already has a peer. Keep the start dialog closed.
+                app.set_call_open(false);
             }
         }
         if app.get_call_active() {
@@ -2802,6 +2807,13 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
     let incoming_timer = slint::Timer::default();
     #[cfg(not(target_os = "android"))]
     let poll_browse = browsing.poll.clone();
+    #[cfg(not(target_os = "android"))]
+    let audio_runtime = {
+        let chat = state.clone();
+        audio::setup(app, move || chat.try_borrow().ok()?.backend.microphone_monitor())
+    };
+    #[cfg(target_os = "android")]
+    let audio_runtime = audio::setup(app);
     incoming_timer.start(
         slint::TimerMode::Repeated,
         std::time::Duration::from_millis(if cfg!(target_os = "android") { 120 } else { 50 }),
@@ -3205,7 +3217,7 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
         _browse: browsing,
         _media: media::setup(app),
         _downloads: downloads::setup(app),
-        _audio: audio::setup(app),
+        _audio: audio_runtime,
     }
 }
 

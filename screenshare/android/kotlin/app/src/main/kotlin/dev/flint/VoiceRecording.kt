@@ -26,46 +26,67 @@ private const val BYTES_PER_SAMPLE = 2
 private const val MAX_BYTES = 120 * SAMPLE_RATE * BYTES_PER_SAMPLE
 private const val WAV_HEADER_BYTES = 44
 
+// During a live call use the microphone callback before the screen mixer.
+// A muted call has its recorder disabled, so an explicit local recording
+// can use AudioRecord without ever enabling the outgoing track.
 @SuppressLint("MissingPermission")
-internal suspend fun captureVoice(
-    context: Context, finish: Deferred<Boolean>, onStarted: () -> Unit, accept: (StagedFile) -> Boolean
+internal suspend fun withLocalInput(
+    context: Context, callId: String?, consume: suspend (suspend () -> ShortArray) -> Unit
 ) = withContext(Dispatchers.IO) {
+    val bridge = callId?.let { CallSession.get(context).bridge }
+    if (bridge != null && bridge.usesCallMicrophone()) {
+        val input = bridge.localVoiceInput(callId) ?: throw IOException("The microphone input changed. Try again.")
+        input.use { consume(input::read) }
+        return@withContext
+    }
+    val minimum = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+    if (minimum <= 0) throw IOException("The microphone does not support voice recording.")
+    val samples = ShortArray(SAMPLE_RATE / 25)
+    val recorder = AudioRecord(MediaRecorder.AudioSource.MIC, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO,
+        AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum, samples.size * BYTES_PER_SAMPLE * 2))
+    try {
+        if (recorder.state != AudioRecord.STATE_INITIALIZED) throw IOException("Could not open the microphone.")
+        ensureActive()
+        recorder.startRecording()
+        if (recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) throw IOException("Could not start recording.")
+        consume {
+            val count = recorder.read(samples, 0, samples.size, AudioRecord.READ_BLOCKING)
+            if (count <= 0) throw IOException("The microphone stopped recording.")
+            if (count == samples.size) samples else samples.copyOf(count)
+        }
+    } finally {
+        recorder.release()
+    }
+}
+
+internal suspend fun captureVoice(
+    context: Context, callId: String?, finish: Deferred<Boolean>, onStarted: () -> Unit, accept: (StagedFile) -> Boolean
+) = withContext(Dispatchers.IO) {
+    if (finish.isCompleted) return@withContext
     val file = File.createTempFile("voice-", ".wav", context.cacheDir)
     var kept = false
     try {
-        val minimum = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        if (minimum <= 0) throw IOException("The microphone does not support voice recording.")
-        val samples = ShortArray(SAMPLE_RATE / 25)
-        val pcm = ByteBuffer.allocate(samples.size * BYTES_PER_SAMPLE).order(ByteOrder.LITTLE_ENDIAN)
-        val recorder = AudioRecord(MediaRecorder.AudioSource.MIC, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum, pcm.capacity() * 2))
-        try {
-            if (recorder.state != AudioRecord.STATE_INITIALIZED) throw IOException("Could not open the microphone.")
-            if (finish.isCompleted) return@withContext
-            recorder.startRecording()
-            if (recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) throw IOException("Could not start recording.")
+        var size = 0
+        withLocalInput(context, callId) { read ->
             withContext(Dispatchers.Main.immediate) { onStarted() }
             RandomAccessFile(file, "rw").use { output ->
                 output.seek(WAV_HEADER_BYTES.toLong())
-                var size = 0
+                val pcm = ByteBuffer.allocate(SAMPLE_RATE * BYTES_PER_SAMPLE).order(ByteOrder.LITTLE_ENDIAN)
                 while (!finish.isCompleted && size < MAX_BYTES) {
                     ensureActive()
-                    val count = recorder.read(samples, 0,
-                        minOf(samples.size, (MAX_BYTES - size) / BYTES_PER_SAMPLE), AudioRecord.READ_BLOCKING)
-                    if (count < 0) throw IOException("The microphone stopped recording.")
+                    val samples = read()
+                    val count = minOf(samples.size, (MAX_BYTES - size) / BYTES_PER_SAMPLE)
                     pcm.clear()
                     for (i in 0 until count) pcm.putShort(samples[i])
                     output.write(pcm.array(), 0, pcm.position())
                     size += pcm.position()
                 }
-                if (finish.isCompleted && !finish.await()) return@withContext
-                if (size == 0) throw IOException("The recording was too short. Try again.")
                 output.seek(0)
                 output.write(wavHeader(size))
             }
-        } finally {
-            recorder.release()
         }
+        if (finish.isCompleted && !finish.await()) return@withContext
+        if (size == 0) throw IOException("The recording was too short. Try again.")
         val digest = MessageDigest.getInstance("SHA-256")
         DigestInputStream(file.inputStream(), digest).use { input ->
             val buffer = ByteArray(8192)

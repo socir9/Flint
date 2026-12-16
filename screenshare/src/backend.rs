@@ -2078,8 +2078,15 @@ impl Hub {
                         {
                             let gains = *hub.receive_gains.lock().unwrap();
                             rtc.set_receive_volumes(gains.0, gains.1);
-                            rtc.set_input_volume(hub.audio_settings.lock().unwrap().input_volume);
-                            if let Err(error) = rtc.set_audio_processing(hub.audio_settings.lock().unwrap().processing) {
+                            let settings = hub.audio_settings.lock().unwrap().clone();
+                            rtc.set_input_volume(settings.input_volume);
+                            #[cfg(not(target_os = "android"))]
+                            rtc.set_audio_bitrate(settings.bitrate_bps);
+                            #[cfg(target_os = "android")]
+                            if let Err(error) = rtc.set_audio_bitrate(settings.bitrate_bps) {
+                                *rtc.error.lock().unwrap() = error;
+                            }
+                            if let Err(error) = rtc.set_audio_processing(settings.processing) {
                                 *rtc.error.lock().unwrap() = error;
                             }
                         }
@@ -3180,6 +3187,10 @@ impl ChatBackend for ChatAdapter {
         }
         self.send(conversation, body, first)
     }
+    #[cfg(not(target_os = "android"))]
+    fn microphone_monitor(&self) -> Option<screenshare::microphone::Monitor> {
+        self.hub.rtc()?.microphone_monitor()
+    }
     fn set_audio_settings(
         &mut self,
         _contact: &str,
@@ -3200,9 +3211,10 @@ impl ChatBackend for ChatAdapter {
                 }
                 Ok(())
             })?;
-            let bitrate_changed=previous.bitrate_bps!=applied.bitrate_bps;
+            if let Some(rtc) = rtc {
+                rtc.set_audio_bitrate(applied.bitrate_bps);
+            }
             *self.hub.audio_settings.lock().unwrap()=applied;
-            if rtc.is_some()&&bitrate_changed{return Err("Audio bitrate applies to the next call. Microphone and volume changes apply now.".into());}
             return Ok(());
         }
         #[cfg(target_os="android")]
@@ -3214,15 +3226,11 @@ impl ChatBackend for ChatAdapter {
                 }
                 rtc.set_input_volume(settings.input_volume);
                 rtc.set_audio_processing(settings.processing)?;
+                if previous.bitrate_bps != settings.bitrate_bps {
+                    rtc.set_audio_bitrate(settings.bitrate_bps)?;
+                }
             }
-            let bitrate_changed = previous.bitrate_bps != settings.bitrate_bps;
             *self.hub.audio_settings.lock().unwrap() = settings;
-            if self.hub.rtc().is_some() && bitrate_changed {
-                return Err(
-                    "Audio bitrate applies to the next call. Microphone and input gain apply now."
-                        .into(),
-                );
-            }
             Ok(())
         }
     }

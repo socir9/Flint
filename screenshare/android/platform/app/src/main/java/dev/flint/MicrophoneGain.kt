@@ -11,8 +11,30 @@ import kotlin.math.roundToInt
 internal class MicrophoneGain : AudioBufferCallback {
     @Volatile private var retired = false
     @Volatile var muted = true
-        @Synchronized set(value) { if(field != value) {dynamics.reset();highPass.reset()}; field = value }
+        @Synchronized set(value) {
+            if (value) {
+                voiceInput?.close()
+                voiceInput = null
+                inputRms = 0.0
+            }
+            if (field != value) { dynamics.reset(); highPass.reset() }
+            field = value
+        }
     @Volatile var processing = AudioProcessingSettings()
+    private var voiceInput: LocalVoiceInput? = null
+    @Synchronized fun listen(): LocalVoiceInput? {
+        if (muted || retired) return null
+        voiceInput?.close()
+        return LocalVoiceInput().also { voiceInput = it }
+    }
+
+    @Volatile private var lastBufferNs = 0L
+    @Volatile private var inputRms = 0.0
+    fun level(): Double {
+        val rms = inputRms
+        if (retired || muted || System.nanoTime() - lastBufferNs > 250_000_000L || rms <= 0.000001) return 0.0
+        return ((20 * kotlin.math.log10(rms) + 60) / 60 * 100).coerceIn(0.0, 100.0)
+    }
     private val dynamics = MicrophoneDynamics()
     private val highPass = MicrophoneHighPass()
     @Volatile var percent = 100f
@@ -37,12 +59,21 @@ internal class MicrophoneGain : AudioBufferCallback {
         val frames = if(width>0) bytes / width / channels else 0
         val settings=processing
         var energy=0.0
+        var rawEnergy = 0.0
+        // Explicit local recording taps only the microphone, before the screen
+        // mixer. Never retain the SDK buffer beyond this callback.
+        val voice = voiceInput?.takeUnless { it.closed }
+        val mono = voice?.let { ShortArray(frames) }
         for(index in 0 until frames*channels) {
             val original=when(width) {
                 2 -> pcm.getShort(index*2).toDouble()/32768
                 4 -> pcm.getFloat(index*4).let { if(it.isFinite()) it.toDouble() else 0.0 }
                 else -> ((pcm.get(index).toInt() and 255)-128).toDouble()/128
             }
+            if (mono != null && index % channels == 0) {
+                mono[index / channels] = (original.coerceIn(-1.0, 1.0) * 32767).roundToInt().toShort()
+            }
+            rawEnergy += original * original
             val sample=highPass.sample(original,index%channels,channels,sampleRate,settings.highPass)
             if(settings.highPass) when(width) {
                 2 -> pcm.putShort(index*2,(sample*32768).roundToInt().coerceIn(-32768,32767).toShort())
@@ -51,6 +82,9 @@ internal class MicrophoneGain : AudioBufferCallback {
             }
             energy+=sample*sample
         }
+        if (mono != null) voice.offer(mono, sampleRate)
+        inputRms = kotlin.math.sqrt(rawEnergy / (frames * channels).coerceAtLeast(1))
+        lastBufferNs = System.nanoTime()
         if(retired || muted) dynamics.reset()
         val envelope=dynamics.gains(kotlin.math.sqrt(energy/(frames*channels).coerceAtLeast(1)),frames,sampleRate.coerceAtLeast(1),settings)
         fun gain(index: Int) = scale * envelope.getOrElse(index/channels){1f}

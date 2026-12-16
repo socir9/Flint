@@ -383,8 +383,61 @@ internal fun SettingsScreen(state: FlintState, model: FlintModel) {
             }
         }
         Text("Audio", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+        MicrophoneCheck(state)
         Volume("Input volume", "Microphone level sent in calls. 0% is silent.", state.inputVolume) { model.setVolume(it, true) }
         Volume("Output volume", "Adjust the volume of incoming call audio.", state.volume) { model.setVolume(it, false) }
+    }
+}
+
+@Composable
+private fun MicrophoneCheck(state: FlintState) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var testing by remember(state.call?.id, state.connected, state.muted) { mutableStateOf(false) }
+    var level by remember { mutableFloatStateOf(0f) }
+    var error by remember { mutableStateOf("") }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        testing = allowed
+        if (!allowed) error = "Allow microphone access to check your input."
+    }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) { testing = false }
+    LaunchedEffect(testing, state.call?.id, state.connected, state.muted) {
+        if (!testing) return@LaunchedEffect
+        error = ""
+        try {
+            kotlinx.coroutines.withTimeoutOrNull(15000) {
+                withLocalInput(context, state.call?.id) { read ->
+                    while (true) {
+                        val samples = read()
+                        val rms = kotlin.math.sqrt(samples.sumOf { it.toDouble() * it } / samples.size) / 32768
+                        withContext(Dispatchers.Main.immediate) {
+                            level = ((20 * kotlin.math.log10(rms.coerceAtLeast(0.001)) + 60) / 60).toFloat().coerceIn(0f, 1f)
+                        }
+                    }
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            error = "Could not read the microphone. Check its permissions."
+        } finally {
+            level = 0f
+            testing = false
+        }
+    }
+    FlintPanel(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Microphone check", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                TextButton(onClick = {
+                    if (testing) testing = false
+                    else if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                        android.content.pm.PackageManager.PERMISSION_GRANTED) testing = true
+                    else permission.launch(android.Manifest.permission.RECORD_AUDIO)
+                }) { Text(if (testing) "Stop test" else "Start test") }
+            }
+            if (testing) LinearProgressIndicator(progress = { level }, modifier = Modifier.fillMaxWidth())
+            if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
+        }
     }
 }
 

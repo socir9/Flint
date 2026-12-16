@@ -499,7 +499,7 @@ export component AppWindow inherits Window {
                     }
                     MessageAlignment { x: 0px; y: 860px; width: parent.width; scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range; }
                     IncomingCallSize { x: 0px; y: 1002px; width: parent.width; size-percent <=> root.incoming-size-percent;
-                        scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range; can-preview: !root.call-active && root.incoming-call-id == "";
+                        scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range; can-preview: root.incoming-call-id == "";
                         edited => { root.incoming-size-changed(); } preview => { root.incoming-preview = true; }
                     }
                     Text { x: 0px; y: 1202px; width: parent.width; text: root.theme-status; color: Theme.muted; font-size: 12px; wrap: word-wrap; }

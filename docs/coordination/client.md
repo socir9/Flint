@@ -1,5 +1,21 @@
 # Client coordination
 
+## 2026-12-16 — Settings during a call
+
+Desktop microphone checks reuse the call input when available. A muted local
+check leaves the outgoing track muted. While sharing system audio, the check
+shows the meter without playing a local echo. Audio quality changes use the
+same LiveKit room. Both Slint clients can preview the notification card during
+a call. Desktop updates can download and verify during a call. Installing and
+restarting still requires a separate click afterwards.
+
+Android can restore system input routing without reconnecting. The Compose
+client can check levels and record a voice note using local microphone samples
+before mixing in screen audio. A microphone test or voice note does not change
+the call mute setting. LiveKit Android 2.29 and its WebRTC recorder have
+version-specific APIs for bitrate and device routing. Recheck these when
+upgrading. See [verification](../verification/in-call-settings.md).
+
 ## 2026-12-15 — Direct message deletion
 
 Desktop and Android show **Delete for me** and **Delete for everyone** on received

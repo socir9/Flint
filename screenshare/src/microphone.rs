@@ -19,7 +19,31 @@ struct Selection {
     name: String,
     muted: bool,
 }
+/// One 10 ms block of local input. A slow test player must never stall the call.
+pub type Monitor = std::sync::mpsc::Receiver<[i16; 480]>;
+#[derive(Default, Clone)]
+struct Tap(Arc<Mutex<Option<std::sync::mpsc::SyncSender<[i16; 480]>>>>);
+impl Tap {
+    fn listen(&self) -> Monitor {
+        let (sender, receiver) = std::sync::mpsc::sync_channel(4);
+        *self.0.lock().unwrap() = Some(sender);
+        receiver
+    }
+
+    fn offer(&self, samples: &[i16]) {
+        let Ok(mut slot) = self.0.try_lock() else { return };
+        if let Some(sender) = slot.as_ref() {
+            if let Ok(frame) = samples.try_into() {
+                if matches!(sender.try_send(frame), Err(std::sync::mpsc::TrySendError::Disconnected(_))) {
+                    *slot = None;
+                }
+            }
+        }
+    }
+}
+
 pub struct Microphone {
+    tap: Tap,
     selection: watch::Sender<Selection>,
     gain: Arc<AtomicU32>,
     status: Arc<Mutex<String>>,
@@ -148,6 +172,9 @@ async fn while_current<T>(
 }
 
 impl Microphone {
+    pub fn monitor(&self) -> Option<Monitor> {
+        (!self.stop.is_cancelled() && !self.selection.borrow().muted).then(|| self.tap.listen())
+    }
     pub fn processing(&self, settings: crate::audio_processing::Settings) {
         self.processing.lock().unwrap().configure(settings);
     }
@@ -188,6 +215,8 @@ impl Microphone {
         });
         let gain = Arc::new(AtomicU32::new(input_gain(initial_volume).to_bits()));
         let status = Arc::new(Mutex::new(String::new()));
+        let tap = Tap::default();
+        let worker_tap = tap.clone();
         let worker_gain = gain.clone();
         let worker_status = status.clone();
         let worker_stop = stop.clone();
@@ -223,6 +252,7 @@ impl Microphone {
                         worker_status.lock().unwrap().clear();
                         if let Some(ready)=ready.take(){let _=ready.send(Ok(()));}
                         let mut pcm:Vec<_>=bytes.chunks_exact(2).map(|b|i16::from_le_bytes([b[0],b[1]])).collect();
+                        worker_tap.offer(&pcm);
                         worker_processing.lock().unwrap().process(&mut pcm)?;
                         scale(&mut pcm,f32::from_bits(worker_gain.load(Ordering::Acquire)));
                         let frame=AudioFrame{data:Cow::Owned(pcm),sample_rate:48000,num_channels:1,samples_per_channel:480};
@@ -251,6 +281,7 @@ impl Microphone {
             return Err(error);
         }
         Ok(Self {
+            tap,
             selection,
             gain,
             status,
@@ -262,6 +293,28 @@ impl Microphone {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn monitoring_is_local_nonblocking_and_never_unmutes() {
+        let stop = CancellationToken::new();
+        let mic = Microphone::start("owned-synthetic-sine", "owned", source(), 0.0, stop.clone())
+            .await.unwrap();
+        assert!(mic.monitor().is_none());
+        assert!(mic.selection.borrow().muted);
+        mic.muted(false);
+        let monitor = mic.monitor().unwrap();
+        let frame = tokio::task::spawn_blocking(move ||
+            monitor.recv_timeout(std::time::Duration::from_secs(5))
+        ).await.unwrap().unwrap();
+        assert!(frame.iter().any(|sample| *sample != 0));
+        assert_eq!(mic.gain.load(Ordering::Acquire), 0.0f32.to_bits());
+        let slow = mic.monitor().unwrap();
+        for n in 1..100 { mic.tap.offer(&[n; 480]); }
+        assert_eq!(slow.try_iter().take(5).count(), 4);
+        mic.muted(true);
+        assert!(mic.monitor().is_none());
+        stop.cancel();
+    }
+
     #[tokio::test]
     async fn pending_input_discovery_is_abandoned_on_mute_and_cancel() {
         for cancel in [false, true] {

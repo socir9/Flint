@@ -36,7 +36,7 @@ mod native {
                     "microphoneEnabled":state.enabled,"microphoneFailureRequest":state.failure,
                     "error":if state.failure>0 {"Microphone permission was denied."} else {""}})
                 .to_string()),
-                "rtcMute" | "rtcVideo" | "rtcVideoStop" | "rtcCaptureRequest" | "rtcInputGain" | "rtcProcessing" | "rtcClose" => {
+                "rtcMute" | "rtcVideo" | "rtcVideoStop" | "rtcCaptureRequest" | "rtcInputGain" | "rtcProcessing" | "rtcBitrate" | "rtcClose" => {
                     if action == "rtcClose" && payload == state.active {
                         state.active.clear(); state.enabled = false;
                     }
@@ -208,6 +208,21 @@ async fn delayed_start_and_closed_connection_never_cross_native_boundary() {
         .await
         .unwrap();
     native::STATE.with(|s| assert!(s.borrow().commands.is_empty()));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn audio_bitrate_updates_the_current_call_without_unmuting() {
+    let rtc = connect().await;
+    rtc.set_audio_bitrate(192_000).unwrap();
+    assert!(rtc.is_muted());
+    native::STATE.with(|s| {
+        let state = s.borrow();
+        assert_eq!(state.connections, 1);
+        assert_eq!(state.commands.len(), 1);
+        assert_eq!(state.commands[0]["action"], "rtcBitrate");
+        assert_eq!(state.commands[0]["payload"]["id"], state.active);
+        assert_eq!(state.commands[0]["payload"]["bitrate"], 192_000);
+    });
 }
 
 #[tokio::test(flavor = "current_thread")]

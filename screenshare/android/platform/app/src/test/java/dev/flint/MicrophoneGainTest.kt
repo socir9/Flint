@@ -13,6 +13,33 @@ class MicrophoneGainTest {
         .order(ByteOrder.nativeOrder()).also { b -> samples.forEachIndexed { i, sample -> b.putShort(i*2,sample.toShort()) } }
     private fun samples(buffer: ByteBuffer) = (0 until buffer.limit()/2).map { buffer.getShort(it*2).toInt() }
 
+    @Test fun voiceRecordingUsesOnlyLocalSpeechAndClosesOnMute() = kotlinx.coroutines.runBlocking {
+        val gain = MicrophoneGain()
+        assertNull(gain.listen())
+        gain.muted = false
+        val input = gain.listen()!!
+        val speech = pcm(12000, 12000, 12000, -12000, -12000, -12000)
+        gain.onBuffer(speech, AudioFormat.ENCODING_PCM_16BIT, 1, 48000, 12, 0)
+        assertArrayEquals(shortArrayOf(12000, -12000), input.read())
+        assertEquals(listOf(12000, 12000, 12000, -12000, -12000, -12000), samples(speech))
+        gain.muted = true
+        assertTrue(input.closed)
+        assertNull(gain.listen())
+    }
+
+    @Test fun callMeterReadsOnlyLocalInputBeforeGainAndNeverReopensMute() {
+        val gain = MicrophoneGain().also { it.percent = 0f; it.muted = false }
+        val speech = pcm(16384, -16384)
+        gain.onBuffer(speech, AudioFormat.ENCODING_PCM_16BIT, 1, 48000, 4, 0)
+        assertEquals(90.0, gain.level(), 0.1)
+        assertEquals(listOf(0, 0), samples(speech))
+        gain.muted = true
+        assertEquals(0.0, gain.level(), 0.0)
+        gain.retire()
+        gain.muted = false
+        assertEquals(0.0, gain.level(), 0.0)
+    }
+
     @Test fun gainChangesActualOutgoingPcmAtZeroQuarterHalfAndUnity() {
         val input = intArrayOf(-32768,-16000,-4000,0,4000,16000,32764)
         val gain = MicrophoneGain().also { it.muted=false }

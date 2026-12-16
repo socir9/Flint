@@ -195,8 +195,8 @@ private fun ConversationView(state: FlintState, model: FlintModel, palette: Chat
     val audio = remember(context, model, scope) { ChatAudioPlayer(context, scope, model::audioFile) }
     DisposableEffect(audio) { onDispose(audio::close) }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { audio.pause() }
-    LaunchedEffect(state.page, state.call, state.media) {
-        if (state.page != Page.Chats || state.call != null || state.media != null) audio.pause()
+    LaunchedEffect(state.page, state.media) {
+        if (state.page != Page.Chats || state.media != null) audio.pause()
     }
     val reversed = remember(state.messages) { state.messages.asReversed() }
     val mostRecent = reversed.firstOrNull()
@@ -561,7 +561,7 @@ private fun Composer(state: FlintState, model: FlintModel, palette: ChatPalette)
     var attach by remember { mutableStateOf(false) }
     var recording by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
     var startedAt by remember { mutableLongStateOf(0L) }
-    val canRecord = state.call == null && !state.sendingHere && !state.importingHere && state.draft.editing.isBlank()
+    val canRecord = !state.sendingHere && !state.importingHere && state.draft.editing.isBlank()
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted && canRecord && state.page == Page.Chats) recording = CompletableDeferred()
         else if (!granted) model.microphonePermissionDenied()
@@ -575,8 +575,8 @@ private fun Composer(state: FlintState, model: FlintModel, palette: ChatPalette)
             recording = null
         }
     }
-    LaunchedEffect(state.page, state.call) {
-        if (state.page != Page.Chats || state.call != null) recording?.complete(false)
+    DisposableEffect(state.page, state.call?.id, state.connected, state.muted) {
+        onDispose { recording?.complete(false) }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { recording?.complete(false) }
     Surface(color = palette.background) {

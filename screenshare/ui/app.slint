@@ -457,7 +457,7 @@ export component AppWindow inherits Window {
         if root.page == 4: UpdatesPage {
             width: parent.width; height: parent.height;
             scanning: root.updates-scanning; status: root.updates-status;
-            installing: root.updates-installing; restarting: root.updates-restarting;
+            in-call: root.call-active; installing: root.updates-installing; restarting: root.updates-restarting;
             install => { root.updates-install(); }
         }
         if root.page == 0 && !root.call-active: MotionEntrance {
@@ -646,7 +646,7 @@ export component AppWindow inherits Window {
                     }
                     MessageAlignment { x: 0px; y: 860px; width: parent.width; scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range; }
                     IncomingCallSize { x: 0px; y: 1002px; width: parent.width; size-percent <=> root.incoming-size-percent;
-                        scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range; can-preview: !root.call-active && root.incoming-call-id == "";
+                        scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range; can-preview: root.incoming-call-id == "";
                         edited => { root.incoming-size-changed(); } preview => { root.incoming-preview = true; }
                     }
                     SidebarImageCard { x: 0px; y: 1208px; width: parent.width; scroll-position <=> root.settings-scroll-position; scroll-range: root.settings-scroll-range; }

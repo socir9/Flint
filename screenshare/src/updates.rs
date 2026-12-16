@@ -396,7 +396,7 @@ pub fn setup_with_checker(app: &AppWindow, checker: Arc<dyn UpdateChecker>) -> R
 }
 fn blocked(app: &AppWindow, activity: &dyn Fn() -> bool) -> Option<&'static str> {
     if app.get_call_active() {
-        Some("Finish the active call before installing and restarting.")
+        Some("Update ready. Choose Update now after the call to install and restart.")
     } else if activity() {
         Some("Finish the active transfer before installing and restarting.")
     } else {
@@ -435,6 +435,14 @@ pub fn setup_with_checker_and_activity_guard(
         if app.get_updates_installing() || app.get_updates_restarting() {
             return;
         }
+        // Download and verify during a call. This click never authorizes a
+        // restart, even if the call ends while the check is still running.
+        if app.get_call_active() {
+            if !app.get_updates_scanning() {
+                app.invoke_updates_scan();
+            }
+            return;
+        }
         if let Some(reason) = blocked(&app, &*install_activity) {
             app.set_updates_status(reason.into());
             return;
@@ -461,6 +469,8 @@ pub fn setup_with_checker_and_activity_guard(
                         app.set_updates_scanning(false);
                         app.set_updates_status(match result {
                             Ok(CheckResult::Current) => format!("You're up to date. Version {} is installed.", env!("CARGO_PKG_VERSION")),
+                            Ok(CheckResult::Available(version)) if app.get_call_active() =>
+                                format!("Version {version} is verified. Choose Update now after the call to install and restart."),
                             Ok(CheckResult::Available(version)) => format!("Version {version} is verified and ready. Choose Update now to install and restart."),
                             Err(error) => error,
                         }.into());
