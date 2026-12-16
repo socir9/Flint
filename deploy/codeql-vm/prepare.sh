@@ -131,7 +131,7 @@ write_files:
       mount -t 9p -o trans=virtio,version=9p2000.L,ro runner-tools /mnt
       cp -a /mnt/. /opt/actions-runner/
       chown -R runner:runner /opt/actions-runner
-      if ! command -v rustc >/dev/null; then
+      if [ ! -x /home/runner/.cargo/bin/rustc ]; then
           runuser -u runner -- env HTTP_PROXY="$HTTP_PROXY" HTTPS_PROXY="$HTTPS_PROXY" \
               bash -c 'curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.98.0'
       fi
