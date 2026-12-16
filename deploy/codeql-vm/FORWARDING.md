@@ -35,15 +35,17 @@ sudo iptables -S DOCKER-USER
 ## Verify (sudo)
 
 ```bash
-# Proxy uplink from the egress namespace: expect 200
-sudo ip netns exec codeql-egress curl -m 10 -sS -o /dev/null -w '%{http_code}\n' https://api.github.com/meta
-# DNS through dnsmasq: expect addresses
-sudo ip netns exec codeql-egress dig +short @10.200.0.1 github.com
+# GitHub through Squid from the VM namespace: expect 200 and True True
+sudo ip netns exec codeql-vm curl -m 15 -sS -o /tmp/meta.json -w '%{http_code}\n' -x http://10.200.0.1:3128 https://api.github.com/meta
+sudo ip netns exec codeql-vm python3 -c 'import json; d=json.load(open("/tmp/meta.json")); print(bool(d.get("web")), bool(d.get("hooks")))'
 # Private destination via proxy: expect 403
-sudo ip netns exec codeql-egress curl -m 5 -sS -o /dev/null -w '%{http_code}\n' -x http://10.200.0.1:3128 http://192.168.1.16:80 || true
+sudo ip netns exec codeql-vm curl -m 5 -sS -o /dev/null -w '%{http_code}\n' -x http://10.200.0.1:3128 http://192.168.1.16:80 || true
+# TCP to the host must stay blocked
+python3 -m http.server 18080 --bind 10.201.0.1 &
+sleep 1
+sudo ip netns exec codeql-vm bash -c 'timeout 3 bash -c "echo > /dev/tcp/10.201.0.1/18080" 2>/dev/null && echo HOST_REACHABLE_FAIL || echo HOST_TCP_BLOCKED'
+kill %1
 ```
-
-Then repeat the VM-namespace proxy and TCP-block tests from the install preflight.
 
 ## Rollback (sudo)
 
@@ -54,6 +56,7 @@ sudo iptables -S DOCKER-USER
 
 ## Persistence
 
-The chain is not yet wired into `codeql-guard.service`. Once the `FORWARD` order is
-confirmed, `forward-guard.sh up` belongs in the guard unit's `ExecStart` and
-`forward-guard.sh down` in its `ExecStop`. Until then the rules are runtime-only.
+`sudo ./forward-guard.sh install` installs `/usr/local/libexec/codeql-vm/forward-guard`
+and `codeql-forward-guard.service`, loads the rules now, and reapplies them at boot
+after Docker and UFW. `sudo ./forward-guard.sh uninstall` disables the unit, removes
+the chain and deletes the installed files.
