@@ -12,7 +12,7 @@ services:
     networks: [dev]
     security_opt: [no-new-privileges:true]
   redis:
-    image: redis@sha256:4b830f6ad71812b89ad3b7763b41db50258020b466deed3be33cfd60b40a0180
+    image: redis@sha256:e490f9a6ba3361161b216cfd6f2fc4126c6e41d63b4c3611fb36dd3f14757030
     command: ["redis-server", "--save", "", "--appendonly", "no"]
     healthcheck: {test: ["CMD", "redis-cli", "ping"], interval: 5s, timeout: 3s, retries: 20}
     ports: ["127.0.0.1:${REDIS_HOST_PORT:-6379}:6379"]
