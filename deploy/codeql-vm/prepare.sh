@@ -35,7 +35,7 @@ token=$(curl -fsS -X POST -H "Authorization: Bearer $jwt" -H 'Accept: applicatio
 
 jit=$(curl -fsS -X POST -H "Authorization: Bearer $token" -H 'Accept: application/vnd.github+json' \
     "https://api.github.com/repos/$REPO/actions/runners/generate-jitconfig" \
-    -d "{\"name\":\"technolutions-codeql-rust-$(date +%s)\",\"runner_group_id\":1,\"labels\":[\"codeql-rust\",\"technolutions\"],\"work_folder\":\"_work\"}" \
+    -d "{\"name\":\"technolutions-codeql-rust-$(date +%s)\",\"runner_group_id\":1,\"labels\":[\"self-hosted\",\"linux\",\"x64\",\"codeql-rust\",\"technolutions\"],\"work_folder\":\"_work\"}" \
     | python3 -c 'import json,sys; print(json.load(sys.stdin)["encoded_jit_config"])')
 
 cat > "$tmp/user-data" <<'CLOUD'
@@ -47,7 +47,7 @@ resolv_conf:
 apt:
   http_proxy: http://10.200.0.1:3128
   https_proxy: http://10.200.0.1:3128
-packages: [libicu74, nftables]
+packages: [libicu74, nftables, build-essential]
 users:
   - name: vmadmin
     groups: [sudo]
