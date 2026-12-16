@@ -75,6 +75,7 @@ write_files:
   - path: /etc/codeql/jit-config
     permissions: '0640'
     owner: root:runner
+    defer: true
     content: "__JIT__"
   - path: /usr/local/bin/run-jit
     permissions: '0755'
@@ -123,20 +124,21 @@ write_files:
     permissions: '0755'
     content: |
       #!/bin/bash
-      set -x
+      set -euxo pipefail
       export HTTP_PROXY=http://10.200.0.1:3128
       export HTTPS_PROXY=http://10.200.0.1:3128
       mkdir -p /mnt /opt/actions-runner
-      mount -t 9p -o trans=virtio,version=9p2000.L,ro runner-tools /mnt || exit 1
+      mount -t 9p -o trans=virtio,version=9p2000.L,ro runner-tools /mnt
       cp -a /mnt/. /opt/actions-runner/
       chown -R runner:runner /opt/actions-runner
-      runuser -u runner -- env HTTP_PROXY="$HTTP_PROXY" HTTPS_PROXY="$HTTPS_PROXY" \
-          bash -c 'curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.98.0' \
-          || echo RUSTUP_FAILED
+      if ! command -v rustc >/dev/null; then
+          runuser -u runner -- env HTTP_PROXY="$HTTP_PROXY" HTTPS_PROXY="$HTTPS_PROXY" \
+              bash -c 'curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.98.0'
+      fi
+      # The firewall must be active before the runner starts; any error aborts.
+      nft -f /etc/nftables.conf
       systemctl daemon-reload
-      systemctl enable --now codeql-jit-runner.service || echo RUNNER_SERVICE_FAILED
-      nft -f /etc/nftables.conf || echo NFT_FAILED
-      exit 0
+      systemctl enable --now codeql-jit-runner.service
 runcmd:
   - /usr/local/bin/bootstrap-jit
 CLOUD
