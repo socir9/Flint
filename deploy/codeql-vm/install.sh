@@ -10,6 +10,7 @@ IMG=$BASE/base
 KEY=/etc/flint-codeql/app.pem
 RUNNER_VERSION=2.339.0
 RUNNER_SHA256=f0838d46be1acab720e7d01fdb60ff7b3b5b6c763c3de9d045aadfcbbb4a1599
+listener=
 
 echo "== packages =="
 apt-get update -qq
@@ -35,7 +36,7 @@ fi
 chown root:root "$KEY"; chmod 600 "$KEY"
 
 tmp=$(mktemp -d /root/codeql-install.XXXXXX)
-trap 'rm -rf "$tmp"' EXIT
+trap 'kill ${listener:-} 2>/dev/null || true; rm -rf "$tmp"' EXIT
 
 echo "== base image and runner tools =="
 if [ ! -f "$IMG/base.img" ]; then
@@ -94,7 +95,30 @@ set -euo pipefail
 ip netns exec codeql-egress dnsmasq -k --conf-file=/etc/codeql-vm/dnsmasq.conf &
 exec ip netns exec codeql-egress squid -N -f /etc/codeql-vm/squid.conf
 EGRESS
-chmod 755 /usr/local/libexec/codeql-vm/netns-up.sh /usr/local/libexec/codeql-vm/egress-start.sh
+cat > /usr/local/libexec/codeql-vm/guard-up.sh <<'GUARD'
+#!/usr/bin/env bash
+set -euo pipefail
+nft -f /etc/codeql-vm/egress-guard.nft
+GUARD
+cat > /usr/local/libexec/codeql-vm/require-guard.sh <<'GUARD'
+#!/usr/bin/env bash
+set -euo pipefail
+nft list table inet codeql_egress >/dev/null
+[ "$(ip netns exec codeql-egress sysctl -n net.ipv4.ip_forward)" = 0 ]
+[ "$(ip netns exec codeql-egress sysctl -n net.ipv6.conf.all.forwarding)" = 0 ]
+GUARD
+cat > /usr/local/libexec/codeql-vm/guard-watch.sh <<'GUARD'
+#!/usr/bin/env bash
+set -u
+while sleep 30; do
+    if ! nft list table inet codeql_egress >/dev/null 2>&1; then
+        systemctl stop codeql-vm.service 2>/dev/null || true
+        systemctl stop codeql-guard.service 2>/dev/null || true
+        exit 1
+    fi
+done
+GUARD
+chmod 755 /usr/local/libexec/codeql-vm/*.sh
 
 cat > /etc/systemd/system/codeql-netns.service <<'UNIT'
 [Unit]
@@ -121,16 +145,42 @@ Restart=on-failure
 [Install]
 WantedBy=multi-user.target
 UNIT
+cat > /etc/systemd/system/codeql-guard.service <<'UNIT'
+[Unit]
+Description=Flint CodeQL host egress guard
+Requires=codeql-netns.service
+After=codeql-netns.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/libexec/codeql-vm/guard-up.sh
+ExecStop=-/usr/sbin/nft delete table inet codeql_egress
+[Install]
+WantedBy=multi-user.target
+UNIT
+cat > /etc/systemd/system/codeql-guard-watch.service <<'UNIT'
+[Unit]
+Description=Stop the CodeQL VM if the host guard disappears
+Requires=codeql-guard.service
+After=codeql-guard.service
+[Service]
+ExecStart=/usr/local/libexec/codeql-vm/guard-watch.sh
+Restart=always
+RestartSec=10
+[Install]
+WantedBy=multi-user.target
+UNIT
 cat > /etc/systemd/system/codeql-vm.service <<'UNIT'
 [Unit]
 Description=Flint CodeQL Rust self-hosted runner VM
-Requires=codeql-netns.service codeql-egress.service
-After=codeql-netns.service codeql-egress.service
+Requires=codeql-netns.service codeql-egress.service codeql-guard.service
+After=codeql-netns.service codeql-egress.service codeql-guard.service
 [Service]
 User=codeqlvm
 Group=codeqlvm
 SupplementaryGroups=kvm
 NetworkNamespacePath=/run/netns/codeql-vm
+ExecStartPre=+/usr/local/libexec/codeql-vm/require-guard.sh
 ExecStartPre=+/usr/local/libexec/codeql-vm/prepare.sh
 ExecStart=/usr/local/libexec/codeql-vm/launch.sh
 Restart=always
@@ -145,9 +195,8 @@ Nice=19
 WantedBy=multi-user.target
 UNIT
 
-echo "== host NAT and INPUT guard for the egress namespace (separate table) =="
-nft delete table inet codeql_egress 2>/dev/null || true
-nft -f - <<'NFT'
+echo "== host guard rules (separate table, Docker untouched) =="
+cat > /etc/codeql-vm/egress-guard.nft <<'NFT'
 table inet codeql_egress {
     chain input {
         type filter hook input priority 0; policy accept;
@@ -167,23 +216,39 @@ table inet codeql_egress {
     }
 }
 NFT
+chmod 644 /etc/codeql-vm/egress-guard.nft
 
 echo "== stopping the old user-level VM =="
 runuser -u scr -- env XDG_RUNTIME_DIR=/run/user/1000 systemctl --user disable --now codeql-vm.service 2>/dev/null || true
 
-echo "== enabling namespaces and egress =="
+echo "== enabling namespaces, egress and guard =="
 systemctl daemon-reload
-systemctl enable --now codeql-netns.service codeql-egress.service
+systemctl enable --now codeql-netns.service codeql-egress.service codeql-guard.service codeql-guard-watch.service
 sleep 3
 
-echo "== pre-run isolation checks (from the VM namespace) =="
+echo "== pre-run isolation checks =="
+python3 -m http.server 18080 --bind 10.201.0.1 >/dev/null 2>&1 &
+listener=$!
+sleep 1
 ip netns exec codeql-vm bash -c '
     set -e
-    curl -m 8 -sS -x http://10.200.0.1:3128 https://api.github.com/meta -o /dev/null && echo PROXY_TO_GITHUB_OK
-    if curl -m 3 -sS http://10.201.0.1:22 >/dev/null 2>&1; then echo HOST_REACHABLE_FAIL; exit 1; else echo HOST_BLOCKED; fi
+    code=$(curl -m 10 -sS -o /tmp/codeql-meta.json -w "%{http_code}" -x http://10.200.0.1:3128 https://api.github.com/meta)
+    [ "$code" = 200 ] || { echo "PROXY_HTTP_FAIL:$code"; exit 1; }
+    python3 -c "import json; d=json.load(open(\"/tmp/codeql-meta.json\")); assert d.get(\"web\") and d.get(\"hooks\")"
+    echo PROXY_GITHUB_RESPONSE_OK
+    if timeout 3 bash -c "echo > /dev/tcp/10.201.0.1/18080" 2>/dev/null; then
+        echo HOST_TCP_REACHABLE_FAIL; exit 1
+    else
+        echo HOST_TCP_BLOCKED
+    fi
+    deny=$(curl -m 5 -sS -o /dev/null -w "%{http_code}" -x http://10.200.0.1:3128 http://10.201.0.1:18080)
+    [ "$deny" = 403 ] && echo PROXY_PRIVATE_DENIED || { echo "PROXY_PRIVATE_FAIL:$deny"; exit 1; }
 '
+kill "$listener" 2>/dev/null || true
+listener=
 
-echo "== enabling the VM service =="
-systemctl enable codeql-vm.service
-echo "Isolation pre-checks passed. Start the runner with: sudo systemctl start codeql-vm.service"
+echo "== automatic start disabled until tests pass =="
+systemctl disable codeql-vm.service 2>/dev/null || true
+echo "Isolation pre-checks passed. Start the runner for tests with: sudo systemctl start codeql-vm.service"
+echo "After validation enable it with: sudo systemctl enable codeql-vm.service"
 echo "Rollback: sudo $here/rollback.sh"
