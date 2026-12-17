@@ -61,14 +61,21 @@ check_abort() { if [ -f "$ABORT" ]; then echo "ABORT: production threshold ($(ca
 vm_ssh() { ip netns exec "$NS" ssh "${SSH_OPTS[@]}" "$@"; }
 scan_hostkey() { ip netns exec "$NS" ssh-keyscan -t ed25519 -p "${1:-$PORT}" 127.0.0.1 2>/dev/null; }
 verify_hostkey_for() {
-    local serial=$1 kh=$2 port=$3 scan fp_scan fp_serial
+    local serial=$1 kh=$2 port=$3 scan fp_scan fp_serial _
     : > "$kh"
-    scan=$(scan_hostkey "$port") || return 1
-    [ -n "$scan" ] || return 1
-    fp_scan=$(printf '%s\n' "$scan" | ssh-keygen -lf - | awk '{print $2}')
-    fp_serial=$(grep -aoE 'SHA256:[A-Za-z0-9+/=]+ [^ ]+ \(ED25519\)' "$serial" 2>/dev/null | tail -1 | awk '{print $1}')
-    [ -n "$fp_serial" ] && [ "$fp_serial" = "$fp_scan" ] || return 1
-    printf '%s\n' "$scan" >> "$kh"
+    for _ in $(seq 1 60); do
+        scan=$(scan_hostkey "$port" 2>/dev/null || true)
+        if [ -n "$scan" ]; then
+            fp_scan=$(printf '%s\n' "$scan" | ssh-keygen -lf - 2>/dev/null | awk '{print $2}')
+            fp_serial=$(grep -aoE 'SHA256:[A-Za-z0-9+/=]+ [^ ]+ \(ED25519\)' "$serial" 2>/dev/null | tail -1 | awk '{print $1}')
+            if [ -n "$fp_scan" ] && [ "$fp_serial" = "$fp_scan" ]; then
+                printf '%s\n' "$scan" >> "$kh"
+                return 0
+            fi
+        fi
+        sleep 10
+    done
+    return 1
 }
 verify_hostkey() { verify_hostkey_for "$SERIAL" "$KH" "$PORT"; }
 wait_vm() {
@@ -80,6 +87,19 @@ wait_vm() {
             return 0
         fi
         sleep 5
+    done
+    return 1
+}
+wait_cloud_init() {
+    local _
+    for _ in $(seq 1 120); do
+        if ip netns exec "$NS" ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no \
+            -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 \
+            -o IdentitiesOnly=yes -i "$KEY" -p "$PORT" vmadmin@127.0.0.1 \
+            'test -f /var/lib/cloud/instance-bench-ready' 2>/dev/null; then
+            return 0
+        fi
+        sleep 10
     done
     return 1
 }
@@ -215,6 +235,46 @@ measure() {
     echo "$label nice=$an io=$ai aff=$aa $CUR_CACHE/$CUR_AIO => $bench | prod $prod"
 }
 
+start_vm() {
+    local cache=$1 aio=$2
+    qemu-img create -f qcow2 -F qcow2 -b "$IMG" "$CFG/disk.tmp" 120G >/dev/null
+    rm -f "$RUN/disk.qcow2"
+    mv -T "$CFG/disk.tmp" "$RUN/disk.qcow2"
+    chown codeqlvm:codeqlvm "$RUN/disk.qcow2"
+    rm -f "$SERIAL"
+    cloud-localds -N "$CFG/network-config" "$CFG/seed.iso" "$CFG/user-data" "$CFG/meta-data"
+    chown codeqlvm:codeqlvm "$CFG/seed.iso"
+    local drive_opts="file=$RUN/disk.qcow2,if=virtio,cache=$cache,aio=$aio,discard=unmap"
+    systemctl reset-failed codeql-bench.service 2>/dev/null || true
+    systemd-run --unit=codeql-bench --service-type=simple --collect \
+        -p User=codeqlvm -p Group=codeqlvm -p SupplementaryGroups=kvm \
+        -p NetworkNamespacePath=/run/netns/"$NS" \
+        -p CPUQuota=1600% -p MemoryMax=44G -p MemorySwapMax=0 \
+        -p CPUAffinity=0-15 -p Nice=19 \
+        -p IOSchedulingClass=best-effort -p IOSchedulingPriority=7 \
+        -p WorkingDirectory="$WORK" \
+        /usr/bin/qemu-system-x86_64 \
+        -name codeql-bench -machine q35 -enable-kvm -cpu host -smp 16 -m 40960 \
+        -drive "$drive_opts" \
+        -drive file="$CFG/seed.iso",if=virtio,format=raw,readonly=on \
+        -netdev user,id=net0,net=10.0.3.0/24,host=10.0.3.2,dhcpstart=10.0.3.15,hostfwd=tcp:127.0.0.1:$PORT-:22 \
+        -device virtio-net-pci,netdev=net0 -display none -serial file:"$SERIAL" -rtc base=utc
+    QPID=""
+    for _ in $(seq 1 30); do
+        QPID=$(systemctl show -p MainPID --value codeql-bench.service 2>/dev/null || echo 0)
+        [ "$QPID" -gt 0 ] 2>/dev/null && break
+        sleep 1
+    done
+    [ "$QPID" -gt 0 ] 2>/dev/null || { echo "bench VM failed to start"; systemctl status codeql-bench.service --no-pager 2>&1 | tail -10; return 1; }
+    CUR_CACHE=$cache
+    CUR_AIO=$aio
+    wait_vm || { echo "ERROR: benchmark VM SSH did not become reachable"; tail -20 "$SERIAL"; return 1; }
+    wait_cloud_init || { echo "ERROR: cloud-init did not finish in the benchmark VM"; return 1; }
+    verify_hostkey || { echo "ERROR: SSH host key fingerprint did not match the serial console"; return 1; }
+    vm_ssh 'cat > /tmp/fio_parse.py' < "$DIR/fio_parse.py"
+    vm_ssh 'sudo env HTTP_PROXY=http://10.200.0.1:3128 HTTPS_PROXY=http://10.200.0.1:3128 apt-get update -qq && sudo env HTTP_PROXY=http://10.200.0.1:3128 HTTPS_PROXY=http://10.200.0.1:3128 apt-get install -y -qq fio'
+}
+
 main() {
 trap cleanup EXIT
 
@@ -263,6 +323,7 @@ write_files:
       }
 runcmd:
   - nft -f /etc/nftables.conf
+  - touch /var/lib/cloud/instance-bench-ready
 CLOUD
 sed -i "s|__ADMIN_KEY__|$admin_key|" "$CFG/user-data"
 printf 'instance-id: codeql-bench-%s\nlocal-hostname: codeql-bench\n' "$(date +%s)" > "$CFG/meta-data"
@@ -283,44 +344,6 @@ chmod 755 "$CFG"
 if [ "$(id -u)" = 0 ]; then chown codeqlvm:codeqlvm "$RUN"; fi
 chmod 750 "$RUN"
 
-start_vm() {
-    local cache=$1 aio=$2
-    qemu-img create -f qcow2 -F qcow2 -b "$IMG" "$CFG/disk.tmp" 120G >/dev/null
-    rm -f "$RUN/disk.qcow2"
-    mv -T "$CFG/disk.tmp" "$RUN/disk.qcow2"
-    chown codeqlvm:codeqlvm "$RUN/disk.qcow2"
-    rm -f "$SERIAL"
-    cloud-localds -N "$CFG/network-config" "$CFG/seed.iso" "$CFG/user-data" "$CFG/meta-data"
-    chown codeqlvm:codeqlvm "$CFG/seed.iso"
-    local drive_opts="file=$RUN/disk.qcow2,if=virtio,cache=$cache,aio=$aio,discard=unmap"
-    systemctl reset-failed codeql-bench.service 2>/dev/null || true
-    systemd-run --unit=codeql-bench --service-type=simple --collect \
-        -p User=codeqlvm -p Group=codeqlvm -p SupplementaryGroups=kvm \
-        -p NetworkNamespacePath=/run/netns/"$NS" \
-        -p CPUQuota=1600% -p MemoryMax=44G -p MemorySwapMax=0 \
-        -p CPUAffinity=0-15 -p Nice=19 \
-        -p IOSchedulingClass=best-effort -p IOSchedulingPriority=7 \
-        -p WorkingDirectory="$WORK" \
-        /usr/bin/qemu-system-x86_64 \
-        -name codeql-bench -machine q35 -enable-kvm -cpu host -smp 16 -m 40960 \
-        -drive "$drive_opts" \
-        -drive file="$CFG/seed.iso",if=virtio,format=raw,readonly=on \
-        -netdev user,id=net0,net=10.0.3.0/24,host=10.0.3.2,dhcpstart=10.0.3.15,hostfwd=tcp:127.0.0.1:$PORT-:22 \
-        -device virtio-net-pci,netdev=net0 -display none -serial file:"$SERIAL" -rtc base=utc
-    QPID=""
-    for _ in $(seq 1 30); do
-        QPID=$(systemctl show -p MainPID --value codeql-bench.service 2>/dev/null || echo 0)
-        [ "$QPID" -gt 0 ] 2>/dev/null && break
-        sleep 1
-    done
-    [ "$QPID" -gt 0 ] 2>/dev/null || { echo "bench VM failed to start"; systemctl status codeql-bench.service --no-pager 2>&1 | tail -10; return 1; }
-    CUR_CACHE=$cache
-    CUR_AIO=$aio
-    wait_vm || return 1
-    verify_hostkey || return 1
-    vm_ssh 'cat > /tmp/fio_parse.py' < "$DIR/fio_parse.py"
-    vm_ssh 'sudo env HTTP_PROXY=http://10.200.0.1:3128 HTTPS_PROXY=http://10.200.0.1:3128 apt-get update -qq && sudo env HTTP_PROXY=http://10.200.0.1:3128 HTTPS_PROXY=http://10.200.0.1:3128 apt-get install -y -qq fio'
-}
 start_vm none threads
 save_threads
 measure baseline 19 7 0-15
