@@ -145,7 +145,7 @@ start_vm() {
     cloud-localds -N "$WORK/network-config" "$WORK/seed.iso" "$WORK/user-data" "$WORK/meta-data"
     chown codeqlvm:codeqlvm "$WORK/seed.iso"
     local drive_opts="file=$WORK/disk.qcow2,if=virtio,cache=$cache,aio=$aio,discard=unmap"
-    ip netns exec "$NS" runuser -u codeqlvm -- qemu-system-x86_64 \
+    ip netns exec "$NS" taskset -c 0-15 nice -n 19 ionice -c 2 -n 7 runuser -u codeqlvm -- qemu-system-x86_64 \
         -name codeql-bench -machine q35 -enable-kvm -cpu host -smp 16 -m 40960 \
         -drive "$drive_opts" \
         -drive file="$WORK/seed.iso",if=virtio,format=raw,readonly=on \
