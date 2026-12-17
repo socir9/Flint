@@ -25,7 +25,7 @@ https_proxy: http://10.200.0.1:3128
 apt:
   http_proxy: http://10.200.0.1:3128
   https_proxy: http://10.200.0.1:3128
-packages: [libicu74, nftables, curl, git, jq, zstd]
+packages: [libicu74, nftables, curl, git, jq, zstd, build-essential]
 users:
   - name: runner
     shell: /bin/bash
