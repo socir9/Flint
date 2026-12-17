@@ -8,8 +8,12 @@ BASE=${BASE:-/var/lib/codeql-vm}
 IMG=$BASE/base/base.img
 KEY=${KEY:-/home/scr/codeql-vm/vm_key}
 WORK=$BASE/bench
+CFG=$WORK/config
+RUN=$WORK/run
+SERIAL=$RUN/serial.log
+NORMAL_SERIAL=$BASE/run/serial.log
 OUT=${OUT:-/home/scr/codeql-benchmark/perf-results}
-mkdir -p "$WORK" "$OUT"
+mkdir -p "$WORK" "$OUT" "$CFG" "$RUN"
 CSV=$OUT/$(date +%Y%m%d-%H%M%S)-benchvm.csv
 echo "label,nice,ionice,affinity,cache,aio,cpu_score,cpu_mhz,mem_write_mb_s,seq_read_mb_s,seq_write_mb_s,rand_read_iops,rand_write_iops,rand_read_lat_us,rand_write_lat_us,load1,mem_avail_mb,swap_mb,psi_io,prod_unhealthy" > "$CSV"
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -51,17 +55,18 @@ stop_monitor() { if [ -n "$MON_PID" ]; then touch "$MON_STOP"; wait "$MON_PID" 2
 check_abort() { if [ -f "$ABORT" ]; then echo "ABORT: production threshold ($(cat "$ABORT"))"; exit 1; fi; }
 
 vm_ssh() { ip netns exec "$NS" ssh "${SSH_OPTS[@]}" "$@"; }
-scan_hostkey() { ip netns exec "$NS" ssh-keyscan -t ed25519 -p "$PORT" 127.0.0.1 2>/dev/null; }
-verify_hostkey() {
-    local scan fp_scan fp_serial
-    : > "$KH"
-    scan=$(scan_hostkey) || return 1
+scan_hostkey() { ip netns exec "$NS" ssh-keyscan -t ed25519 -p "${1:-$PORT}" 127.0.0.1 2>/dev/null; }
+verify_hostkey_for() {
+    local serial=$1 kh=$2 port=$3 scan fp_scan fp_serial
+    : > "$kh"
+    scan=$(scan_hostkey "$port") || return 1
     [ -n "$scan" ] || return 1
     fp_scan=$(printf '%s\n' "$scan" | ssh-keygen -lf - | awk '{print $2}')
-    fp_serial=$(grep -aoE 'SHA256:[A-Za-z0-9+/=]+ [^ ]+ \(ED25519\)' "$WORK/serial.log" 2>/dev/null | tail -1 | awk '{print $1}')
+    fp_serial=$(grep -aoE 'SHA256:[A-Za-z0-9+/=]+ [^ ]+ \(ED25519\)' "$serial" 2>/dev/null | tail -1 | awk '{print $1}')
     [ -n "$fp_serial" ] && [ "$fp_serial" = "$fp_scan" ] || return 1
-    printf '%s\n' "$scan" >> "$KH"
+    printf '%s\n' "$scan" >> "$kh"
 }
+verify_hostkey() { verify_hostkey_for "$SERIAL" "$KH" "$PORT"; }
 wait_vm() {
     local _
     for _ in $(seq 1 90); do
@@ -75,6 +80,13 @@ wait_vm() {
     return 1
 }
 
+normal_vm_busy() {
+    local kh2
+    kh2=$(mktemp)
+    if ! verify_hostkey_for "$NORMAL_SERIAL" "$kh2" 2222; then rm -f "$kh2"; return 0; fi
+    if ip netns exec "$NS" ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$kh2" -o LogLevel=ERROR -o ConnectTimeout=8 -o IdentitiesOnly=yes -i "$KEY" -p 2222 vmadmin@127.0.0.1 'pgrep -f Runner.Worker >/dev/null'; then rm -f "$kh2"; return 0; fi
+    rm -f "$kh2"; return 1
+}
 cleanup() {
     set +e
     stop_monitor
@@ -83,7 +95,7 @@ cleanup() {
         rm -f "$KH"
         return 1
     fi
-    rm -f "$WORK/disk.qcow2" "$WORK/seed.iso" "$KH"
+    rm -f "$RUN/disk.qcow2" "$CFG/seed.iso" "$KH"
     systemctl start codeql-vm.service
 }
 trap cleanup EXIT
@@ -91,13 +103,16 @@ trap cleanup EXIT
 [ -e /run/netns/"$NS" ] || { echo "missing network namespace $NS"; exit 1; }
 [ -f "$IMG" ] || { echo "missing base image $IMG"; exit 1; }
 [ -f "$KEY" ] || { echo "missing VM key $KEY"; exit 1; }
-systemctl is-active --quiet codeql-netns.service || { echo "codeql-netns.service is not active"; exit 1; }
+for svc in codeql-netns.service codeql-egress.service codeql-guard.service codeql-guard-watch.service codeql-forward-guard.service; do
+    systemctl is-active --quiet "$svc" || { echo "$svc is not active"; exit 1; }
+done
 [ ! -e "$WORK/app.pem" ] || { echo "refusing to run with a GitHub App key in $WORK"; exit 1; }
 
 start_monitor
+if normal_vm_busy; then echo "an Actions job is running on the normal runner; aborting"; exit 1; fi
 systemctl stop codeql-vm.service
 admin_key=$(cat /home/scr/codeql-vm/vm_key.pub)
-cat > "$WORK/user-data" <<'CLOUD'
+cat > "$CFG/user-data" <<'CLOUD'
 #cloud-config
 hostname: codeql-bench
 manage_resolv_conf: true
@@ -130,9 +145,9 @@ write_files:
 runcmd:
   - nft -f /etc/nftables.conf
 CLOUD
-sed -i "s|__ADMIN_KEY__|$admin_key|" "$WORK/user-data"
-printf 'instance-id: codeql-bench-%s\nlocal-hostname: codeql-bench\n' "$(date +%s)" > "$WORK/meta-data"
-cat > "$WORK/network-config" <<'NET'
+sed -i "s|__ADMIN_KEY__|$admin_key|" "$CFG/user-data"
+printf 'instance-id: codeql-bench-%s\nlocal-hostname: codeql-bench\n' "$(date +%s)" > "$CFG/meta-data"
+cat > "$CFG/network-config" <<'NET'
 version: 2
 ethernets:
   all-en:
@@ -145,16 +160,20 @@ ethernets:
     nameservers:
       addresses: [10.200.0.1]
 NET
-chown -R codeqlvm:codeqlvm "$WORK"
+chmod 755 "$CFG"
+chown codeqlvm:codeqlvm "$RUN"
+chmod 750 "$RUN"
 
 start_vm() {
     local cache=$1 aio=$2
-    rm -f "$WORK/disk.qcow2"
-    qemu-img create -f qcow2 -F qcow2 -b "$IMG" "$WORK/disk.qcow2" 120G >/dev/null
-    chown codeqlvm:codeqlvm "$WORK/disk.qcow2"
-    cloud-localds -N "$WORK/network-config" "$WORK/seed.iso" "$WORK/user-data" "$WORK/meta-data"
-    chown codeqlvm:codeqlvm "$WORK/seed.iso"
-    local drive_opts="file=$WORK/disk.qcow2,if=virtio,cache=$cache,aio=$aio,discard=unmap"
+    qemu-img create -f qcow2 -F qcow2 -b "$IMG" "$CFG/disk.tmp" 120G >/dev/null
+    rm -f "$RUN/disk.qcow2"
+    mv -T "$CFG/disk.tmp" "$RUN/disk.qcow2"
+    chown codeqlvm:codeqlvm "$RUN/disk.qcow2"
+    rm -f "$SERIAL"
+    cloud-localds -N "$CFG/network-config" "$CFG/seed.iso" "$CFG/user-data" "$CFG/meta-data"
+    chown codeqlvm:codeqlvm "$CFG/seed.iso"
+    local drive_opts="file=$RUN/disk.qcow2,if=virtio,cache=$cache,aio=$aio,discard=unmap"
     systemctl reset-failed codeql-bench.service 2>/dev/null || true
     systemd-run --unit=codeql-bench --service-type=simple --collect \
         -p User=codeqlvm -p Group=codeqlvm -p SupplementaryGroups=kvm \
@@ -166,9 +185,9 @@ start_vm() {
         /usr/bin/qemu-system-x86_64 \
         -name codeql-bench -machine q35 -enable-kvm -cpu host -smp 16 -m 40960 \
         -drive "$drive_opts" \
-        -drive file="$WORK/seed.iso",if=virtio,format=raw,readonly=on \
+        -drive file="$CFG/seed.iso",if=virtio,format=raw,readonly=on \
         -netdev user,id=net0,net=10.0.3.0/24,host=10.0.3.2,dhcpstart=10.0.3.15,hostfwd=tcp:127.0.0.1:$PORT-:22 \
-        -device virtio-net-pci,netdev=net0 -display none -serial file:"$WORK/serial.log" -rtc base=utc
+        -device virtio-net-pci,netdev=net0 -display none -serial file:"$SERIAL" -rtc base=utc
     QPID=""
     for _ in $(seq 1 30); do
         QPID=$(systemctl show -p MainPID --value codeql-bench.service 2>/dev/null || echo 0)
@@ -265,6 +284,17 @@ measure() {
 start_vm none threads
 save_threads
 measure baseline 19 7 0-15
+restore_threads
+stop_vm
+echo "baseline complete; verifying rollback"
+systemctl start codeql-vm.service
+for _ in $(seq 1 60); do systemctl is-active --quiet codeql-vm.service && break; sleep 2; done
+systemctl is-active --quiet codeql-vm.service || { echo "rollback failed: normal runner not active"; exit 1; }
+echo "rollback verified; continuing with the remaining configurations"
+systemctl stop codeql-vm.service
+
+start_vm none threads
+save_threads
 measure nice-10 10 7 0-15
 measure nice-0 0 7 0-15
 measure ionice-4 19 4 0-15
