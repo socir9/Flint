@@ -78,11 +78,21 @@ wait_vm() {
 cleanup() {
     set +e
     stop_monitor
-    if [ -n "$QPID" ]; then kill "$QPID" 2>/dev/null; for _ in $(seq 1 30); do kill -0 "$QPID" 2>/dev/null || break; sleep 2; done; fi
+    if ! stop_vm; then
+        echo "bench VM still running; normal runner NOT restored"
+        rm -f "$KH"
+        return 1
+    fi
     rm -f "$WORK/disk.qcow2" "$WORK/seed.iso" "$KH"
     systemctl start codeql-vm.service
 }
 trap cleanup EXIT
+
+[ -e /run/netns/"$NS" ] || { echo "missing network namespace $NS"; exit 1; }
+[ -f "$IMG" ] || { echo "missing base image $IMG"; exit 1; }
+[ -f "$KEY" ] || { echo "missing VM key $KEY"; exit 1; }
+systemctl is-active --quiet codeql-netns.service || { echo "codeql-netns.service is not active"; exit 1; }
+[ ! -e "$WORK/app.pem" ] || { echo "refusing to run with a GitHub App key in $WORK"; exit 1; }
 
 start_monitor
 systemctl stop codeql-vm.service
@@ -145,13 +155,27 @@ start_vm() {
     cloud-localds -N "$WORK/network-config" "$WORK/seed.iso" "$WORK/user-data" "$WORK/meta-data"
     chown codeqlvm:codeqlvm "$WORK/seed.iso"
     local drive_opts="file=$WORK/disk.qcow2,if=virtio,cache=$cache,aio=$aio,discard=unmap"
-    ip netns exec "$NS" taskset -c 0-15 nice -n 19 ionice -c 2 -n 7 runuser -u codeqlvm -- qemu-system-x86_64 \
+    systemctl reset-failed codeql-bench.service 2>/dev/null || true
+    systemd-run --unit=codeql-bench --service-type=simple --collect \
+        -p User=codeqlvm -p Group=codeqlvm -p SupplementaryGroups=kvm \
+        -p NetworkNamespacePath=/run/netns/"$NS" \
+        -p CPUQuota=1600% -p MemoryMax=44G -p MemorySwapMax=0 \
+        -p CPUAffinity=0-15 -p Nice=19 \
+        -p IOSchedulingClass=best-effort -p IOSchedulingPriority=7 \
+        -p WorkingDirectory="$WORK" \
+        /usr/bin/qemu-system-x86_64 \
         -name codeql-bench -machine q35 -enable-kvm -cpu host -smp 16 -m 40960 \
         -drive "$drive_opts" \
         -drive file="$WORK/seed.iso",if=virtio,format=raw,readonly=on \
         -netdev user,id=net0,net=10.0.3.0/24,host=10.0.3.2,dhcpstart=10.0.3.15,hostfwd=tcp:127.0.0.1:$PORT-:22 \
-        -device virtio-net-pci,netdev=net0 -display none -serial file:"$WORK/serial.log" -rtc base=utc &
-    QPID=$!
+        -device virtio-net-pci,netdev=net0 -display none -serial file:"$WORK/serial.log" -rtc base=utc
+    QPID=""
+    for _ in $(seq 1 30); do
+        QPID=$(systemctl show -p MainPID --value codeql-bench.service 2>/dev/null || echo 0)
+        [ "$QPID" -gt 0 ] 2>/dev/null && break
+        sleep 1
+    done
+    [ "$QPID" -gt 0 ] 2>/dev/null || { echo "bench VM failed to start"; systemctl status codeql-bench.service --no-pager 2>&1 | tail -10; return 1; }
     CUR_CACHE=$cache
     CUR_AIO=$aio
     wait_vm || return 1
@@ -160,7 +184,23 @@ start_vm() {
     vm_ssh 'sudo env HTTP_PROXY=http://10.200.0.1:3128 HTTPS_PROXY=http://10.200.0.1:3128 apt-get update -qq && sudo env HTTP_PROXY=http://10.200.0.1:3128 HTTPS_PROXY=http://10.200.0.1:3128 apt-get install -y -qq fio'
 }
 stop_vm() {
-    if [ -n "$QPID" ]; then kill "$QPID" 2>/dev/null || true; for _ in $(seq 1 30); do kill -0 "$QPID" 2>/dev/null || break; sleep 2; done; QPID=""; fi
+    local pid=$QPID state _
+    systemctl stop codeql-bench.service 2>/dev/null || true
+    for _ in $(seq 1 60); do
+        state=$(systemctl is-active codeql-bench.service 2>/dev/null || true)
+        if [ "$state" != active ] && [ "$state" != activating ] && { [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; }; then
+            QPID=""
+            return 0
+        fi
+        sleep 2
+    done
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then kill -9 "$pid" 2>/dev/null || true; sleep 2; fi
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+        echo "bench VM could not be stopped (pid $pid)"
+        return 1
+    fi
+    QPID=""
+    return 0
 }
 save_threads() {
     STATE=$(mktemp)
