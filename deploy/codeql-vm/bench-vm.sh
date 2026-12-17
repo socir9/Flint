@@ -21,6 +21,7 @@ PORT=2223
 KH=$(mktemp)
 QPID=""
 MON_PID=""
+STOPPED_RUNNER=0
 ABORT=$WORK/abort
 MON_STOP=$WORK/mon-stop
 PROD_LOG=$OUT/prod-$(basename "$CSV")
@@ -81,11 +82,26 @@ wait_vm() {
 }
 
 normal_vm_busy() {
-    local kh2
+    # 0 = job running, 1 = idle, 2 = cannot determine
+    local kh2 rc=0
     kh2=$(mktemp)
-    if ! verify_hostkey_for "$NORMAL_SERIAL" "$kh2" 2222; then rm -f "$kh2"; return 0; fi
-    if ip netns exec "$NS" ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$kh2" -o LogLevel=ERROR -o ConnectTimeout=8 -o IdentitiesOnly=yes -i "$KEY" -p 2222 vmadmin@127.0.0.1 'pgrep -f Runner.Worker >/dev/null'; then rm -f "$kh2"; return 0; fi
-    rm -f "$kh2"; return 1
+    if ! verify_hostkey_for "$NORMAL_SERIAL" "$kh2" 2222; then rm -f "$kh2"; return 2; fi
+    ip netns exec "$NS" ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$kh2" -o LogLevel=ERROR -o ConnectTimeout=8 -o IdentitiesOnly=yes -i "$KEY" -p 2222 vmadmin@127.0.0.1 'pgrep -f Runner.Worker >/dev/null' || rc=$?
+    rm -f "$kh2"
+    case "$rc" in
+        0) return 0 ;;
+        1) return 1 ;;
+        *) return 2 ;;
+    esac
+}
+require_idle_runner() {
+    local rc=0
+    normal_vm_busy || rc=$?
+    case "$rc" in
+        0) echo "an Actions job is running on the normal runner; aborting"; exit 1 ;;
+        1) return 0 ;;
+        *) echo "cannot determine the normal runner state over SSH; aborting"; exit 1 ;;
+    esac
 }
 cleanup() {
     set +e
@@ -96,7 +112,7 @@ cleanup() {
         return 1
     fi
     rm -f "$RUN/disk.qcow2" "$CFG/seed.iso" "$KH"
-    systemctl start codeql-vm.service
+    [ "$STOPPED_RUNNER" = 1 ] && systemctl start codeql-vm.service
 }
 trap cleanup EXIT
 
@@ -109,8 +125,9 @@ done
 [ ! -e "$WORK/app.pem" ] || { echo "refusing to run with a GitHub App key in $WORK"; exit 1; }
 
 start_monitor
-if normal_vm_busy; then echo "an Actions job is running on the normal runner; aborting"; exit 1; fi
+require_idle_runner
 systemctl stop codeql-vm.service
+STOPPED_RUNNER=1
 admin_key=$(cat /home/scr/codeql-vm/vm_key.pub)
 cat > "$CFG/user-data" <<'CLOUD'
 #cloud-config
@@ -290,8 +307,11 @@ echo "baseline complete; verifying rollback"
 systemctl start codeql-vm.service
 for _ in $(seq 1 60); do systemctl is-active --quiet codeql-vm.service && break; sleep 2; done
 systemctl is-active --quiet codeql-vm.service || { echo "rollback failed: normal runner not active"; exit 1; }
+STOPPED_RUNNER=0
 echo "rollback verified; continuing with the remaining configurations"
+require_idle_runner
 systemctl stop codeql-vm.service
+STOPPED_RUNNER=1
 
 start_vm none threads
 save_threads
