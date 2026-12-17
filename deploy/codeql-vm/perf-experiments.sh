@@ -115,6 +115,7 @@ vm_ssh() {
 pause_listener() {
     vm_ssh 'pgrep -f Runner.Listener >/dev/null'
     vm_ssh 'sudo pkill -STOP -f Runner.Listener'
+    # shellcheck disable=SC2016 # expanded by the remote shell
     vm_ssh 'for p in $(pgrep -f Runner.Listener); do [ "$(awk "{print \$3}" /proc/$p/stat)" = T ] || exit 1; done'
     if vm_ssh 'pgrep -f Runner.Worker >/dev/null'; then
         echo "a job was accepted while pausing the runner"; exit 1
@@ -241,7 +242,7 @@ if [ "$MODE" = cache ] || [ "$MODE" = all ]; then
         if wait_vm && verify_hostkey; then
             PID=$(qemu_pid)
             actual_opts=$(qemu_opts)
-            if ! printf '%s' "$actual_opts" | grep -q "cache=$cache" || ! printf '%s' "$actual_opts" | grep -q "aio=$aio"; then
+            if ! grep -q "cache=$cache" <<< "$actual_opts" || ! grep -q "aio=$aio" <<< "$actual_opts"; then
                 echo "$cache/$aio MISMATCH actual=$actual_opts" >> "$CSV"
                 continue
             fi

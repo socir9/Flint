@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2329,SC1091,SC2034
 # Integration tests for perf-experiments.sh using function-level mocks for
 # systemctl, SSH, fio/QEMU metrics and thread control. No root required.
 set -u
