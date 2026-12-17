@@ -3,15 +3,15 @@
 # Usage: perf-experiments.sh [runtime|cache|all]
 # Only codeql-vm.service is restarted; production services are untouched.
 set -euo pipefail
-[ "$(id -u)" = 0 ] || { echo "root required (sudo)"; exit 1; }
+if [ "${PERF_TEST_SOURCE:-0}" != 1 ] && [ "$(id -u)" != 0 ]; then echo "root required (sudo)"; exit 1; fi
 MODE=${1:-runtime}
-NS=codeql-vm
-SVC=codeql-vm.service
-KEY=/home/scr/codeql-vm/vm_key
-SERIAL=/var/lib/codeql-vm/run/serial.log
-LAUNCH=/usr/local/libexec/codeql-vm/launch.sh
-DIR=$(cd "$(dirname "$0")" && pwd)
-OUT=/home/scr/codeql-benchmark/perf-results
+NS=${NS:-codeql-vm}
+SVC=${SVC:-codeql-vm.service}
+KEY=${KEY:-/home/scr/codeql-vm/vm_key}
+SERIAL=${SERIAL:-/var/lib/codeql-vm/run/serial.log}
+LAUNCH=${LAUNCH:-/usr/local/libexec/codeql-vm/launch.sh}
+DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+OUT=${OUT:-/home/scr/codeql-benchmark/perf-results}
 mkdir -p "$OUT"
 CSV=$OUT/$(date +%Y%m%d-%H%M%S)-$MODE.csv
 echo "phase,nice,ionice,affinity,cache,aio,cpu_score,cpu_mhz,mem_write_mb_s,seq_read_mb_s,seq_write_mb_s,rand_read_iops,rand_write_iops,rand_read_lat_us,rand_write_lat_us,load1,mem_avail_mb,swap_mb,psi_io,prod_unhealthy" > "$CSV"
@@ -36,7 +36,6 @@ cleanup() {
         systemctl restart "$SVC"
         wait_vm || true
         verify_hostkey || true
-        pause_listener
     fi
     rm -f "$KH" "$STATE" "$ABORT" "$MON_STOP"
 }
@@ -58,7 +57,7 @@ start_monitor() {
             line=$(prod_line)
             echo "$(date -Is),$line" >> "$PROD_LOG"
             IFS=, read -r load mem swap psi unhealthy <<< "$line"
-            if [ "$unhealthy" -gt 0 ] || [ "$mem" -lt 8192 ] || [ "$psi" -gt 50 ] || [ "$load" -gt 38 ]; then
+            if [ "$unhealthy" -gt 0 ] || [ "$mem" -lt 8192 ] || awk -v v="$psi" 'BEGIN{exit !(v+0>50)}' || awk -v v="$load" 'BEGIN{exit !(v+0>38)}'; then
                 echo "$line" > "$ABORT"
                 exit 0
             fi
@@ -93,13 +92,18 @@ wait_vm() {
     done
     return 1
 }
+scan_hostkey() {
+    ip netns exec "$NS" ssh-keyscan -t ed25519 -p 2222 127.0.0.1 2>/dev/null
+}
 verify_hostkey() {
     local scan fp_scan fp_serial
     : > "$KH"
-    scan=$(ip netns exec "$NS" ssh-keyscan -t ed25519 -p 2222 127.0.0.1 2>/dev/null) || return 1
+    scan=$(scan_hostkey) || return 1
     [ -n "$scan" ] || return 1
     fp_scan=$(printf '%s\n' "$scan" | ssh-keygen -lf - | awk '{print $2}')
-    fp_serial=$(grep -aoE 'SHA256:[A-Za-z0-9+/=]+ root@codeql-vm \(ED25519\)' "$SERIAL" 2>/dev/null | tail -1 | awk '{print $1}')
+    fp_serial=$(grep -aoE 'SHA256:[A-Za-z0-9+/=]+ [^ ]+ \(ED25519\)' "$SERIAL" 2>/dev/null | tail -1 | awk '{print $1}')
+    # cloud-init prints the key comment as root@codeql-runner; compare only the
+    # fingerprint so a hostname change cannot break verification.
     [ -n "$fp_serial" ] && [ "$fp_serial" = "$fp_scan" ] || return 1
     printf '%s\n' "$scan" >> "$KH"
 }
@@ -109,12 +113,17 @@ vm_ssh() {
         -o IdentitiesOnly=yes -i "$KEY" -p 2222 vmadmin@127.0.0.1 "$@"
 }
 pause_listener() {
-    vm_ssh 'sudo pkill -STOP -f "Runner.Listener" || true' 2>/dev/null || true
+    vm_ssh 'pgrep -f Runner.Listener >/dev/null'
+    vm_ssh 'sudo pkill -STOP -f Runner.Listener'
+    vm_ssh 'for p in $(pgrep -f Runner.Listener); do [ "$(awk "{print \$3}" /proc/$p/stat)" = T ] || exit 1; done'
+    if vm_ssh 'pgrep -f Runner.Worker >/dev/null'; then
+        echo "a job was accepted while pausing the runner"; exit 1
+    fi
     PAUSED=1
 }
 resume_listener() {
     if [ "$PAUSED" = 1 ]; then
-        vm_ssh 'sudo pkill -CONT -f "Runner.Listener" || true' 2>/dev/null || true
+        vm_ssh 'if pgrep -f Runner.Listener >/dev/null; then sudo pkill -CONT -f Runner.Listener; fi'
         PAUSED=0
     fi
 }
@@ -153,6 +162,12 @@ apply_threads() {
     done
 }
 
+actual_thread() {
+    local t
+    t=$(find /proc/"$PID"/task -mindepth 1 -maxdepth 1 | head -1)
+    echo "$(ps -o ni= -p "$t" | tr -d ' '),$(taskset -pc "$t" | awk -F': ' '{print $2}'),$(ionice -p "$t" | awk '{print $1$3}')"
+}
+
 vm_prepare() {
     vm_ssh 'cat > /tmp/fio_parse.py' < "$DIR/fio_parse.py"
     # shellcheck disable=SC2016 # expanded by the remote shell inside the VM
@@ -174,6 +189,9 @@ fio --name=randwrite --filename="$work/fio.data" --rw=randwrite --bs=4k --size=5
 echo "$cpu,$mhz,$mem,$(python3 /tmp/fio_parse.py "$work")"
 EOS
 }
+qemu_opts() {
+    tr '\0' '\n' < /proc/"$PID"/cmdline | grep -oE 'cache=[^, ]+|aio=[^, ]+' | paste -sd, -
+}
 record() {
     local phase=$1 nice=$2 io=$3 aff=$4 cache=$5 aio=$6 bench prod
     check_abort
@@ -184,6 +202,8 @@ record() {
     echo "$phase nice=$nice io=$io aff=$aff cache=$cache aio=$aio => $bench | prod $prod"
 }
 
+main() {
+MODE=${1:-$MODE}
 start_monitor
 if ! wait_vm || ! verify_hostkey; then echo "VM not reachable"; exit 1; fi
 if vm_ssh 'pgrep -f Runner.Worker >/dev/null'; then echo "Actions job running; aborting"; exit 1; fi
@@ -197,13 +217,15 @@ if [ "$MODE" = runtime ] || [ "$MODE" = all ]; then
         for io in 7 4 default; do
             apply_threads "$nice" "$io" 0-15
             sleep 2
-            record runtime "$nice" "$io" 0-15 none threads
+            IFS=, read -r an ai aa <<< "$(actual_thread)"
+            record runtime "$an" "$ai" "$aa" none threads
         done
     done
     for aff in 0-39 0-15; do
         apply_threads 19 7 "$aff"
         sleep 2
-        record affinity 19 7 "$aff" none threads
+        IFS=, read -r an ai aa <<< "$(actual_thread)"
+        record affinity "$an" "$ai" "$aa" none threads
     done
     restore_threads
 fi
@@ -218,6 +240,12 @@ if [ "$MODE" = cache ] || [ "$MODE" = all ]; then
         if ! systemctl restart "$SVC"; then echo "$combo,BOOT_FAIL" >> "$CSV"; continue; fi
         if wait_vm && verify_hostkey; then
             PID=$(qemu_pid)
+            actual_opts=$(qemu_opts)
+            if ! printf '%s' "$actual_opts" | grep -q "cache=$cache" || ! printf '%s' "$actual_opts" | grep -q "aio=$aio"; then
+                echo "$cache/$aio MISMATCH actual=$actual_opts" >> "$CSV"
+                continue
+            fi
+            vm_prepare
             pause_listener
             sleep 10
             record cache 19 7 0-15 "$cache" "$aio"
@@ -230,3 +258,5 @@ fi
 stop_monitor
 check_abort
 echo "RESULTS: $CSV"
+}
+if [ "${PERF_TEST_SOURCE:-0}" != 1 ]; then main "$@"; fi
