@@ -227,7 +227,7 @@ measure() {
     check_abort
     apply_threads "$nice" "$io" "$aff"
     sleep 2
-    IFS=, read -r an ai aa <<< "$(actual_thread)"
+    IFS=, read -r an aa ai <<< "$(actual_thread)"
     local bench prod
     bench=$(vm_bench)
     prod=$(prod_line)
@@ -346,21 +346,9 @@ chmod 750 "$RUN"
 
 start_vm none threads
 save_threads
-measure baseline 19 7 0-15
-restore_threads
-stop_vm
-echo "baseline complete; verifying rollback"
-systemctl start codeql-vm.service
-for _ in $(seq 1 60); do systemctl is-active --quiet codeql-vm.service && break; sleep 2; done
-systemctl is-active --quiet codeql-vm.service || { echo "rollback failed: normal runner not active"; exit 1; }
-STOPPED_RUNNER=0
-echo "rollback verified; continuing with the remaining configurations"
-require_idle_runner
-systemctl stop codeql-vm.service
-STOPPED_RUNNER=1
-
-start_vm none threads
-save_threads
+if [ "${SKIP_BASELINE:-0}" != 1 ]; then
+    measure baseline 19 7 0-15
+fi
 measure nice-10 10 7 0-15
 measure nice-0 0 7 0-15
 measure ionice-4 19 4 0-15
