@@ -2,16 +2,19 @@
 # Isolated benchmark VM for CodeQL performance. Not registered in GitHub
 # Actions. Run as root on technolutions. Restores the normal runner VM on exit.
 set -euo pipefail
-[ "$(id -u)" = 0 ] || { echo "root required (sudo)"; exit 1; }
+if [ "${BENCH_TEST_SOURCE:-0}" != 1 ] && [ "$(id -u)" != 0 ]; then echo "root required (sudo)"; exit 1; fi
+APP_ID=${APP_ID:-6251607}
+INSTALLATION_ID=${INSTALLATION_ID:-193713438}
+APP_KEY=${APP_KEY:-/etc/flint-codeql/app.pem}
+PYTHON=${PYTHON:-python3}
 NS=${NS:-codeql-vm}
 BASE=${BASE:-/var/lib/codeql-vm}
-IMG=$BASE/base/base.img
+IMG=${IMG:-$BASE/base/base.img}
 KEY=${KEY:-/home/scr/codeql-vm/vm_key}
 WORK=$BASE/bench
 CFG=$WORK/config
 RUN=$WORK/run
 SERIAL=$RUN/serial.log
-NORMAL_SERIAL=$BASE/run/serial.log
 OUT=${OUT:-/home/scr/codeql-benchmark/perf-results}
 mkdir -p "$WORK" "$OUT" "$CFG" "$RUN"
 CSV=$OUT/$(date +%Y%m%d-%H%M%S)-benchvm.csv
@@ -81,13 +84,32 @@ wait_vm() {
     return 1
 }
 
+app_token() {
+    local now iat exp header payload sig jwt
+    now=$(date +%s); iat=$((now - 60)); exp=$((iat + 540))
+    b64() { basenc --base64url | tr -d '=\n'; }
+    header=$(printf '{"alg":"RS256","typ":"JWT"}' | b64)
+    payload=$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$iat" "$exp" "$APP_ID" | b64)
+    sig=$(printf '%s.%s' "$header" "$payload" | openssl dgst -sha256 -sign "$APP_KEY" | b64)
+    jwt="$header.$payload.$sig"
+    curl -fsS -X POST -H "Authorization: Bearer $jwt" -H 'Accept: application/vnd.github+json' \
+        "https://api.github.com/app/installations/$INSTALLATION_ID/access_tokens" \
+        | "$PYTHON" -c 'import json,sys; print(json.load(sys.stdin)["token"])'
+}
 normal_vm_busy() {
     # 0 = job running, 1 = idle, 2 = cannot determine
-    local kh2 rc=0
-    kh2=$(mktemp)
-    if ! verify_hostkey_for "$NORMAL_SERIAL" "$kh2" 2222; then rm -f "$kh2"; return 2; fi
-    ip netns exec "$NS" ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$kh2" -o LogLevel=ERROR -o ConnectTimeout=8 -o IdentitiesOnly=yes -i "$KEY" -p 2222 vmadmin@127.0.0.1 'pgrep -f Runner.Worker >/dev/null' || rc=$?
-    rm -f "$kh2"
+    local token out rc
+    token=$(app_token) || return 2
+    out=$(curl -fsS -H "Authorization: Bearer $token" -H 'Accept: application/vnd.github+json' \
+        https://api.github.com/repos/socir9/Flint/actions/runners) || return 2
+    printf '%s' "$out" | "$PYTHON" -c '
+import json, sys
+runners = [r for r in json.load(sys.stdin)["runners"] if r["status"] == "online"]
+if any(r["busy"] for r in runners):
+    sys.exit(0)
+sys.exit(1 if runners else 2)
+'
+    rc=$?
     case "$rc" in
         0) return 0 ;;
         1) return 1 ;;
@@ -114,9 +136,10 @@ cleanup() {
     rm -f "$RUN/disk.qcow2" "$CFG/seed.iso" "$KH"
     [ "$STOPPED_RUNNER" = 1 ] && systemctl start codeql-vm.service
 }
+main() {
 trap cleanup EXIT
 
-[ -e /run/netns/"$NS" ] || { echo "missing network namespace $NS"; exit 1; }
+[ -e "${NETNS_DIR:-/run/netns}/$NS" ] || { echo "missing network namespace $NS"; exit 1; }
 [ -f "$IMG" ] || { echo "missing base image $IMG"; exit 1; }
 [ -f "$KEY" ] || { echo "missing VM key $KEY"; exit 1; }
 for svc in codeql-netns.service codeql-egress.service codeql-guard.service codeql-guard-watch.service codeql-forward-guard.service; do
@@ -178,7 +201,7 @@ ethernets:
       addresses: [10.200.0.1]
 NET
 chmod 755 "$CFG"
-chown codeqlvm:codeqlvm "$RUN"
+if [ "$(id -u)" = 0 ]; then chown codeqlvm:codeqlvm "$RUN"; fi
 chmod 750 "$RUN"
 
 start_vm() {
@@ -344,3 +367,5 @@ stop_vm
 stop_monitor
 check_abort
 echo "RESULTS: $CSV"
+}
+if [ "${BENCH_TEST_SOURCE:-0}" != 1 ]; then main "$@"; fi
