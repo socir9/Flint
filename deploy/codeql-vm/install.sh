@@ -193,6 +193,9 @@ CPUQuota=1600%
 MemoryMax=44G
 MemorySwapMax=0
 Nice=19
+CPUAffinity=0-15
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
 [Install]
 WantedBy=multi-user.target
 UNIT
