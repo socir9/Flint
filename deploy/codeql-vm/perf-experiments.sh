@@ -114,7 +114,7 @@ vm_ssh() {
 }
 pause_listener() {
     vm_ssh 'pgrep -f Runner.Listener >/dev/null'
-    vm_ssh 'sudo pkill -STOP -f Runner.Listener'
+    vm_ssh 'sudo pkill -STOP -x Runner.Listener'
     # shellcheck disable=SC2016 # expanded by the remote shell
     vm_ssh 'for p in $(pgrep -f Runner.Listener); do [ "$(awk "{print \$3}" /proc/$p/stat)" = T ] || exit 1; done'
     if vm_ssh 'pgrep -f Runner.Worker >/dev/null'; then
@@ -166,6 +166,7 @@ apply_threads() {
 actual_thread() {
     local t
     t=$(find /proc/"$PID"/task -mindepth 1 -maxdepth 1 | head -1)
+    t=${t##*/}
     echo "$(ps -o ni= -p "$t" | tr -d ' '),$(taskset -pc "$t" | awk -F': ' '{print $2}'),$(ionice -p "$t" | awk '{print $1$3}')"
 }
 
@@ -241,6 +242,8 @@ if [ "$MODE" = cache ] || [ "$MODE" = all ]; then
         if ! systemctl restart "$SVC"; then echo "$combo,BOOT_FAIL" >> "$CSV"; continue; fi
         if wait_vm && verify_hostkey; then
             PID=$(qemu_pid)
+            save_threads
+            apply_threads 19 7 0-15
             actual_opts=$(qemu_opts)
             if ! grep -q "cache=$cache" <<< "$actual_opts" || ! grep -q "aio=$aio" <<< "$actual_opts"; then
                 echo "$cache/$aio MISMATCH actual=$actual_opts" >> "$CSV"
