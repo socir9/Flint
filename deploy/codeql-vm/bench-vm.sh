@@ -136,6 +136,85 @@ cleanup() {
     rm -f "$RUN/disk.qcow2" "$CFG/seed.iso" "$KH"
     [ "$STOPPED_RUNNER" = 1 ] && systemctl start codeql-vm.service
 }
+stop_vm() {
+    local pid=$QPID state _
+    systemctl stop codeql-bench.service 2>/dev/null || true
+    for _ in $(seq 1 60); do
+        state=$(systemctl is-active codeql-bench.service 2>/dev/null || true)
+        if [ "$state" != active ] && [ "$state" != activating ] && { [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; }; then
+            QPID=""
+            return 0
+        fi
+        sleep 2
+    done
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then kill -9 "$pid" 2>/dev/null || true; sleep 2; fi
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+        echo "bench VM could not be stopped (pid $pid)"
+        return 1
+    fi
+    QPID=""
+    return 0
+}
+save_threads() {
+    STATE=$(mktemp)
+    for t in /proc/"$QPID"/task/*; do tid=${t##*/}; echo "$tid|$(ps -o ni= -p "$tid" | tr -d ' ')|$(taskset -pc "$tid" | awk -F': ' '{print $2}')|$(ionice -p "$tid")" >> "$STATE"; done
+}
+restore_threads() {
+    [ -n "${STATE:-}" ] && [ -f "$STATE" ] || return 0
+    [ -n "$QPID" ] && [ -d /proc/"$QPID" ] || { rm -f "$STATE"; STATE=""; return 0; }
+    while IFS='|' read -r tid ni aff io; do
+        [ -d /proc/"$tid" ] || continue
+        renice -n "$ni" -p "$tid" >/dev/null 2>&1 || true
+        taskset -pc "$aff" "$tid" >/dev/null 2>&1 || true
+        case "$io" in
+            best-effort*) ionice -c 2 -n "$(echo "$io" | awk '{print $3}')" -p "$tid" 2>/dev/null || true ;;
+            idle*) ionice -c 3 -p "$tid" 2>/dev/null || true ;;
+            realtime*) ionice -c 1 -n "$(echo "$io" | awk '{print $3}')" -p "$tid" 2>/dev/null || true ;;
+            *) ionice -c 0 -p "$tid" 2>/dev/null || true ;;
+        esac
+    done < "$STATE"
+    rm -f "$STATE"; STATE=""
+}
+apply_threads() {
+    local nice=$1 io=$2 aff=$3 tid
+    for t in /proc/"$QPID"/task/*; do
+        tid=${t##*/}
+        renice -n "$nice" -p "$tid" >/dev/null
+        if [ "$io" = default ]; then ionice -c 0 -p "$tid" 2>/dev/null || true; else ionice -c 2 -n "$io" -p "$tid"; fi
+        taskset -pc "$aff" "$tid" >/dev/null
+    done
+}
+actual_thread() { local t; t=$(find /proc/"$QPID"/task -mindepth 1 -maxdepth 1 | head -1); t=${t##*/}; echo "$(ps -o ni= -p "$t" | tr -d ' '),$(taskset -pc "$t" | awk -F': ' '{print $2}'),$(ionice -p "$t" | awk '{print $1$3}')"; }
+
+vm_bench() {
+    vm_ssh 'bash -s' <<'EOS'
+set -euo pipefail
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+cpu=$(openssl speed -seconds 2 -evp sha256 2>/dev/null | tail -1 | awk '{print $NF}')
+mhz=$(awk -F: '/MHz/{s+=$2;n++} END{printf "%.0f", s/n}' /proc/cpuinfo)
+mem=$(dd if=/dev/zero of=/dev/shm/b bs=1M count=1024 conv=fsync 2>&1 | tail -1 | awk '{printf "%.1f", $1/($(NF-3))/1048576}')
+rm -f /dev/shm/b
+fio --name=seqwrite --filename="$work/f" --rw=write --bs=1M --size=512M --direct=1 --iodepth=8 --runtime=8 --time_based --output-format=json --output="$work/f2.json" >/dev/null
+fio --name=seqread --filename="$work/f" --rw=read --bs=1M --size=512M --direct=1 --iodepth=8 --runtime=8 --time_based --output-format=json --output="$work/f1.json" >/dev/null
+fio --name=randread --filename="$work/f" --rw=randread --bs=4k --size=512M --direct=1 --iodepth=32 --runtime=8 --time_based --output-format=json --output="$work/f3.json" >/dev/null
+fio --name=randwrite --filename="$work/f" --rw=randwrite --bs=4k --size=512M --direct=1 --iodepth=32 --runtime=8 --time_based --output-format=json --output="$work/f4.json" >/dev/null
+echo "$cpu,$mhz,$mem,$(python3 /tmp/fio_parse.py "$work")"
+EOS
+}
+
+measure() {
+    local label=$1 nice=$2 io=$3 aff=$4
+    check_abort
+    apply_threads "$nice" "$io" "$aff"
+    sleep 2
+    IFS=, read -r an ai aa <<< "$(actual_thread)"
+    local bench prod
+    bench=$(vm_bench)
+    prod=$(prod_line)
+    echo "$label,$an,$ai,$aa,$CUR_CACHE,$CUR_AIO,$bench,$prod" >> "$CSV"
+    echo "$label nice=$an io=$ai aff=$aa $CUR_CACHE/$CUR_AIO => $bench | prod $prod"
+}
+
 main() {
 trap cleanup EXIT
 
@@ -242,85 +321,6 @@ start_vm() {
     vm_ssh 'cat > /tmp/fio_parse.py' < "$DIR/fio_parse.py"
     vm_ssh 'sudo env HTTP_PROXY=http://10.200.0.1:3128 HTTPS_PROXY=http://10.200.0.1:3128 apt-get update -qq && sudo env HTTP_PROXY=http://10.200.0.1:3128 HTTPS_PROXY=http://10.200.0.1:3128 apt-get install -y -qq fio'
 }
-stop_vm() {
-    local pid=$QPID state _
-    systemctl stop codeql-bench.service 2>/dev/null || true
-    for _ in $(seq 1 60); do
-        state=$(systemctl is-active codeql-bench.service 2>/dev/null || true)
-        if [ "$state" != active ] && [ "$state" != activating ] && { [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; }; then
-            QPID=""
-            return 0
-        fi
-        sleep 2
-    done
-    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then kill -9 "$pid" 2>/dev/null || true; sleep 2; fi
-    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-        echo "bench VM could not be stopped (pid $pid)"
-        return 1
-    fi
-    QPID=""
-    return 0
-}
-save_threads() {
-    STATE=$(mktemp)
-    for t in /proc/"$QPID"/task/*; do tid=${t##*/}; echo "$tid|$(ps -o ni= -p "$tid" | tr -d ' ')|$(taskset -pc "$tid" | awk -F': ' '{print $2}')|$(ionice -p "$tid")" >> "$STATE"; done
-}
-restore_threads() {
-    [ -n "${STATE:-}" ] && [ -f "$STATE" ] || return 0
-    [ -n "$QPID" ] && [ -d /proc/"$QPID" ] || { rm -f "$STATE"; STATE=""; return 0; }
-    while IFS='|' read -r tid ni aff io; do
-        [ -d /proc/"$tid" ] || continue
-        renice -n "$ni" -p "$tid" >/dev/null 2>&1 || true
-        taskset -pc "$aff" "$tid" >/dev/null 2>&1 || true
-        case "$io" in
-            best-effort*) ionice -c 2 -n "$(echo "$io" | awk '{print $3}')" -p "$tid" 2>/dev/null || true ;;
-            idle*) ionice -c 3 -p "$tid" 2>/dev/null || true ;;
-            realtime*) ionice -c 1 -n "$(echo "$io" | awk '{print $3}')" -p "$tid" 2>/dev/null || true ;;
-            *) ionice -c 0 -p "$tid" 2>/dev/null || true ;;
-        esac
-    done < "$STATE"
-    rm -f "$STATE"; STATE=""
-}
-apply_threads() {
-    local nice=$1 io=$2 aff=$3 tid
-    for t in /proc/"$QPID"/task/*; do
-        tid=${t##*/}
-        renice -n "$nice" -p "$tid" >/dev/null
-        if [ "$io" = default ]; then ionice -c 0 -p "$tid" 2>/dev/null || true; else ionice -c 2 -n "$io" -p "$tid"; fi
-        taskset -pc "$aff" "$tid" >/dev/null
-    done
-}
-actual_thread() { local t; t=$(find /proc/"$QPID"/task -mindepth 1 -maxdepth 1 | head -1); t=${t##*/}; echo "$(ps -o ni= -p "$t" | tr -d ' '),$(taskset -pc "$t" | awk -F': ' '{print $2}'),$(ionice -p "$t" | awk '{print $1$3}')"; }
-
-vm_bench() {
-    vm_ssh 'bash -s' <<'EOS'
-set -euo pipefail
-work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
-cpu=$(openssl speed -seconds 2 -evp sha256 2>/dev/null | tail -1 | awk '{print $NF}')
-mhz=$(awk -F: '/MHz/{s+=$2;n++} END{printf "%.0f", s/n}' /proc/cpuinfo)
-mem=$(dd if=/dev/zero of=/dev/shm/b bs=1M count=1024 conv=fsync 2>&1 | tail -1 | awk '{printf "%.1f", $1/($(NF-3))/1048576}')
-rm -f /dev/shm/b
-fio --name=seqwrite --filename="$work/f" --rw=write --bs=1M --size=512M --direct=1 --iodepth=8 --runtime=8 --time_based --output-format=json --output="$work/f2.json" >/dev/null
-fio --name=seqread --filename="$work/f" --rw=read --bs=1M --size=512M --direct=1 --iodepth=8 --runtime=8 --time_based --output-format=json --output="$work/f1.json" >/dev/null
-fio --name=randread --filename="$work/f" --rw=randread --bs=4k --size=512M --direct=1 --iodepth=32 --runtime=8 --time_based --output-format=json --output="$work/f3.json" >/dev/null
-fio --name=randwrite --filename="$work/f" --rw=randwrite --bs=4k --size=512M --direct=1 --iodepth=32 --runtime=8 --time_based --output-format=json --output="$work/f4.json" >/dev/null
-echo "$cpu,$mhz,$mem,$(python3 /tmp/fio_parse.py "$work")"
-EOS
-}
-
-measure() {
-    local label=$1 nice=$2 io=$3 aff=$4
-    check_abort
-    apply_threads "$nice" "$io" "$aff"
-    sleep 2
-    IFS=, read -r an ai aa <<< "$(actual_thread)"
-    local bench prod
-    bench=$(vm_bench)
-    prod=$(prod_line)
-    echo "$label,$an,$ai,$aa,$CUR_CACHE,$CUR_AIO,$bench,$prod" >> "$CSV"
-    echo "$label nice=$an io=$ai aff=$aa $CUR_CACHE/$CUR_AIO => $bench | prod $prod"
-}
-
 start_vm none threads
 save_threads
 measure baseline 19 7 0-15
