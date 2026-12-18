@@ -1,6 +1,6 @@
 # Flint
 
-Flint (formerly OrbitChat) is an open-source, self-hostable chat and calling
+Flint is an open-source, self-hostable chat and calling
 platform: a FastAPI/PostgreSQL backend with realtime WebSocket sync and LiveKit
 media, plus native clients for Windows, Linux and Android.
 
