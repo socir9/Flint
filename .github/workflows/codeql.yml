@@ -115,7 +115,7 @@ jobs:
           languages: rust
           build-mode: none
           threads: 16
-          ram: 36864
+          ram: 40960
           config-file: ./.github/codeql/rust-weekly.yml
           dependency-caching: "true"
       - name: CodeQL toolchain information
@@ -160,7 +160,7 @@ jobs:
           languages: rust
           build-mode: none
           threads: 16
-          ram: 36864
+          ram: 40960
           dependency-caching: "true"
       - name: CodeQL toolchain information
         run: |
