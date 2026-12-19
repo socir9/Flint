@@ -1,0 +1,59 @@
+name: Rust CodeQL inference trial
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  trial:
+    name: Rust inference trial (full)
+    if: github.repository == 'socir9/Flint' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: [self-hosted, linux, x64, codeql-rust, technolutions]
+    timeout-minutes: 720
+    concurrency:
+      group: codeql-rust
+      cancel-in-progress: false
+    steps:
+      - name: Require exact trusted ref and host before checkout
+        run: |
+          test "$GITHUB_REF" = refs/heads/main
+          test "$RUNNER_NAME" = technolutions-codeql-rust-host
+          echo "CLI_ROOT=$RUNNER_TOOL_CACHE/CodeQL/2.27.7/x64/codeql" >> "$GITHUB_ENV"
+          echo "TRIAL=$RUNNER_TEMP/rust-inference" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+
+      - name: Prepare isolated pack and compare all 38 query sources
+        run: |
+          "$CLI_ROOT/codeql" version
+          python3 .github/codeql/rust_trial.py prepare
+
+      - name: Extract full Rust database
+        run: |
+          "$CLI_ROOT/codeql" database create "$TRIAL/db" --source-root="$GITHUB_WORKSPACE" \
+            --language=rust --build-mode=none --threads=20 --ram=40960
+
+      - name: Compile and evaluate the experimental suite locally
+        shell: bash
+        run: |
+          progress() {
+            while sleep 300 >/dev/null 2>&1; do
+              count=$(find "$TRIAL/db/results" -type f -name '*.bqrs' 2>/dev/null | wc -l) || count=0
+              iteration=$(grep -hE 'Starting to evaluate predicate TypeInference::AssocFunctionResolution::.*\(iteration [0-9]+\)' \
+                "$TRIAL"/db/log/execute-queries-*.log 2>/dev/null | tail -1 | grep -oE 'iteration [0-9]+') || iteration='no iteration reported yet'
+              echo "$(date -u +%FT%TZ)  $count/38 results, last type inference $iteration"
+              df -h "$TRIAL" | tail -1
+            done
+          }
+          progress &
+          monitor=$!
+          trap 'kill "$monitor" 2>/dev/null || true' EXIT
+          "$CLI_ROOT/codeql" database analyze "$TRIAL/db" "$TRIAL/rust/codeql-suites/rust-code-scanning.qls" \
+            --threads=20 --ram=40960 --expect-discarded-cache --no-default-compilation-cache \
+            --compilation-cache="$TRIAL/compiled" --format=sarif-latest --output="$TRIAL/trial.sarif"
+
+      - name: Check query outputs and local SARIF
+        run: python3 .github/codeql/rust_trial.py verify
