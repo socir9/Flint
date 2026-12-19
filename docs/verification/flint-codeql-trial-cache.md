@@ -6,7 +6,7 @@
 + evaluator off-heap allocation 17920 MiB within the same 40960 MiB RAM budget
 ```
 
-Only the manually dispatched Rust inference trial changes. The path identifies the pinned CLI, query pack and modified inference library. The runner must own the cache and its mode must be 0700. This job keeps the source database, intermediate results and SARIF in runner temp. No cache or SARIF is uploaded.
+Only the manually dispatched Rust inference trial changes. The path identifies the pinned CLI, query pack and modified inference library. The runner must own the cache and its mode must be 0700. This job keeps the source database and intermediate results in runner temp. After local verification, the successful SARIF is uploaded to Code Scanning as `/language:rust/full`.
 
 ## Evidence
 
@@ -22,7 +22,7 @@ Only the manually dispatched Rust inference trial changes. The path identifies t
     {"platform":"Windows","kind":"automated","area":"infrastructure","command":"uv run --offline --with pyyaml python -B cachetest.py","environment":"Temporary local PyYAML and Git Bash harness","result":"PASS","source":"self-reported","artifact":"none","reason":"Failed on the old cache settings. Verified Bash syntax, trial-only diff, stable cache path, 1024 MB limit, RAM split, unchanged routing, permissions and extraction."},
     {"platform":"Linux","kind":"automated","area":"infrastructure","command":"codeql resolve ram --ram=40960 --off-heap-ram=17920 --dataset=work/db-weekly/db-rust --format=json","environment":"CodeQL CLI 2.27.7 on Ubuntu","result":"PASS","source":"self-reported","artifact":"none","reason":"Resolved -J-Xmx20512M on the historical Rust dataset. A separate one-query CLI smoke test passed both cache and memory options to the evaluator and exported local SARIF."},
     {"platform":"Linux","kind":"automated","area":"infrastructure","command":"codeql query compile --threads=2 --ram=3072 --compilation-cache=<private-copy> --compilation-cache-size=1024 --no-default-compilation-cache -vv <patched-suite>","environment":"CLI 2.27.7, host runner account, separate verified snapshot of 491 plan files","result":"PASS","source":"self-reported","artifact":"none","reason":"38 distinct cache hits and zero optimizations. The first log check assumed a different CLI message. Verbose mode verified the hits."},
-    {"platform":"Linux","kind":"automated","area":"infrastructure","command":"gh workflow run rust-codeql-trial.yml --ref main","environment":"Self-hosted GitHub Actions runner 52","result":"NOT RUN","source":"self-reported","artifact":"none","reason":"The previous trial is still active. No second full scan has been dispatched."}
+    {"platform":"Linux","kind":"automated","area":"infrastructure","command":"gh workflow run rust-codeql-trial.yml --ref main","environment":"Self-hosted GitHub Actions runner 52","result":"NOT RUN","source":"self-reported","artifact":"none","reason":"The workflow change must merge before the optimized SARIF upload is dispatched."}
   ],
   "limitations": ["Completion time and memory pressure on the next full run remain unmeasured. This trial uses an advanced CLI memory setting. More JVM heap leaves less evaluator memory outside the heap."]
 }
@@ -30,7 +30,7 @@ Only the manually dispatched Rust inference trial changes. The path identifies t
 
 ## Contract/coordination updates
 
-Regular Code Scanning jobs, host resource caps, priority and timeout remain unchanged.
+Regular Code Scanning jobs, host resource caps, priority and timeout remain unchanged. The trial upload uses `security-events: write` and the `/language:rust/full` category. Default Setup remains configured without Rust.
 
 ## Merge Danger
 
@@ -38,4 +38,4 @@ Reversible by restoring the previous trial step. Disk use can differ from the co
 
 ## Acceptance criteria and remaining limitations
 
-The next trial must validate all 38 query outputs and the experimental predicate. Check actual cache hits and compare memory pressure, evaluation time and extraction coverage against the previous trial.
+The next trial must validate all 38 query outputs and the experimental predicate, then produce a successful Code Scanning SARIF processing result. Check actual cache hits and compare memory pressure, evaluation time and extraction coverage against the previous trial. The trial currently reports five Rust extraction-error files, so coverage must be reviewed after upload.

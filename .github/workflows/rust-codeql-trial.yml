@@ -4,6 +4,7 @@ on:
 
 permissions:
   contents: read
+  security-events: write
 
 jobs:
   trial:
@@ -74,3 +75,10 @@ jobs:
 
       - name: Check query outputs and local SARIF
         run: python3 .github/codeql/rust_trial.py verify
+
+      - name: Upload optimized Rust SARIF to Code Scanning
+        if: success()
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
+        with:
+          sarif_file: ${{ runner.temp }}/rust-inference/trial.sarif
+          category: /language:rust/full
