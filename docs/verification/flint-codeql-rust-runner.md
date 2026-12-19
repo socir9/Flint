@@ -1,17 +1,17 @@
 ## Summary
 
 ```diff
-- Rust jobs on any dispatch ref, 360 min, automatic resource limits
-+ Rust jobs on socir9/Flint main, 1440 min, 20 threads, 40960 MiB
+- Weekly Rust job     1440 min
+- Full Rust job       1440 min
++ Weekly Rust job      360 min
++ Full Rust job        720 min
 ```
 
-Weekly keeps its reviewed exclusions. Full keeps every path. Both keep the default query suite, distinct SARIF categories and shared concurrency group. Checkout leaves no persisted Git credentials.
+These limits bound how long each scan can occupy the shared runner. Both retain 20 threads, 40960 MiB, the existing query suite, the main branch checks and the shared concurrency group. The weekly exclusions and unrestricted full scan keep their separate SARIF categories.
 
 ## Evidence
 
-[Full scan 50382996015](https://github.com/socir9/Flint/actions/runs/50382996015) hit eight hours after 12 of 38 queries on a trial branch. Earlier 200 and 222 minute measurements used an existing weekly database and excluded extraction. The new budget leaves 8 GiB below the 48 GiB service limit. Completion time under load remains unknown.
-
-A local simulation of the job conditions found 133 mismatches across 1,200 combinations before the change and zero after it. Git Bash accepted only the exact main ref among five tested refs. These workflow checks apply to this revision. A different workflow or an older branch can still target a repository runner.
+[PR #313](https://github.com/socir9/Flint/pull/313) allowed a day for each scan. The new limits apply to future jobs. [Full run 50472942122](https://github.com/socir9/Flint/actions/runs/50472942122) started on the previous workflow. The earlier eight-hour trial ended at 12/38 queries, so full completion within twelve hours is still unproven.
 
 ## Test Evidence
 
@@ -19,11 +19,11 @@ A local simulation of the job conditions found 133 mismatches across 1,200 combi
 {
   "version": 1,
   "tests": [
-    {"platform":"Windows","kind":"automated","area":"infrastructure","command":"actionlint.exe -config-file labels.yaml .github/workflows/codeql.yml","environment":"actionlint 1.7.12 with runner labels codeql-rust and technolutions","result":"PASS","source":"self-reported","artifact":"none","reason":"Workflow parses with both custom runner labels declared."},
-    {"platform":"Windows","kind":"automated","area":"infrastructure","command":"uv run --offline --with pyyaml python check.py","environment":"Local temporary PyYAML 6.0.5 harness over repository, ref, event, mode and cron","result":"PASS","source":"self-reported","artifact":"none","reason":"Both conditions matched the expected matrix. Resource inputs, categories and scope checked."},
-    {"platform":"Linux","kind":"automated","area":"infrastructure","command":"gh workflow run codeql.yml --ref main -f mode=rust-full","environment":"Self-hosted GitHub Actions","result":"NOT RUN","source":"self-reported","artifact":"none","reason":"The updated job runs only after merge on trusted main."}
+    {"platform":"Windows","kind":"automated","area":"infrastructure","command":"actionlint.exe -config-file labels.yaml .github/workflows/codeql.yml","environment":"actionlint 1.7.12 with runner labels codeql-rust and technolutions","result":"PASS","source":"self-reported","artifact":"none","reason":"Validated the updated workflow syntax."},
+    {"platform":"Windows","kind":"automated","area":"infrastructure","command":"uv run --offline --with pyyaml python timeouts.py 360 720","environment":"Local temporary PyYAML 6.0.5 harness","result":"PASS","source":"self-reported","artifact":"none","reason":"The original 1440-minute settings failed the check. The new workflow matches cd4ee30f except for both timeouts. All 1200 simulated condition cases matched."},
+    {"platform":"Linux","kind":"automated","area":"infrastructure","command":"gh workflow run codeql.yml --ref main -f mode=rust-full","environment":"Self-hosted GitHub Actions","result":"NOT RUN","source":"self-reported","artifact":"none","reason":"The active full scan started before this change. A duplicate scan would occupy the shared runner."}
   ],
-  "limitations": ["A successful full job and processed SARIF on the merged SHA remain to be verified."]
+  "limitations": ["Actual scan durations and SARIF processing under the shorter limits remain unverified."]
 }
 ```
 
@@ -33,8 +33,8 @@ No application contracts change.
 
 ## Merge Danger
 
-This change is reversible. Both Rust jobs may occupy the shared runner for up to a day. Keep the main restriction if reverting the resource changes.
+The timeouts are reversible. A scan that reaches its limit may finish without publishing SARIF.
 
 ## Acceptance criteria and remaining limitations
 
-Require a successful full job, completed query evaluation and a processed Code Scanning analysis for the merged SHA under `/language:rust/full`.
+Weekly and full Rust jobs use 360 and 720 minutes respectively. Fast scans retain their 45-minute budget.
