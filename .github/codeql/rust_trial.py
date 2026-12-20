@@ -1,13 +1,15 @@
 """Build a standalone experimental CodeQL Rust pack from a stock Linux 2.27.7 bundle.
-Prepare in runner temp and validate local results. No uploads.
+Validate results and preserve a private recovery copy before the Actions upload.
 """
+import hashlib
 import json
 import os
 import re
-import sys
-import hashlib
 import shutil
+import stat
 import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -54,6 +56,39 @@ def prepare(cli_root, output):
     print("Patched library SHA256", PATCHED)
 
 
+def recovery_dir():
+    root = Path(os.environ["RUNNER_TOOL_CACHE"])
+    folder = root / "flint-rust-sarif"
+    if not root.is_absolute() or root.resolve(strict=True) != root:
+        raise ValueError("Unexpected runner tool cache")
+    folder.mkdir(mode=0o700, exist_ok=True)
+    info = folder.lstat()
+    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid()
+            or stat.S_IMODE(info.st_mode) != 0o700):
+        raise ValueError("Unsafe SARIF recovery directory")
+    return folder
+
+
+def save_report(report, expected_digest):
+    run_id = os.environ["GITHUB_RUN_ID"]
+    attempt = os.environ["GITHUB_RUN_ATTEMPT"]
+    sha = os.environ["GITHUB_SHA"]
+    if (not all(re.fullmatch(r"[1-9][0-9]*", v) for v in (run_id, attempt))
+            or not re.fullmatch(r"[a-f0-9]{40}", sha)):
+        raise ValueError("Invalid run identity")
+    dest = recovery_dir() / f"{run_id}-{attempt}-{sha}.sarif"
+    # Stage on the same filesystem and publish without replacing an earlier copy.
+    with tempfile.NamedTemporaryFile(dir=dest.parent) as staged:
+        with report.open("rb") as source:
+            shutil.copyfileobj(source, staged)
+        staged.flush()
+        os.fsync(staged.fileno())
+        if digest(Path(staged.name)) != expected_digest:
+            raise ValueError("SARIF copy differs from validated report")
+        os.link(staged.name, dest)
+    return dest
+
+
 def verify(output):
     db = output / "db"
     expected = (output / "queries.txt").read_text().splitlines()
@@ -69,7 +104,11 @@ def verify(output):
     if not sources or sources - set(baseline["languages"]["rust"]["files"]):
         raise ValueError("Missing tracked Rust files in source inventory")
     sarif = output / "trial.sarif"
-    run, = json.loads(sarif.read_bytes())["runs"]
+    if not stat.S_ISREG(sarif.lstat().st_mode):
+        raise ValueError("Expected a regular SARIF file")
+    data = sarif.read_bytes()
+    checksum = hashlib.sha256(data).hexdigest()
+    run, = json.loads(data)["runs"]
     if not run.get("invocations") or not all(i.get("executionSuccessful") for i in run["invocations"]):
         raise ValueError("Unsuccessful SARIF invocation")
     if not run["tool"]["driver"]["rules"] or digest(output / "rust" / LIBRARY) != PATCHED:
@@ -88,17 +127,23 @@ def verify(output):
                     counts.append(int(match[1]))
     if not counts:
         raise ValueError("Unable to confirm the optimized query plan")
+    if not isinstance(run.get("results"), list):
+        raise ValueError("Missing or invalid SARIF results")
+    result_count = len(run["results"])
+    saved = save_report(sarif, checksum)
+    print(f"Verified private SARIF copy: {saved.name}, SHA256 {checksum}")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
         print("### Experimental Rust inference run", file=summary)
         print(f"Tracked Rust files in baseline: {len(sources)}. Completed queries: {len(actual)}.", file=summary)
         print(f"Largest observed getNthTypeAt/3 relation: {max(counts)} rows.", file=summary)
-        print(f"Local SARIF results: {len(run['results'])}. No upload to Code Scanning.", file=summary)
-        print(f"SARIF SHA256: {digest(sarif)}", file=summary)
+        print(f"Local SARIF results: {result_count}. See the upload step for processing status.", file=summary)
+        print(f"Private runner copy: {saved.name}. SARIF SHA256: {checksum}", file=summary)
 
 
 if __name__ == "__main__":
     folder = Path(os.environ["RUNNER_TEMP"]) / "rust-inference"
     if sys.argv[1:] == ["prepare"]:
+        recovery_dir()
         prepare(Path(os.environ["CLI_ROOT"]), folder)
     elif sys.argv[1:] == ["verify"]:
         verify(folder)

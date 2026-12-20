@@ -29,6 +29,7 @@ jobs:
 
       - name: Prepare isolated pack and compare all 38 query sources
         run: |
+          python3 -B .github/codeql/test_rust_trial.py
           "$CLI_ROOT/codeql" version
           python3 .github/codeql/rust_trial.py prepare
 
@@ -41,7 +42,7 @@ jobs:
         shell: bash
         run: |
           # Private to this runner and the pinned CLI, pack and patched library.
-          # Keep only compiled plans across jobs. Databases and SARIF stay in temp.
+          # Keep compiled plans separate from databases and private SARIF copies.
           cache="$RUNNER_TOOL_CACHE/flint-rust-trial-2.27.7-0.1.48-54539d7c9614f265"
           if [[ ! -e "$cache" ]]; then mkdir -m 700 -- "$cache"; fi
           if [[ -L "$cache" || ! -d "$cache" || ! -O "$cache" || $(stat -c %a -- "$cache") != 700 ]]; then
@@ -73,7 +74,7 @@ jobs:
             --no-default-compilation-cache --compilation-cache="$cache" --compilation-cache-size=1024 \
             --format=sarif-latest --output="$TRIAL/trial.sarif"
 
-      - name: Check query outputs and local SARIF
+      - name: Verify query outputs and preserve a private SARIF copy
         run: python3 .github/codeql/rust_trial.py verify
 
       - name: Upload optimized Rust SARIF to Code Scanning
@@ -82,3 +83,4 @@ jobs:
         with:
           sarif_file: ${{ runner.temp }}/rust-inference/trial.sarif
           category: /language:rust/full
+          wait-for-processing: true
