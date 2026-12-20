@@ -2,7 +2,7 @@
 #![cfg(target_os = "linux")]
 use slint::ComponentHandle;
 use std::{cell::RefCell, ffi::CString, rc::Rc};
-slint::include_modules!();
+use screenshare::ui::*;
 
 #[test]
 #[ignore = "run explicitly with QT_QPA_PLATFORM=offscreen and Qt6 development tools"]

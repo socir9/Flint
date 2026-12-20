@@ -18,7 +18,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-slint::include_modules!();
+use screenshare::ui::*;
 #[path = "../src/updates.rs"]
 pub mod updates;
 struct Headless {

@@ -14,7 +14,7 @@ use std::{
     rc::Rc,
     time::{Duration, Instant},
 };
-slint::include_modules!();
+use screenshare::ui::*;
 #[path = "../src/capture.rs"]
 mod capture;
 #[path = "../src/chat.rs"]

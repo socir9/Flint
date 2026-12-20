@@ -310,7 +310,7 @@ async fn notification_uses_connection_identity_not_a_reused_ui_or_account_id() {
     assert!(first.belongs_to(&old_id));
     assert!(!second.belongs_to(&old_id));
 }
-slint::include_modules!();
+use screenshare::ui::*;
 #[path = "support/capture_thumbnail.rs"]
 mod capture_thumbnail;
 #[path = "../src/thumbnail_ui.rs"]

@@ -28,3 +28,9 @@ pub mod wayland_direct;
 pub mod playout_route;
 
 pub mod thumbnail;
+
+/// Desktop bindings shared by the client, preview binaries and integration tests.
+/// The Android preview compiles a different interface for its shared test sources.
+pub mod ui {
+    slint::include_modules!();
+}

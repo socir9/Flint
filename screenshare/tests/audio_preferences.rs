@@ -4,7 +4,7 @@ use slint::platform::{
     Platform, WindowAdapter,
 };
 use std::{path::PathBuf, rc::Rc, sync::OnceLock};
-slint::include_modules!();
+use screenshare::ui::*;
 static CONFIG: OnceLock<PathBuf> = OnceLock::new();
 fn config_dir() -> PathBuf {
     CONFIG.get().unwrap().clone()

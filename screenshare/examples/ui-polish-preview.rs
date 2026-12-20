@@ -15,7 +15,7 @@ use slint::{
     ComponentHandle, ModelRc, VecModel,
 };
 use std::{rc::Rc, sync::Arc, time::Duration};
-slint::include_modules!();
+use screenshare::ui::*;
 struct Headless(Rc<MinimalSoftwareWindow>);
 impl Platform for Headless {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {

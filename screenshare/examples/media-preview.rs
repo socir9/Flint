@@ -17,7 +17,7 @@ use std::{
     rc::Rc,
     time::{Duration, Instant},
 };
-slint::include_modules!();
+use screenshare::ui::*;
 #[path = "../src/chat.rs"]
 pub mod chat;
 struct Headless(Rc<MinimalSoftwareWindow>);
