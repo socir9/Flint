@@ -25,11 +25,9 @@ fn installation(root: &Path, name: &str, version: &str) -> std::path::PathBuf {
 }
 fn package(path: &Path) -> Vec<u8> {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
-    for name in [
-        "orbitchat.exe",
-        "orbitchat-update.exe",
-        "native-install.json",
-    ] {
+    let [app, helper] =
+        orbitchat_update_core::layout::windows_names(|name| path.join(name).is_file());
+    for name in [app, helper, "native-install.json"] {
         zip.start_file(name, zip::write::SimpleFileOptions::default())
             .unwrap();
         zip.write_all(&std::fs::read(path.join(name)).unwrap())
@@ -844,4 +842,27 @@ fn failure_notice_limits_candidate_count_and_preserves_every_directory() {
     .unwrap_err();
     assert_eq!(error.code, "journal");
     assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 257);
+}
+
+#[tokio::test]
+async fn bridge_installs_flint_without_legacy_aliases_and_can_stage_next_helper() {
+    let temp = tempfile::tempdir().unwrap();
+    let old = installation(temp.path(), "app", "0.1.0");
+    let new = temp.path().join("release");
+    std::fs::create_dir(&new).unwrap();
+    std::fs::write(new.join("Flint.exe"), b"Flint").unwrap();
+    std::fs::write(new.join("Flint-update.exe"), b"new helper").unwrap();
+    install::write_marker(&new, "0.2.0".parse().unwrap()).unwrap();
+    let (store, staged, trust) = common::staged(temp.path(), package(&new)).await;
+    let mut tx = PortableTransaction::prepare(&staged, &old, &trust).unwrap();
+    assert!(tx.stage_helper().unwrap().ends_with("orbitchat-update.exe"));
+    assert_eq!(
+        tx.apply(&trust, &store, |_| Ok(())).unwrap(),
+        Phase::Complete
+    );
+    assert!(!old.join("orbitchat.exe").exists());
+    assert_eq!(std::fs::read(old.join("Flint.exe")).unwrap(), b"Flint");
+    let helper = tx.stage_recovery_helper().unwrap();
+    assert!(helper.ends_with("Flint-update.exe"));
+    assert_eq!(std::fs::read(helper).unwrap(), b"new helper");
 }

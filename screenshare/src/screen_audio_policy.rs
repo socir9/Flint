@@ -19,6 +19,7 @@ pub fn private_app(name: &str) -> bool {
             | "screenshare.exe"
             | "orbitchat"
             | "orbitchat.exe"
+            | "orbitchat-rust"
             | "element"
             | "element.exe"
             | "element-desktop"

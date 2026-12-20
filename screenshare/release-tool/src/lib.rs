@@ -171,7 +171,9 @@ pub fn verify_windows_package_publisher_for_profile(
     let mut zip =
         zip::ZipArchive::new(fs::File::open(path)?).map_err(|_| error("Invalid native ZIP"))?;
     let temporary = tempfile::tempdir()?;
-    for name in ["orbitchat.exe", "orbitchat-update.exe"] {
+    let names =
+        orbitchat_update_core::layout::windows_names(|name| zip.file_names().any(|n| n.is_ok_and(|n| n == name)));
+    for name in names {
         let entry = zip
             .by_name(name)
             .map_err(|_| error("Native executable missing"))?;
@@ -261,8 +263,9 @@ fn package(
             .map(|entry| (entry.path.clone(), (entry.size, entry.sha256.clone())))
             .collect();
         if expected != actual
-            || !expected.contains_key("orbitchat.exe")
-            || !expected.contains_key("orbitchat-update.exe")
+            || !orbitchat_update_core::layout::windows_names(|name| expected.contains_key(name))
+                .into_iter()
+                .all(|name| expected.contains_key(name))
         {
             return Err(error("Native owned-file integrity mismatch"));
         }
@@ -289,7 +292,8 @@ fn package(
             let name = entry.path()?.to_string_lossy().into_owned();
             if name == "usr/share/orbitchat-rust/build-identity.json"
                 || name == "usr/share/flint-chat/build-identity.json"
-                || name == ".PKGINFO" {
+                || name == ".PKGINFO"
+            {
                 let mut bytes = Vec::new();
                 entry.take(65537).read_to_end(&mut bytes)?;
                 if bytes.len() > 65536 {

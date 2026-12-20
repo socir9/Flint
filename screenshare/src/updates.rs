@@ -86,11 +86,7 @@ impl NativeChecker {
         .join("orbitchat-native/profiles/default");
         ensure_profile_directories(&profile)?;
         Ok(Self {
-            helper: install.join(if cfg!(windows) {
-                "orbitchat-update.exe"
-            } else {
-                "orbitchat-update"
-            }),
+            helper: install.join(orbitchat_update_core::layout::installed(&install)[1]),
             install,
             store: profile.join("updates"),
             #[cfg(target_os = "linux")]
@@ -103,7 +99,8 @@ impl NativeChecker {
         orbitchat_update_core::authority::verify_windows_package(&self.install)
             .map_err(|e| e.to_string())?;
         let mut command = if cfg!(target_os = "linux") && elevated {
-            if self.helper != std::path::Path::new("/usr/bin/orbitchat-update") {
+            if self.helper != std::path::Path::new("/usr/bin/flint-update")
+                && self.helper != std::path::Path::new("/usr/bin/orbitchat-update") {
                 return Err("Install the managed Linux package before applying updates.".into());
             }
             let mut cmd = Command::new("/usr/bin/pkexec");

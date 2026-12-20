@@ -110,8 +110,9 @@ pub fn run(args: &[String]) -> Result<()> {
         ));
     }
     if let Some(installation) = installation {
-        let app = LockedExecutable::open(&root.join("orbitchat.exe"))?;
-        let updater = LockedExecutable::open(&root.join("orbitchat-update.exe"))?;
+        let [app, updater] = orbitchat_update_core::layout::installed(&root);
+        let app = LockedExecutable::open(&root.join(app))?;
+        let updater = LockedExecutable::open(&root.join(updater))?;
         if helper.path == updater.path {
             return Err(Error::new(
                 "installer",
@@ -299,14 +300,15 @@ struct OwnedProcess {
     helper: bool,
 }
 fn owned_processes(root: &Path) -> Result<Vec<OwnedProcess>> {
-    let app = root.join("orbitchat.exe").canonicalize()?;
-    let helper = root.join("orbitchat-update.exe").canonicalize().ok();
+    let [app_name, helper_name] = orbitchat_update_core::layout::installed(root);
+    let app = root.join(app_name).canonicalize()?;
+    let helper = root.join(helper_name).canonicalize().ok();
     let mut owned = Vec::new();
     for entry in process_entries()? {
         // Names only bound enumeration work. Ownership is decided by the full
         // canonical image of a stable process handle, never by a global name.
-        if !entry.name.eq_ignore_ascii_case("orbitchat.exe")
-            && !entry.name.eq_ignore_ascii_case("orbitchat-update.exe")
+        if !entry.name.eq_ignore_ascii_case(app_name)
+            && !entry.name.eq_ignore_ascii_case(helper_name)
         {
             continue;
         }

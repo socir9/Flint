@@ -22,14 +22,16 @@ const MARKER: &str = "native-install.json";
 
 #[cfg(windows)]
 fn copy_metadata_helper(installed: &Dir, worker: &Dir, marker: &InstallMarker) -> Result<()> {
+    let helper_name =
+        crate::layout::windows_names(|name| marker.files.iter().any(|f| f.path == name))[1];
     for file in [
-        "orbitchat-update.exe",
+        helper_name,
         "msvcp140.dll",
         "vcruntime140.dll",
         "vcruntime140_1.dll",
     ] {
         let Some(expected) = marker.files.iter().find(|entry| entry.path == file) else {
-            if file == "orbitchat-update.exe" {
+            if file == helper_name {
                 return Err(Error::new("metadata", "Metadata helper is missing"));
             }
             // Statically linked packages do not ship the optional CRT DLLs.
@@ -990,15 +992,9 @@ impl PortableTransaction {
         let candidate = fs::create_dir(&dir, "new")?;
         let new_inventory = archive::scan(target, Distribution::WindowsZip, Some(&candidate))?;
         let candidate_marker = marker(&candidate)?;
+        let has = |name: &str| new_inventory.files.iter().any(|f| f.path == name);
         if candidate_marker.version != release.payload().release_version
-            || !new_inventory
-                .files
-                .iter()
-                .any(|f| f.path == "orbitchat.exe")
-            || !new_inventory
-                .files
-                .iter()
-                .any(|f| f.path == "orbitchat-update.exe")
+            || !crate::layout::windows_names(has).into_iter().all(has)
         {
             return Err(Error::new(
                 "installation",
@@ -1052,8 +1048,11 @@ impl PortableTransaction {
     /// previous installation; helper launch cannot depend on a renamed DLL.
     pub fn stage_helper(&self) -> Result<PathBuf> {
         let installed = self.parent.open_dir_nofollow(&self.journal.install_name)?;
+        let helper_name = crate::layout::windows_names(|name| {
+            self.journal.previous.files.iter().any(|f| f.path == name)
+        })[1];
         for name in [
-            "orbitchat-update.exe",
+            helper_name,
             "vcruntime140.dll",
             "vcruntime140_1.dll",
             "msvcp140.dll",
@@ -1065,7 +1064,7 @@ impl PortableTransaction {
                 .iter()
                 .find(|entry| entry.path == name)
             else {
-                if name == "orbitchat-update.exe" {
+                if name == helper_name {
                     return Err(Error::new("handoff", "Native helper is missing"));
                 }
                 continue;
@@ -1086,7 +1085,7 @@ impl PortableTransaction {
             }
         }
         fs::sync_dir(&self.dir)?;
-        Ok(self.path.join("orbitchat-update.exe"))
+        Ok(self.path.join(helper_name))
     }
     pub fn stage_recovery_helper(&self) -> Result<PathBuf> {
         let installed = self.parent.open_dir_nofollow(&self.journal.install_name)?;
@@ -1100,14 +1099,16 @@ impl PortableTransaction {
         }
         let name = format!(".recovery-{}", Uuid::new_v4());
         let dir = fs::create_dir(&self.dir, &name)?;
+        let helper_name =
+            crate::layout::windows_names(|name| current.files.iter().any(|f| f.path == name))[1];
         for file in [
-            "orbitchat-update.exe",
+            helper_name,
             "vcruntime140.dll",
             "vcruntime140_1.dll",
             "msvcp140.dll",
         ] {
             let Some(expected) = current.files.iter().find(|f| f.path == file) else {
-                if file == "orbitchat-update.exe" {
+                if file == helper_name {
                     return Err(Error::new("recovery", "Installed recovery helper missing"));
                 }
                 continue;
@@ -1125,7 +1126,7 @@ impl PortableTransaction {
             }
         }
         fs::sync_dir(&dir)?;
-        Ok(self.path.join(name).join("orbitchat-update.exe"))
+        Ok(self.path.join(name).join(helper_name))
     }
     pub fn install_path(&self) -> PathBuf {
         self.path.parent().unwrap().join(&self.journal.install_name)
@@ -1260,7 +1261,9 @@ impl PortableTransaction {
         let error = worker
             .open_with("error.json", fs::options().write(true).create_new(true))?
             .into_std();
-        let child = std::process::Command::new(path.join(name).join("orbitchat-update.exe"))
+        let helper =
+            crate::layout::windows_names(|file| marker.files.iter().any(|f| f.path == file))[1];
+        let child = std::process::Command::new(path.join(name).join(helper))
             .arg("metadata-windows")
             .arg(path)
             .creation_flags(0x08000000)
