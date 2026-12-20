@@ -295,6 +295,16 @@ internal class OrbitApi(
         else call("POST", path, JSONObject().put("emoji", emoji))
     }
 
+    suspend fun registerPushToken(token: String) {
+        call("POST", "users/me/push-subscriptions", JSONObject()
+            .put("token", token).put("platform", "android"))
+    }
+
+    suspend fun unregisterPushToken(token: String) {
+        call("DELETE", "users/me/push-subscriptions", JSONObject()
+            .put("token", token).put("platform", "android"))
+    }
+
     private suspend fun <T> authenticated(action: (String) -> T): T {
         val current = token()
         return try { withContext(Dispatchers.IO) { action(current) } }

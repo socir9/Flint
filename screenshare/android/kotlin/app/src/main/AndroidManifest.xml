@@ -12,10 +12,12 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
-    <application android:label="Flint" android:icon="@drawable/ic_flint"
+    <application android:name=".FlintApplication" android:label="Flint" android:icon="@drawable/ic_flint"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:allowBackup="false" android:usesCleartextTraffic="${usesCleartextTraffic}"
         android:enableOnBackInvokedCallback="true">
+        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="@string/flint_message_channel" />
         <activity android:name=".FlintActivity" android:exported="true"
             android:windowSoftInputMode="adjustResize" android:launchMode="singleTask">
             <intent-filter>
@@ -39,6 +41,11 @@
         </provider>
         <service android:name=".MessageConnectionService" android:exported="false"
             android:foregroundServiceType="remoteMessaging" android:stopWithTask="true" />
+        <service android:name=".PushMessagingService" android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
         <service android:name=".MessageCheckJob" android:exported="true"
             android:permission="android.permission.BIND_JOB_SERVICE" />
         <service android:name=".CallForegroundService" android:exported="false"

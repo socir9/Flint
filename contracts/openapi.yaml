@@ -730,6 +730,102 @@ paths:
                   request_id: 019f5b20-0000-7000-8000-000000000001
       security:
       - bearerAuth: []
+  /users/me/push-subscriptions:
+    post:
+      tags:
+      - users
+      summary: Register Push Subscription
+      operationId: usersRegisterPushSubscription
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PushSubscriptionRequest'
+            example:
+              token: example
+              platform: android
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PushSubscriptionResponse'
+              example:
+                registered: true
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Invalid push token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: validation_failed
+                  message: Invalid push token
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '413':
+          description: Request body exceeds the configured global limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: request_too_large
+                  message: Request body is too large
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+      security:
+      - bearerAuth: []
+    delete:
+      tags:
+      - users
+      summary: Delete Push Subscription
+      operationId: usersDeletePushSubscription
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PushSubscriptionRequest'
+            example:
+              token: example
+              platform: android
+        required: true
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: authentication_required
+                  message: Authentication required
+                  request_id: 019f5b20-0000-7000-8000-000000000001
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+              example: {}
+      security:
+      - bearerAuth: []
   /users/search:
     get:
       tags:
@@ -12211,6 +12307,30 @@ components:
       - accent_color
       - status_text
       title: PublicUserProfileResponse
+    PushSubscriptionRequest:
+      properties:
+        token:
+          type: string
+          maxLength: 4096
+          minLength: 20
+          title: Token
+        platform:
+          type: string
+          pattern: ^[a-z][a-z0-9_-]{1,31}$
+          title: Platform
+          default: android
+      type: object
+      required:
+      - token
+      title: PushSubscriptionRequest
+    PushSubscriptionResponse:
+      properties:
+        registered:
+          type: boolean
+          title: Registered
+          default: true
+      type: object
+      title: PushSubscriptionResponse
     ReactionCreate:
       properties:
         emoji:

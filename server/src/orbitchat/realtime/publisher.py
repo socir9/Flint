@@ -15,6 +15,7 @@ from orbitchat.adapters.redis import RedisAdapter
 from orbitchat.core.async_io import finish_owned_task
 from orbitchat.db.models import OutboxEvent
 from orbitchat.db.session import Database
+from orbitchat.realtime.push import FirebasePush
 from orbitchat.realtime.schemas import RealtimeEvent
 
 logger = logging.getLogger(__name__)
@@ -36,10 +37,18 @@ def outbox_event_envelope(event: OutboxEvent) -> RealtimeEvent:
 
 
 class OutboxPublisher:
-    def __init__(self, database: Database, redis: RedisAdapter, *, poll_seconds: float) -> None:
+    def __init__(
+        self,
+        database: Database,
+        redis: RedisAdapter,
+        *,
+        poll_seconds: float,
+        push: FirebasePush | None = None,
+    ) -> None:
         self.database = database
         self.redis = redis
         self.poll_seconds = poll_seconds
+        self.push = push
         self._stop = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
         self._last_recipient: UUID | None = None
@@ -197,6 +206,20 @@ class OutboxPublisher:
                     )
                     logger.exception("outbox_event_publish_failed")
                     return 0
+                if self.push is not None:
+                    envelope_by_event = {event.id: outbox_event_envelope(event) for event in events}
+                    for event in events:
+                        try:
+                            await self.push.deliver(session, recipient, envelope_by_event[event.id])
+                        except Exception:
+                            # Push is an enhancement over the durable realtime stream. A
+                            # provider outage must never hold outbox rows hostage.
+                            logger.exception(
+                                "fcm_delivery_failed", extra={"recipient": str(recipient)}
+                            )
+                    # deliver() may have removed expired tokens. Finish that
+                    # transaction before opening the outbox publication update.
+                    await session.commit()
                 published_at = datetime.now(UTC)
                 async with session.begin():
                     await session.execute(

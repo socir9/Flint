@@ -52,3 +52,12 @@ class UpdateMeRequest(BaseModel):
 class UserSearchResponse(BaseModel):
     items: list[UserResponse]
     next_cursor: str | None = None
+
+
+class PushSubscriptionRequest(BaseModel):
+    token: str = Field(min_length=20, max_length=4096)
+    platform: str = Field(default="android", pattern=r"^[a-z][a-z0-9_-]{1,31}$")
+
+
+class PushSubscriptionResponse(BaseModel):
+    registered: bool = True

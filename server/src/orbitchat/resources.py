@@ -11,6 +11,7 @@ from orbitchat.core.metrics import HttpMetrics
 from orbitchat.db.session import Database
 from orbitchat.moderation.evictions import VoiceEvictionWorker
 from orbitchat.realtime.publisher import OutboxPublisher
+from orbitchat.realtime.push import FirebasePush
 from orbitchat.uploads.budget import SharedSpoolBudget
 from orbitchat.uploads.playback import PlaybackReader
 from orbitchat.uploads.scanner import MalwareScanner, create_scanner
@@ -39,6 +40,7 @@ class ApplicationResources:
         redis = RedisAdapter(settings.redis_url)
         livekit = LiveKitAdapter(settings)
         storage = StorageAdapter(settings, metrics)
+        push = FirebasePush(settings)
         return cls(
             database=database,
             redis=redis,
@@ -46,7 +48,10 @@ class ApplicationResources:
             scanner=create_scanner(settings),
             livekit=livekit,
             outbox_publisher=OutboxPublisher(
-                database, redis, poll_seconds=settings.realtime_outbox_poll_seconds
+                database,
+                redis,
+                poll_seconds=settings.realtime_outbox_poll_seconds,
+                push=push,
             ),
             voice_evictions=VoiceEvictionWorker(
                 database,

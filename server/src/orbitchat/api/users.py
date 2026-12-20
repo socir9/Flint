@@ -3,7 +3,9 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Response, status
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 
 from orbitchat.api.dependencies import (
     AuthDependency,
@@ -11,9 +13,12 @@ from orbitchat.api.dependencies import (
     SessionDependency,
     SettingsDependency,
 )
-from orbitchat.core.errors import ErrorEnvelope
+from orbitchat.core.errors import ApiError, ErrorEnvelope
+from orbitchat.db.models import PushSubscription
 from orbitchat.users.schemas import (
     PublicUserProfileResponse,
+    PushSubscriptionRequest,
+    PushSubscriptionResponse,
     UpdateMeRequest,
     UserProfileResponse,
     UserResponse,
@@ -52,6 +57,57 @@ async def update_me(
     request_id: RequestIdDependency,
 ) -> UserProfileResponse:
     return await UserService(session, settings).update_me(context, payload, request_id)
+
+
+@router.post(
+    "/me/push-subscriptions",
+    response_model=PushSubscriptionResponse,
+    status_code=status.HTTP_201_CREATED,
+    responses={**AUTH_ERRORS, 422: {"model": ErrorEnvelope, "description": "Invalid push token"}},
+    operation_id="usersRegisterPushSubscription",
+)
+async def register_push_subscription(
+    payload: PushSubscriptionRequest,
+    context: AuthDependency,
+    session: SessionDependency,
+) -> PushSubscriptionResponse:
+    if payload.platform != "android":
+        raise ApiError(
+            422, "push_platform_unsupported", "Only Android push subscriptions are supported"
+        )
+    await session.execute(
+        insert(PushSubscription)
+        .values(user_id=context.user.id, token=payload.token, platform=payload.platform)
+        .on_conflict_do_update(
+            index_elements=[PushSubscription.token],
+            set_={"user_id": context.user.id, "platform": payload.platform},
+        )
+    )
+    await session.commit()
+    return PushSubscriptionResponse()
+
+
+@router.delete(
+    "/me/push-subscriptions",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=AUTH_ERRORS,
+    operation_id="usersDeletePushSubscription",
+)
+async def delete_push_subscription(
+    payload: PushSubscriptionRequest,
+    context: AuthDependency,
+    session: SessionDependency,
+) -> Response:
+    subscription = await session.scalar(
+        select(PushSubscription).where(
+            PushSubscription.user_id == context.user.id,
+            PushSubscription.token == payload.token,
+        )
+    )
+    if subscription is not None:
+        await session.delete(subscription)
+        await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get(

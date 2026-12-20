@@ -1019,6 +1019,21 @@ class EventSequence(Base):
     __table_args__ = (CheckConstraint("last_sequence >= 0", name="nonnegative_sequence"),)
 
 
+class PushSubscription(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "push_subscriptions"
+
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    token: Mapped[str] = mapped_column(String(4096), nullable=False, unique=True)
+    platform: Mapped[str] = mapped_column(String(32), nullable=False, default="android")
+
+    __table_args__ = (
+        Index("ix_push_subscriptions_user", "user_id"),
+        CheckConstraint("char_length(token) BETWEEN 20 AND 4096", name="push_token_length"),
+    )
+
+
 class OutboxEvent(UUIDPrimaryKeyMixin, Base):
     __tablename__ = "outbox_events"
 

@@ -215,7 +215,10 @@ internal class FlintModel private constructor(
     fun restore() = action {
         val user = MessageChecks.restore(api)
         current = current.copy(user = user, restoring = false)
-        if (user != null) checkConnection() else {
+        if (user != null) {
+            syncPushToken()
+            checkConnection()
+        } else {
             MessageChecks.cancel(context)
             messageNotifier.clear()
         }
@@ -619,6 +622,7 @@ internal class FlintModel private constructor(
                 prefs.edit().putBoolean("rememberSession", remember)
                     .putString("loginIdentifier", if (remember) name.trim() else "").apply()
                 current = current.copy(user = user, restoring = false)
+                syncPushToken()
                 checkConnection()
             } finally { current = current.copy(busy = false) }
         }
@@ -665,8 +669,15 @@ internal class FlintModel private constructor(
             // An in-flight send/import skips its own reset once the epoch moves on.
             sending = emptySet(), importing = emptySet(), loadingHistory = false, historyError = false, older = "")
         action {
-            try { api.signOut() } finally { current = current.copy(busy = false) }
+            try {
+                PushRegistration.unregister(context, api)
+                api.signOut()
+            } finally { current = current.copy(busy = false) }
         }
+    }
+
+    private fun syncPushToken() {
+        viewModelScope.launch(Dispatchers.IO) { PushRegistration.register(context, api) }
     }
 
     fun page(page: Page) {

@@ -93,6 +93,8 @@ class Settings(BaseSettings):
     livekit_token_ttl_seconds: int = Field(default=300, ge=30, le=900)
     livekit_webhook_clock_skew_seconds: int = Field(default=30, ge=0, le=300)
     livekit_webhook_max_bytes: int = Field(default=256 * 1024, ge=1024, le=1024 * 1024)
+    fcm_project_id: str | None = None
+    fcm_service_account_json: SecretStr | None = None
     media_token_rate_limit_attempts: int = Field(default=20, ge=1, le=100)
     media_token_rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
     media_event_retention_days: int = Field(default=7, ge=1, le=90)
