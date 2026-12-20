@@ -13,6 +13,8 @@ On the earlier 45b007c4 baseline, the paired Windows checks with warm dependenci
 
 The integrated branch is based on 4f10ee79 (0.2.55, 206 Rust files). Only the imports changed in media-preview.rs and chat-hover.rs, preserving upstream changes. All 120 enabled tests across 11 headless suites passed. The optional history benchmark also passed in three separate processes.
 
+The [first Windows CI job](https://github.com/socir9/Flint/actions/runs/50661281542/job/156324414639) passed the application tests and failed the build freshness fixture. Its fictitious executable name was rejected by the Windows resource helper. The fixture now uses the real updater build script and binary name. The assertions still require an initial build, reuse on the next build, and invalidation on a shared resource edit.
+
 ### Integrated Windows timings in seconds
 
 | Step | Seconds | Outcome |
@@ -78,6 +80,28 @@ The integrated branch is based on 4f10ee79 (0.2.55, 206 Rust files). Only the im
       "result": "PASS",
       "source": "self-reported",
       "artifact": "Local process receipt integrated-ui.json"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "python -m unittest discover -s screenshare/scripts -p test_task_workflow.py -k test_member_resource_source_is_fresh_until_actual_change -v",
+      "environment": "Windows x64, MSVC, before fixture fix",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "https://github.com/socir9/Flint/actions/runs/50661281542/job/156324414639",
+      "reason": "Reproduced Unknown desktop executable locally with the old fixture."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "python -m unittest discover -s screenshare/scripts -p test_task_workflow.py -v",
+      "environment": "Windows x64, MSVC, after fixture fix",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "Local workflow-after.log",
+      "reason": "All nine tests passed."
     },
     {
       "platform": "Linux",

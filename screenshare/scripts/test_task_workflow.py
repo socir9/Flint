@@ -30,14 +30,16 @@ class WorkflowTests(unittest.TestCase):
             (root / "helper/src").mkdir(parents=True)
             (root / "packaging").mkdir()
             (root / "Cargo.toml").write_text('[workspace]\nmembers=["helper"]\nresolver="2"\n[profile.dev]\ndebug=0\nincremental=false\n')
-            (root / "helper/Cargo.toml").write_text('[package]\nname="freshness-fixture"\nversion="0.0.1"\nedition="2021"\n')
+            # The Windows resource compiler validates the binary name and emits
+            # a bin-specific linker argument. Exercise the real updater build script.
+            (root / "helper/Cargo.toml").write_text('[package]\nname="orbitchat-update"\nversion="0.0.1"\nedition="2021"\n')
             (root / "helper/src/main.rs").write_text('fn main() {}\n')
-            (root / "helper/build.rs").write_text('#[path="../packaging/windows-version-resource.rs"] mod resource;\nfn main(){resource::compile("freshness-fixture","Freshness fixture","../packaging/windows-version-resource.rs").unwrap();}\n')
+            shutil.copyfile(ROOT.parent / "update-helper/build.rs", root / "helper/build.rs")
             shared = root / "packaging/windows-version-resource.rs"
             shutil.copyfile(ROOT.parent / "packaging/windows-version-resource.rs", shared)
             def build():
                 run = subprocess.run(["cargo", "build", "--offline", "--manifest-path", str(root / "Cargo.toml"),
-                                      "-p", "freshness-fixture", "--message-format=json"],
+                                      "-p", "orbitchat-update", "--message-format=json"],
                                      cwd=root, capture_output=True, text=True)
                 self.assertEqual(run.returncode, 0, run.stderr)
                 messages = [json.loads(line) for line in run.stdout.splitlines() if line.startswith("{")]
