@@ -11,12 +11,12 @@ url='https://github.com/socir9/OrbitChat'
 license=('AGPL-3.0-only')
 options=('!strip' '!debug')
 depends=('qt6-base' 'qt6-wayland' 'gcc-libs' 'glibc' 'libxkbcommon' 'libglvnd' 'mesa' 'wayland' 'libxcb' 'fontconfig' 'polkit' 'ffmpeg' 'zenity' 'dbus' 'alsa-lib' 'libpulse' 'xorg-xrandr' 'wl-clipboard' 'xclip' 'wmctrl' 'libnotify' 'wf-recorder' 'pipewire-audio')
-source=('orbitchat-rust' 'orbitchat-update' 'build-identity.json' 'screenshare.desktop' 'LICENSE' 'THIRD-PARTY-NOTICES.md' 'licenses.tar')
+source=('flint' 'flint-update' 'build-identity.json' 'screenshare.desktop' 'LICENSE' 'THIRD-PARTY-NOTICES.md' 'licenses.tar')
 sha256sums=()
 
 package() {
-  install -Dm755 "$srcdir/orbitchat-rust" "$pkgdir/usr/bin/orbitchat-rust"
-  install -Dm755 "$srcdir/orbitchat-update" "$pkgdir/usr/bin/orbitchat-update"
+  install -Dm755 "$srcdir/flint" "$pkgdir/usr/bin/orbitchat-rust"
+  install -Dm755 "$srcdir/flint-update" "$pkgdir/usr/bin/orbitchat-update"
   install -Dm644 "$srcdir/build-identity.json" "$pkgdir/usr/share/orbitchat-rust/build-identity.json"
   install -Dm644 "$srcdir/screenshare.desktop" "$pkgdir/usr/share/applications/orbitchat-rust.desktop"
   install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/orbitchat-rust/LICENSE"

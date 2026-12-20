@@ -9,7 +9,7 @@
       "environment": "Windows x64",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "Local checks/win-updater2.json"
+      "artifact": "Local win-final.log"
     },
     {
       "platform": "Linux",
@@ -19,7 +19,7 @@
       "environment": "Arch Linux container",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "Local checks/linux-updater.json"
+      "artifact": "Local lin-final.log"
     },
     {
       "platform": "Linux",
@@ -30,11 +30,22 @@
       "result": "PASS",
       "source": "self-reported",
       "artifact": "Synthetic 1 kHz amplitude 0.000000 before and 0.044184 after with pw-cat. Pulse pacat game 0.044184, Flint and Element 0.000000."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cd screenshare/scripts && python -B -m unittest test_package_runtime test_package_arch test_flint_arch_branding test_windows_installer",
+      "environment": "Windows x64 with Inno Setup",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "Local packtest2.log, 24 passed"
     }
   ],
   "limitations": [
     "No physical Linux to Windows listening session. The capture test uses synthetic audio.",
     "Initial Windows compile failed on ZIP name decoding. Corrected before rerunning both suites.",
-    "Platform-specific ignored tests excluded."
+    "Platform-specific ignored tests excluded.",
+    "A stale Windows release cache lacked generated serde_core files. The release build was restarted with a new target directory."
   ]
 }

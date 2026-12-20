@@ -21,7 +21,7 @@ from pathlib import Path
 NATIVE = Path(__file__).resolve().parents[1]
 REPOSITORY = NATIVE.parent
 # The current helper uses static CRT and runs from one verified PE.
-BOOTSTRAP = ("orbitchat-update.exe",)
+BOOTSTRAP = ("Flint-update.exe",)
 COMPILER_VERSION = "6.2.2"
 COMPILER_PUBLISHER = "Open Source Developer, Martijn Laan"
 COMPILER_THUMBPRINT = "D08557D0054C36122483EB0EFC58D1B47D72630C"
@@ -75,8 +75,8 @@ def inspect_package(package, trust, require_installer_lifecycle=True):
     configuration = public_configuration(trust)
     repack = load_module("installer_repack", NATIVE / "scripts/repack-signed-windows.py")
     files, marker, _ = repack.load_payload(package)
-    if files.get("Flint.exe") != files["orbitchat.exe"]:
-        raise ValueError("Installer requires the exact signed Flint application entrypoint")
+    if {"orbitchat.exe", "orbitchat-update.exe", "ScreenShare.exe"}.intersection(files):
+        raise ValueError("Unexpected legacy desktop launcher")
     marker = strict_json(files["native-install.json"])
     if set(marker) != {"schema", "name", "runtime", "version", "files"} or any(
             set(entry) != {"path", "size", "sha256", "executable"}
@@ -240,7 +240,7 @@ def generate_inputs(stage, files, version, configuration):
         target.parent.mkdir(parents=True, exist_ok=True)
         with target.open("xb") as stream:
             stream.write(data)
-    icon = stage / "OrbitChat.ico"
+    icon = stage / "Flint.ico"
     icon.write_bytes(png_icon((NATIVE / "assets/flint-installer.png").read_bytes()))
     policy = configuration["windowsPublisher"]
     definitions = {"NativeVersion": version, "PayloadRoot": str(payload), "InstallerOutput": str(stage / "compiled"),
@@ -300,7 +300,7 @@ def build(args):
         public_path = stage / "public-trust.json"
         public_path.write_text(json.dumps(configuration, indent=2) + "\n", encoding="utf-8")
         signatures = {name: verify_windows_file(stage / "payload" / name, public_path, authority_tool)
-                      for name in ["orbitchat.exe", "orbitchat-update.exe"]}
+                      for name in ["Flint.exe", "Flint-update.exe"]}
         receipts = output / "signing"
         receipts.mkdir()
         context = stage / "signing-context.json"
@@ -317,7 +317,7 @@ def build(args):
             (output / "build-failure.txt").write_text(str(error), encoding="utf-8")
             raise
         (output / "compiler.log").write_text(log, encoding="utf-8")
-        setup_name = f"OrbitChat-Setup-{version}-x86_64.exe"
+        setup_name = f"Flint-Setup-{version}-x86_64.exe"
         built = stage / "compiled" / setup_name
         setup_signature = verify_windows_file(built, public_path, authority_tool)
         signing = [json.loads(path.read_text(encoding="utf-8")) for path in receipts.glob("*.json")]
@@ -325,7 +325,7 @@ def build(args):
         if not uninstall_records:
             raise ValueError("Compiler did not sign its uninstaller through the canonical callback")
         setup = output / setup_name
-        uninstaller = output / f"OrbitChat-Uninstall-{version}-x86_64.exe"
+        uninstaller = output / f"Flint-Uninstall-{version}-x86_64.exe"
         uninstaller_source=Path(uninstall_records[-1]["signed_artifact"])
         uninstall_signature = verify_windows_file(uninstaller_source, public_path, authority_tool)
         export_installer_files(source,built,uninstaller_source,setup,uninstaller)

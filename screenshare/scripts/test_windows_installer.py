@@ -29,7 +29,7 @@ def archive(root, *, version="1.2.3", identity_version=None, extra=None, mismatc
     identity = {"name": "OrbitChat", "version": identity_version or version, "runtime": "Rust", "javascript_runtime": False,
                 "update_profile": cfg["profile"], "update_trust_identity": identity_hash, "update_trust_public": cfg}
     helper = {**identity, "name": "OrbitChat native updater", "installer_lifecycle": True}
-    files = {"orbitchat.exe": b"MZapplication", "Flint.exe": b"MZapplication", "orbitchat-update.exe": b"MZhelper",
+    files = {"Flint.exe": b"MZapplication", "Flint-update.exe": b"MZhelper",
              "build-identity.json": json.dumps({"application": identity, "helper": helper}).encode(),
              "LICENSE": b"license", "msvcp140.dll": b"CRT1", "vcruntime140.dll": b"CRT2", "vcruntime140_1.dll": b"CRT3"}
     marker = {"schema": 1, "name": "OrbitChat", "runtime": "Rust", "version": version,
@@ -91,7 +91,7 @@ class InstallerTests(unittest.TestCase):
                     module.inspect_package(package, cfg)
 
     def test_unknown_traversal_and_case_alias_entries_are_rejected(self):
-        for name in ["operator.txt", "../outside", "OrbitChat.exe", "runtime/CON", "uninstall/unins000.exe"]:
+        for name in ["operator.txt", "../outside", "flint.exe", "runtime/CON", "uninstall/unins000.exe"]:
             with self.subTest(name=name), tempfile.TemporaryDirectory() as temporary:
                 package, cfg = archive(Path(temporary), extra=name)
                 with self.assertRaises(ValueError):
@@ -219,7 +219,7 @@ class CallbackTests(unittest.TestCase):
                 self.assertNotIn("SIGNING_CERTIFICATE_PASSWORD", environment)
                 self.assertEqual(command[command.index("-InstallerRole") + 1], "uninstaller")
                 inputs = list(Path(command[command.index("-InputDirectory") + 1]).iterdir())
-                self.assertEqual([file.name for file in inputs], ["OrbitChat-Uninstall-1.2.3-x86_64.exe"])
+                self.assertEqual([file.name for file in inputs], ["Flint-Uninstall-1.2.3-x86_64.exe"])
                 inputs[0].write_bytes(b"MZowned compiler bytesSIGNED")
                 receipt = {"executables": {inputs[0].name: {"status": "Valid", "size": 28,
                             "sha256": hashlib.sha256(b"MZowned compiler bytesSIGNED").hexdigest()}}}

@@ -21,7 +21,7 @@ class FlintArchBranding(unittest.TestCase):
         spec.loader.exec_module(module)
         with tempfile.TemporaryDirectory() as temporary:
             stage = Path(temporary) / 'runtime'; stage.mkdir()
-            for name in ['orbitchat-rust', 'orbitchat-update', 'LICENSE', 'THIRD-PARTY-NOTICES.md']:
+            for name in ['flint', 'flint-update', 'LICENSE', 'THIRD-PARTY-NOTICES.md']:
                 (stage / name).write_text('synthetic fixture only')
             (stage / 'screenshare.desktop').write_text(desktop)
             (stage / 'licenses').mkdir()
@@ -30,14 +30,17 @@ class FlintArchBranding(unittest.TestCase):
                 self.assertEqual(command, ['makepkg', '--noconfirm', '--nodeps'])
                 recipe = (cwd / 'PKGBUILD').read_text()
                 self.assertIn("'icons.tar'", recipe)
-                self.assertIn('pkgrel=21', recipe)
+                self.assertIn('pkgrel=1', recipe)
+                self.assertIn('$pkgdir/usr/bin/flint-update"', recipe)
+                self.assertNotIn('$pkgdir/usr/bin/orbitchat', recipe)
+                self.assertNotIn('$pkgdir/usr/share/orbitchat', recipe)
                 with tarfile.open(cwd / 'icons.tar') as archive:
                     self.assertEqual(len(archive.getnames()), 8)
                     self.assertIn('hicolor/48x48/apps/flint.png', archive.getnames())
                     self.assertIn('hicolor/scalable/apps/flint.svg', archive.getnames())
                     self.assertTrue(archive.extractfile('hicolor/48x48/apps/flint.png').read().startswith(b'\x89PNG'))
                 # Exercise package discovery only; this fixture is never delivered.
-                (cwd / 'flint-chat-0.2.23-21-x86_64.pkg.tar.zst').write_bytes(b'fixture')
+                (cwd / 'flint-chat-0.2.23-1-x86_64.pkg.tar.zst').write_bytes(b'fixture')
             with patch('sys.argv', ['package-arch.py', '--input', str(stage), '--output', str(Path(temporary) / 'out')]), patch.object(module.subprocess, 'run', side_effect=makepkg):
                 module.main()
 

@@ -12,7 +12,7 @@ import stat
 import zipfile
 from pathlib import Path
 
-EXES = ("orbitchat.exe", "orbitchat-update.exe")
+EXES = ("Flint.exe", "Flint-update.exe")
 MAX_BYTES = 2 * 1024**3
 RESERVED = re.compile(r"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)", re.I)
 

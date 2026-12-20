@@ -46,7 +46,7 @@ def sign_compiler_file(context_path, file):
     policy = builder.reject_redirects(context["public_trust"]).resolve()
     authority = builder.reject_redirects(context["authority_tool"]).resolve()
     version = context["version"]
-    name = f"OrbitChat-{'Setup' if role == 'setup' else 'Uninstall'}-{version}-x86_64.exe"
+    name = f"Flint-{'Setup' if role == 'setup' else 'Uninstall'}-{version}-x86_64.exe"
     identifier = uuid.uuid4().hex
     with tempfile.TemporaryDirectory(prefix="orbitchat-installer-sign-", dir=working) as temporary:
         temporary = Path(temporary)

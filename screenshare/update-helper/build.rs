@@ -4,8 +4,8 @@ mod windows_version_resource;
 fn main() {
     windows_version_resource::compile(
         "orbitchat-update",
-        "OrbitChat native updater",
+        "Flint native updater",
         "../packaging/windows-version-resource.rs",
     )
-    .expect("compile the OrbitChat updater Windows version resource");
+    .expect("compile the Flint updater Windows version resource");
 }
