@@ -102,10 +102,22 @@ jobs:
       - name: Build immutable runtime and test images
         working-directory: .
         run: |
-          docker build --pull --label "org.opencontainers.image.revision=${GITHUB_SHA}" --file server/Dockerfile --tag orbitchat-backend:ci server
-          docker build --pull --label "org.opencontainers.image.revision=${GITHUB_SHA}" --file server/Dockerfile.test --tag orbitchat-backend-test:ci server
-          docker build --pull --label "org.opencontainers.image.revision=${GITHUB_SHA}" --target storage --tag "${MINIO_IMAGE}" infra/minio
-          docker build --pull --label "org.opencontainers.image.revision=${GITHUB_SHA}" --target bootstrap --tag "${MINIO_MC_IMAGE}" infra/minio
+          # Build the two backend images alongside the smaller storage images.
+          # Reap both lanes on failure and require all four builds before any tests.
+          (
+            docker build --pull --label "org.opencontainers.image.revision=${GITHUB_SHA}" --file server/Dockerfile --tag orbitchat-backend:ci server &&
+            docker build --pull --label "org.opencontainers.image.revision=${GITHUB_SHA}" --file server/Dockerfile.test --tag orbitchat-backend-test:ci server
+          ) &
+          backend=$!
+          (
+            docker build --pull --label "org.opencontainers.image.revision=${GITHUB_SHA}" --target storage --tag "${MINIO_IMAGE}" infra/minio &&
+            docker build --pull --label "org.opencontainers.image.revision=${GITHUB_SHA}" --target bootstrap --tag "${MINIO_MC_IMAGE}" infra/minio
+          ) &
+          storage=$!
+          failed=0
+          wait "$backend" || failed=1
+          wait "$storage" || failed=1
+          if (( failed )); then exit 1; fi
           docker image inspect orbitchat-backend:ci orbitchat-backend-test:ci "${MINIO_IMAGE}" "${MINIO_MC_IMAGE}" \
             --format '{{index .RepoTags 0}} {{.Id}}' \
             > "${RUNNER_TEMP}/orbitchat-backend-reports/docker-images.txt"

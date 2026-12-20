@@ -65,9 +65,11 @@ jobs:
             *) exit 1 ;;
           esac
           export CODEQL_EXTRACTOR_RUST_OPTION_CARGO_TARGET_DIR="${RUST_CARGO_CACHE:?}"
+          # This database is private and disposable. Keep sources available in
+          # place for SARIF generation without zipping them for distribution.
           status=0
           "$CLI_ROOT/codeql" database create "$TRIAL/db" --source-root="$GITHUB_WORKSPACE" \
-            --language=rust --build-mode=none --threads=20 --ram=40960 "${scope[@]}" || status=$?
+            --language=rust --build-mode=none --no-compress-source --threads=20 --ram=40960 "${scope[@]}" || status=$?
           python3 -B .github/codeql/rust_trial.py finish-cache
           exit "$status"
 
