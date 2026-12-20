@@ -161,8 +161,19 @@ jobs:
         run: rustup toolchain install 1.98.0 --profile minimal
       - name: Linux native test dependencies
         run: |
+          key="$RUNNER_TEMP/llvm-archive-key.asc"
+          curl --proto '=https' --fail --silent --show-error https://apt.llvm.org/llvm-snapshot.gpg.key --output "$key"
+          fingerprints="$(gpg --batch --show-keys --with-colons "$key" | awk -F: '
+            $1 == "pub" { primary = 1; next }
+            $1 == "fpr" && primary { print $10; primary = 0 }
+          ')"
+          test "$fingerprints" = '6084F3CF814B57C1CF12EFD515CF4D18AF4F7421'
+          sudo install -m 0644 "$key" /usr/share/keyrings/orbitchat-llvm.asc
+          echo 'deb [signed-by=/usr/share/keyrings/orbitchat-llvm.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main' |
+            sudo tee /etc/apt/sources.list.d/orbitchat-llvm.list >/dev/null
           sudo apt-get update
           sudo apt-get install -y build-essential clang-21 pkg-config libdbus-1-dev libglib2.0-dev libxkbcommon-dev libxcb1-dev libfontconfig1-dev qt6-base-dev qt6-wayland libgbm-dev ffmpeg
+          clang++-21 --version
       - name: Restore Cargo dependencies
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
