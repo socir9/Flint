@@ -154,6 +154,16 @@ fn dimensions(value: &str) -> (u32, u32) {
         })
         .unwrap_or((1280, 720))
 }
+async fn next_room_event(
+    stop: &CancellationToken,
+    receive: impl std::future::Future<Output = Option<RoomEvent>>,
+) -> Option<RoomEvent> {
+    tokio::select! {
+        _ = stop.cancelled() => None,
+        event = receive => event,
+    }
+}
+
 async fn publication_while_consented<T>(
     cancel: &CancellationToken,
     publication: impl std::future::Future<Output = T>,
@@ -453,7 +463,7 @@ impl Rtc {
         let stop = rtc.cancel.clone();
         tokio::spawn(async move {
             loop {
-                let event = tokio::select! { _=stop.cancelled()=>break, event=events.recv()=>match event { Some(event)=>event,None=>break } };
+                let Some(event) = next_room_event(&stop, events.recv()).await else { break };
                 let Some(rtc) = weak.upgrade() else { break };
                 if rtc.cancel.is_cancelled() {
                     break;
@@ -1669,6 +1679,14 @@ impl Rtc {
 #[cfg(test)]
 mod review_error_tests{
     use super::*;
+    #[tokio::test]
+    async fn room_event_wait_exits_on_cancel_or_closed_stream() {
+        let stop = CancellationToken::new();
+        assert!(next_room_event(&stop, async { None }).await.is_none());
+        stop.cancel();
+        assert!(next_room_event(&stop, std::future::pending()).await.is_none());
+    }
+
     #[test]
     fn newer_rtc_failures_are_not_masked_by_a_stale_microphone_error(){
         for current in ["Media connection closed","Codec mismatch","Display disconnected","System audio stopped"]{

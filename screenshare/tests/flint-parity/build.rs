@@ -1,18 +1,40 @@
 use std::{env, fs, path::PathBuf};
 fn main() {
     println!("cargo:rerun-if-env-changed=FLINT_REFERENCE_ROOT");
-    let reference = PathBuf::from(
-        env::var_os("FLINT_REFERENCE_ROOT")
-            .expect("Set FLINT_REFERENCE_ROOT to the extracted flint-gui.zip directory"),
+    println!("cargo:rerun-if-env-changed=FLINT_CODEQL_EXTRACT");
+    let reference = env::var_os("FLINT_REFERENCE_ROOT").map(PathBuf::from);
+    let extraction = reference.is_none() && env::var("FLINT_CODEQL_EXTRACT").as_deref() == Ok("1");
+    assert!(
+        reference.is_some() || extraction,
+        "Set FLINT_REFERENCE_ROOT to the extracted flint-gui.zip directory"
     );
+    println!("cargo:rustc-env=FLINT_PARITY_EXTRACT_ONLY={extraction}");
     let client = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../..");
     let output = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    for (name, root, mobile) in [
-        ("desktop", &client, false),
-        ("desktop_reference", &reference, false),
-        ("mobile", &client, true),
-        ("mobile_reference", &reference, true),
-    ] {
+    let mut layouts = vec![("desktop", &client, false), ("mobile", &client, true)];
+    let mut controls = vec![("actual_zip", &client)];
+    if let Some(reference) = &reference {
+        layouts.extend([
+            ("desktop_reference", reference, false),
+            ("mobile_reference", reference, true),
+        ]);
+        controls.push(("reference_zip", reference));
+    } else {
+        // Give the extractor the real local UI types without requiring the external archive.
+        // The resulting executable refuses every comparison, including --zip-controls.
+        for (name, module) in [
+            ("desktop_reference", "desktop"),
+            ("mobile_reference", "mobile"),
+            ("reference_zip", "actual_zip"),
+        ] {
+            fs::write(
+                output.join(format!("{name}.rs")),
+                format!("pub use crate::{module}::*;"),
+            )
+            .unwrap();
+        }
+    }
+    for (name, root, mobile) in layouts {
         let ui = root.join(if mobile {
             "android/ui/app.slint"
         } else {
@@ -28,7 +50,7 @@ fn main() {
     }
     // Verify the new reference controls independently of production transport
     // additions and previous device-specific UI repairs.
-    for (name, root) in [("actual_zip", &client), ("reference_zip", &reference)] {
+    for (name, root) in controls {
         let root = root.to_string_lossy().replace('\\', "/");
         let source = format!(
             r#"

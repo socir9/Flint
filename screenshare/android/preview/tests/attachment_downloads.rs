@@ -7,7 +7,7 @@ use slint::{
     ModelRc, VecModel,
 };
 use std::{cell::RefCell, rc::Rc};
-slint::include_modules!();
+use flint_mobile_layout_check::ui::*;
 #[path = "../../src/mobile_downloads.rs"]
 mod mobile_downloads;
 

@@ -4,23 +4,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-  schedule:
-    # Weekly Rust scan with the reviewed low-risk exclusions.
-    - cron: '17 3 * * 1'
-    # Monthly full Rust scan without path restrictions.
-    - cron: '43 4 1 * *'
+  # Rust schedules and manual scans live in rust-codeql-trial.yml.
   workflow_dispatch:
-    inputs:
-      mode:
-        description: Scan to run
-        type: choice
-        required: true
-        default: fast
-        options:
-          - fast
-          - rust-weekly
-          - rust-full
-          - all-full
 permissions:
   actions: read
   contents: read
@@ -29,10 +14,6 @@ permissions:
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
-    if: >-
-      github.event_name == 'push' || github.event_name == 'pull_request' ||
-      (github.event_name == 'workflow_dispatch' &&
-      (inputs.mode == 'fast' || inputs.mode == 'all-full'))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     concurrency:
@@ -80,109 +61,3 @@ jobs:
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           category: /language:${{ matrix.language }}
-
-  # Categories are distinct per scan level. A weekly run that does not see a
-  # file can therefore never mark a full-scan alert as fixed, and GitHub keeps
-  # both analysis origins on the alert instead of closing one of them.
-  # Both Rust scans share one host service. Budget 40 GiB for CodeQL
-  # within its 48 GiB cgroup. The action passes init limits to analyze.
-  # Actions compares strings case-insensitively, so check the exact ref
-  # in the shell before checkout as well.
-  analyze-rust-weekly:
-    name: Analyze (rust, weekly)
-    if: >-
-      github.repository == 'socir9/Flint' && github.ref == 'refs/heads/main' &&
-      ((github.event_name == 'schedule' && github.event.schedule == '17 3 * * 1') ||
-       (github.event_name == 'workflow_dispatch' && inputs.mode == 'rust-weekly'))
-    runs-on: [self-hosted, linux, x64, codeql-rust, technolutions]
-    timeout-minutes: 360
-    concurrency:
-      group: codeql-rust
-      cancel-in-progress: false
-    steps:
-      - name: Require exact main ref
-        run: test "$GITHUB_REF" = refs/heads/main
-      - name: Checkout repository
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
-        with:
-          persist-credentials: false
-      - name: Runner hardware information
-        run: |
-          lscpu | sed -n '1,16p'
-          free -h
-          df -h /
-          nproc
-          echo "runner_image=${ImageOS:-unknown} ${ImageVersion:-unknown}"
-      - name: Initialize CodeQL
-        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
-        with:
-          languages: rust
-          build-mode: none
-          threads: 20
-          ram: 40960
-          config-file: ./.github/codeql/rust-weekly.yml
-          dependency-caching: "true"
-      - name: CodeQL toolchain information
-        run: |
-          ql="$(find "$RUNNER_TOOL_CACHE/CodeQL" -type f -name codeql 2>/dev/null | sort | tail -1)"
-          if [ -n "$ql" ]; then
-            "$ql" version
-            extractor="$("$ql" resolve extractor --language=rust 2>/dev/null || true)"
-            if [ -n "$extractor" ] && [ -f "$extractor/codeql-extractor.yml" ]; then
-              sed -n '1,12p' "$extractor/codeql-extractor.yml"
-            fi
-          fi
-      - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
-        with:
-          category: /language:rust/weekly
-
-  analyze-rust-full:
-    name: Analyze (rust, full)
-    if: >-
-      github.repository == 'socir9/Flint' && github.ref == 'refs/heads/main' &&
-      ((github.event_name == 'schedule' && github.event.schedule == '43 4 1 * *') ||
-       (github.event_name == 'workflow_dispatch' &&
-        (inputs.mode == 'rust-full' || inputs.mode == 'all-full')))
-    runs-on: [self-hosted, linux, x64, codeql-rust, technolutions]
-    timeout-minutes: 720
-    concurrency:
-      group: codeql-rust
-      cancel-in-progress: false
-    steps:
-      - name: Require exact main ref
-        run: test "$GITHUB_REF" = refs/heads/main
-      - name: Checkout repository
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
-        with:
-          persist-credentials: false
-      - name: Runner hardware information
-        run: |
-          lscpu | sed -n '1,16p'
-          free -h
-          df -h /
-          nproc
-          echo "runner_image=${ImageOS:-unknown} ${ImageVersion:-unknown}"
-      - name: Initialize CodeQL
-        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
-        with:
-          languages: rust
-          build-mode: none
-          threads: 20
-          ram: 40960
-          dependency-caching: "true"
-      - name: CodeQL toolchain information
-        run: |
-          ql="$(find "$RUNNER_TOOL_CACHE/CodeQL" -type f -name codeql 2>/dev/null | sort | tail -1)"
-          if [ -n "$ql" ]; then
-            "$ql" version
-            extractor="$("$ql" resolve extractor --language=rust 2>/dev/null || true)"
-            if [ -n "$extractor" ] && [ -f "$extractor/codeql-extractor.yml" ]; then
-              sed -n '1,12p' "$extractor/codeql-extractor.yml"
-            fi
-          fi
-      - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
-        with:
-          category: /language:rust/full
-

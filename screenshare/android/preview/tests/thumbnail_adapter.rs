@@ -1,7 +1,7 @@
 //! Compiles the real mobile adapter against real Android Slint; JNI is a local
 //! synthetic boundary. This does not establish Android codec/device acceptance.
 extern crate self as screenshare;
-slint::include_modules!();
+use flint_mobile_layout_check::ui::*;
 #[path = "../../../src/media_types.rs"]
 pub mod media_types;
 #[path = "../../../src/thumbnail.rs"]

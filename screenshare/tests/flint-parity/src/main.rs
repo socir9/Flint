@@ -183,6 +183,11 @@ fn compare(
     println!("PASS {label}: {} identical pixels", actual.len());
 }
 fn main() {
+    assert_eq!(
+        env!("FLINT_PARITY_EXTRACT_ONLY"),
+        "false",
+        "CodeQL-only build cannot compare UI without the external reference archive"
+    );
     if std::env::args().any(|arg| arg == "--zip-controls") {
         zip_controls();
         return;

@@ -6,7 +6,7 @@ use slint::{
     ComponentHandle,
 };
 use std::{cell::Cell, rc::Rc, time::Duration};
-slint::include_modules!();
+use flint_mobile_layout_check::ui::*;
 struct Headless(Rc<MinimalSoftwareWindow>, Rc<Cell<Duration>>);
 #[path = "../../src/attachment_actions.rs"]
 mod attachment_actions;
