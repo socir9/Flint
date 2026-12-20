@@ -24,7 +24,7 @@ use std::{
     time::{Duration, Instant},
 };
 use uuid::Uuid;
-slint::include_modules!();
+use screenshare::ui::*;
 #[cfg(all(test, not(target_os = "android")))]
 #[path = "../android/src/mobile_downloads.rs"]
 mod android_downloads;

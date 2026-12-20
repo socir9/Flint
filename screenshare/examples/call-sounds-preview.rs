@@ -12,7 +12,7 @@ use std::{
     rc::Rc,
     time::{Duration, Instant},
 };
-slint::include_modules!();
+use screenshare::ui::*;
 #[path = "../src/call_sounds.rs"]
 mod call_sounds;
 #[path = "../src/chat.rs"]

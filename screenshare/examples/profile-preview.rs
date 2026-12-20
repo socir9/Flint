@@ -10,7 +10,7 @@ use slint::{
     ComponentHandle,
 };
 use std::{path::PathBuf, rc::Rc};
-slint::include_modules!();
+use screenshare::ui::*;
 #[path = "../src/profile.rs"]
 pub mod profile;
 fn config_dir() -> PathBuf {

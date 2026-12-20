@@ -7,7 +7,7 @@ use slint::{
     ComponentHandle, Model, ModelRc, VecModel,
 };
 use std::{cell::{Cell, RefCell}, rc::Rc};
-slint::include_modules!();
+use screenshare::ui::*;
 #[path = "../src/chat/history_window.rs"]
 mod history_window;
 #[path = "../src/message_selection.rs"]

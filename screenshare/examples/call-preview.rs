@@ -10,7 +10,7 @@ use slint::{
     ComponentHandle, Model,
 };
 use std::{cell::RefCell, rc::Rc};
-slint::include_modules!();
+use screenshare::ui::*;
 #[path = "../src/chat.rs"]
 pub mod chat;
 struct Headless(Rc<MinimalSoftwareWindow>, Rc<RefCell<String>>);

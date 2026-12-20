@@ -17,7 +17,7 @@ use std::{
     time::{Duration, Instant},
 };
 #[cfg(unix)]
-slint::include_modules!();
+use screenshare::ui::*;
 #[cfg(unix)]
 #[path = "../src/call_sounds.rs"]
 pub mod call_sounds;

@@ -3,7 +3,7 @@
 use slint::ComponentHandle;
 use std::{collections::HashMap, path::PathBuf};
 
-slint::include_modules!();
+use screenshare::ui::*;
 
 mod backend;
 mod call_video;

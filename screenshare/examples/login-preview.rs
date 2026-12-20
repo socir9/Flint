@@ -14,7 +14,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-slint::include_modules!();
+use screenshare::ui::*;
 #[path = "../src/login.rs"]
 pub mod login;
 #[path = "../src/profile.rs"]

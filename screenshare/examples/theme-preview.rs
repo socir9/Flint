@@ -1,6 +1,6 @@
 //! Exercises the real editor callbacks and writes Qt screenshots without changing user preferences.
 use slint::{ComponentHandle, Model};
-slint::include_modules!();
+use screenshare::ui::*;
 #[path = "support/outputs.rs"]
 mod outputs;
 #[path = "../src/theme_maker.rs"]

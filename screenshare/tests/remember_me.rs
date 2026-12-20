@@ -3,7 +3,7 @@
 use slint::{platform::{software_renderer::{MinimalSoftwareWindow, RepaintBufferType}, Platform, WindowAdapter}};
 use screenshare::network::vault::{SecretStore, SystemVault};
 use std::{rc::Rc, sync::{Arc, atomic::{AtomicBool, Ordering}}, time::{Duration, Instant}};
-slint::include_modules!();
+use screenshare::ui::*;
 #[allow(dead_code)]
 #[path = "../src/login.rs"]
 mod login;

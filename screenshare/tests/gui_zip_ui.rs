@@ -7,7 +7,7 @@ use slint::{
     ComponentHandle, ModelRc, VecModel,
 };
 use std::rc::Rc;
-slint::include_modules!();
+use screenshare::ui::*;
 #[path = "../src/appearance.rs"]
 mod appearance;
 #[path = "../src/sidebar_image.rs"]

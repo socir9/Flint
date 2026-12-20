@@ -7,7 +7,7 @@ use slint::{
     ComponentHandle,
 };
 use std::{cell::Cell, rc::Rc};
-slint::include_modules!();
+use screenshare::ui::*;
 
 struct Headless(Rc<MinimalSoftwareWindow>);
 impl Platform for Headless {

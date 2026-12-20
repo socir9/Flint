@@ -16,7 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-slint::include_modules!();
+use screenshare::ui::*;
 
 #[cfg(not(flint_history_baseline))]
 #[path = "../src/chat/history_window.rs"]

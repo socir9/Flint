@@ -6,7 +6,7 @@ use slint::{
     ComponentHandle, Model, ModelRc, VecModel,
 };
 use std::rc::Rc;
-slint::include_modules!();
+use screenshare::ui::*;
 #[path = "../src/chat.rs"]
 pub mod chat;
 #[path = "../src/process.rs"]
