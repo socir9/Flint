@@ -1980,6 +1980,10 @@ impl Hub {
         let locally_allowed =
             current_id.is_some() && *self.allowed_call.lock().unwrap() == current_id;
         if accepted && locally_allowed && self.rtc().is_none() {
+            self.join_call_media(epoch, conversation, incoming_id);
+        }
+    }
+    fn join_call_media(self: &Arc<Self>, epoch: u64, conversation: Uuid, call_id: Uuid) {
             let stop = MediaJoin::new();
             let mut joining = self.media_join.lock().unwrap();
             if joining.is_some() {
@@ -2096,8 +2100,8 @@ impl Hub {
                         crate::diagnostics::record("media_session_failed", &[]);
                         let mut call = hub.call.lock().unwrap();
                         let mut allowed = hub.allowed_call.lock().unwrap();
-                        if call.as_ref().is_some_and(|c| c.id == incoming_id)
-                            && *allowed == Some(incoming_id)
+                        if call.as_ref().is_some_and(|c| c.id == call_id)
+                            && *allowed == Some(call_id)
                         {
                             let mut joining = hub.media_join.lock().unwrap();
                             if !joining.as_ref().is_some_and(|join| join.same(&stop)) {
@@ -2118,7 +2122,7 @@ impl Hub {
                                     error,
                                 },
                             );
-                            hub.dispatch_end_call(epoch, conversation, incoming_id);
+                            hub.dispatch_end_call(epoch, conversation, call_id);
                         }
                     }
                     Err(_) => {}
@@ -2127,7 +2131,6 @@ impl Hub {
                     MediaJoin::clear_if_current(&mut hub.media_join.lock().unwrap(), &stop);
                 }
             });
-        }
     }
     async fn execute(self: &Arc<Self>, epoch: u64, command: Command) -> Result<(), String> {
         let api = match &command {
@@ -3677,6 +3680,24 @@ impl ChatBackend for ChatAdapter {
     }
     fn start_call(&mut self, contact: &str) -> Result<(), String> {
         let conversation = Uuid::parse_str(contact).map_err(|_| "Invalid call contact.")?;
+        // A call restored after a restart is still accepted by the server.
+        // Rejoin it instead of starting a new invitation, which the server
+        // rejects as busy while the restored call is active.
+        let resumed = self
+            .hub
+            .call
+            .lock()
+            .unwrap()
+            .as_ref()
+            .filter(|c| c.conversation == conversation && c.state == "accepted")
+            .map(|c| c.id);
+        if let Some(call_id) = resumed {
+            *self.hub.allowed_call.lock().unwrap() = Some(call_id);
+            if self.hub.rtc().is_none() {
+                self.hub.join_call_media(self.hub.api.epoch(), conversation, call_id);
+            }
+            return Ok(());
+        }
         let (call_id, action) = self
             .hub
             .call
@@ -4180,6 +4201,56 @@ mod tests {
             grant_release.notify_one();
             tokio::time::timeout(Duration::from_secs(3),async{while hub.call.lock().unwrap().is_some(){tokio::time::sleep(Duration::from_millis(10)).await;}}).await.unwrap();
             assert!(hub.allowed_call.lock().unwrap().is_none());assert!(hub.events.lock().unwrap().iter().any(|(_,e)|matches!(e,ChatEvent::CallFailed{..})));server.abort();
+        });
+    }
+    #[test]
+    fn restored_accepted_call_rejoins_instead_of_starting_busy_invitation() {
+        use axum::{routing::post, Json, Router};
+        let directory = tempfile::tempdir().unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let hub = fixture_hub(
+            directory.path().into(),
+            &format!("http://{}/api/v1/", listener.local_addr().unwrap()),
+        );
+        let call_id = Uuid::new_v4();
+        let conversation = Uuid::new_v4();
+        // Restored from the server after a restart: accepted, without local intent.
+        *hub.call.lock().unwrap() = Some(CallState { conversation, id: call_id, state: "accepted".into(), started: Instant::now() });
+        let runtime = hub.runtime.clone();
+        runtime.block_on(async {
+            let token_requested = Arc::new(AtomicBool::new(false));
+            let seen = token_requested.clone();
+            let invitations = Arc::new(AtomicUsize::new(0));
+            let count = invitations.clone();
+            let app = Router::new()
+                .route("/api/v1/media/token", post(move |Json(body): Json<Value>| {
+                    let seen = seen.clone();
+                    async move {
+                        assert_eq!(body["resource_type"], "direct_call");
+                        assert_eq!(body["resource_id"], conversation.to_string());
+                        seen.store(true, Ordering::Release);
+                        (axum::http::StatusCode::FORBIDDEN, Json(json!({"error": {"code": "fixture_denied", "message": "No physical audio in this signaling test"}})))
+                    }
+                }))
+                .route("/api/v1/media/direct-calls/{id}", post(move |Json(body): Json<Value>| {
+                    let count = count.clone();
+                    async move {
+                        if body["action"] == "start" || body["action"] == "accept" {
+                            count.fetch_add(1, Ordering::AcqRel);
+                        }
+                        Json(json!({"conversation_id": conversation, "call_id": body["call_id"], "caller_id": Uuid::nil(), "state": "ended", "expires_at": "2099-01-01T00:00:00Z"}))
+                    }
+                }));
+            let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+            let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap(); });
+            let mut adapter = ChatAdapter::new(hub.clone());
+            adapter.start_call(&conversation.to_string()).unwrap();
+            tokio::time::timeout(Duration::from_secs(8), async {
+                while !token_requested.load(Ordering::Acquire) { tokio::time::sleep(Duration::from_millis(10)).await; }
+            }).await.unwrap();
+            assert_eq!(invitations.load(Ordering::Acquire), 0, "a restored accepted call must be rejoined, not started again");
+            server.abort();
         });
     }
     #[test]
