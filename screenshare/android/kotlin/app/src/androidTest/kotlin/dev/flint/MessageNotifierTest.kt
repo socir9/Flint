@@ -20,17 +20,21 @@ class MessageNotifierTest {
         val manager = context.getSystemService(NotificationManager::class.java)
         val conversation = "test-dm"
         try {
-            notifier.show(conversation, "Test sender")
+            notifier.show(conversation, "Test sender", "current", "Private text")
             await { manager.activeNotifications.any { it.tag == conversation } }
             val posted = manager.activeNotifications.single { it.tag == conversation }.notification
             assertEquals(Notification.CATEGORY_MESSAGE, posted.category)
             assertEquals(Notification.VISIBILITY_PRIVATE, posted.visibility)
             assertEquals("Test sender", posted.extras.getCharSequence(Notification.EXTRA_TITLE))
             assertEquals("Flint", posted.publicVersion.extras.getCharSequence(Notification.EXTRA_TITLE))
+            assertEquals("Private text", posted.extras.getCharSequence(Notification.EXTRA_TEXT))
+            assertEquals("New message", posted.publicVersion.extras.getCharSequence(Notification.EXTRA_TEXT))
             assertNotNull(posted.contentIntent)
-            notifier.cancel(conversation)
+            notifier.removeDeleted(setOf("older"))
+            assertTrue(manager.activeNotifications.any { it.tag == conversation })
+            MessageNotifier(context).removeDeleted(setOf("current"))
             await { manager.activeNotifications.none { it.tag == conversation } }
-            notifier.show(conversation, "Test sender")
+            notifier.show(conversation, "Test sender", "current", "Private text")
             await { manager.activeNotifications.any { it.tag == conversation } }
             // A new instance has no in-memory record of the posted messages.
             MessageNotifier(context).clear()

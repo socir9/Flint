@@ -2,9 +2,6 @@
 use super::*;
 impl ChatController {
     pub(super) fn quote_label(&self, id: i32) -> String {
-        if self.hidden_messages.contains(&(self.active.clone(), id)) {
-            return "Message unavailable".into();
-        }
         self.backend
             .messages(&self.active)
             .iter()

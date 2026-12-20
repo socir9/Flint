@@ -1054,7 +1054,7 @@ fn meetings_call_link_follows_the_peer_even_in_another_chat() {
 }
 
 #[test]
-fn received_file_has_distinct_local_and_confirmed_shared_delete_actions() {
+fn received_file_has_one_confirmed_delete_and_dismissal_clears_pointer_focus() {
     use slint::platform::PointerEventButton;
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     let clock = Rc::new(Cell::new(1000));
@@ -1071,11 +1071,8 @@ fn received_file_has_distinct_local_and_confirmed_shared_delete_actions() {
         id: 17, author: "Mika".into(), attachment: "photo.png".into(),
         attachment_kind: "image".into(), ..Default::default()
     }])));
-    let hidden = Rc::new(Cell::new(0));
     let deleted = Rc::new(Cell::new(0));
-    let local = hidden.clone();
     let shared = deleted.clone();
-    app.on_chat_hide_message(move |id| local.set(id));
     app.on_chat_delete_message(move |id| shared.set(id));
     app.show().unwrap();
     let draw = || {
@@ -1105,21 +1102,28 @@ fn received_file_has_distinct_local_and_confirmed_shared_delete_actions() {
     };
     draw();
     let menu = || click(1062., 132.);
+    let menu_pixels = || {
+        let mut pixels = vec![slint::Rgb8Pixel::default(); 1100 * 740];
+        window.request_redraw();
+        window.draw_if_needed(|renderer| { renderer.render(&mut pixels, 1100); });
+        (117..148).flat_map(|y| pixels[y * 1100 + 1045..y * 1100 + 1080].to_vec()).collect::<Vec<_>>()
+    };
+    let before = menu_pixels();
+    menu();
+    click(750., 550.); // Dismiss by clicking outside and moving off the row.
+    assert!(before == menu_pixels(), "pointer dismissal left a focus ring");
     menu();
     click(978., 354.);
-    assert_eq!(hidden.get(), 17);
     assert_eq!(deleted.get(), 0);
-    menu();
-    click(978., 398.);
     click(572., 416.); // Cancel
     assert_eq!(deleted.get(), 0);
     menu();
-    click(978., 398.);
+    click(978., 354.);
     assert_eq!(deleted.get(), 0);
     click(732., 416.); // Confirm
     assert_eq!(deleted.replace(0), 17);
     menu();
-    click(978., 398.);
+    click(978., 354.);
     app.set_chat_active_id("two".into());
     draw();
     click(732., 416.);

@@ -305,6 +305,21 @@ private fun MessageRow(
     }
     var options by remember { mutableStateOf(false) }
     var choosingReaction by remember { mutableStateOf(false) }
+    val showOptions = { choosingReaction = false; options = true }
+    var confirmingDelete by remember(message.id, model.state.value.active?.id) { mutableStateOf(false) }
+    if (confirmingDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmingDelete = false },
+            title = { Text("Delete for everyone?") },
+            text = { Text("This removes the message and all its attachments from both sides of the chat.") },
+            dismissButton = { TextButton({ confirmingDelete = false }) { Text("Cancel") } },
+            confirmButton = {
+                TextButton({ confirmingDelete = false; model.delete(message) }) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        )
+    }
     var drag by remember { mutableFloatStateOf(0f) }
     val returned = remember { Animatable(0f) }
     val threshold = with(LocalDensity.current) { 30.dp.toPx() }
@@ -353,7 +368,7 @@ private fun MessageRow(
                     .then(if (outline.alpha > 0) Modifier.border(2.dp, outline, shape) else Modifier)
                     .then(if (highlighted) Modifier.semantics { stateDescription = "Highlighted message" } else Modifier)
                     .combinedClickable(onClick = clearHighlight,
-                        onLongClick = { choosingReaction = false; options = true },
+                        onLongClick = showOptions,
                         onLongClickLabel = "Message options")
                     .padding(horizontal = if (mediaOnly) 0.dp else 12.dp, vertical = if (mediaOnly) 0.dp else 7.dp)
             ) {
@@ -365,7 +380,7 @@ private fun MessageRow(
                 }
                 if (mediaOnly) {
                     Box {
-                        InlineChatAttachment(message.attachments.first(), model, audio, bubbleWidth, palette, clearHighlight)
+                        InlineChatAttachment(message.attachments.first(), model, audio, bubbleWidth, palette, clearHighlight, showOptions)
                         Text(time, Modifier.align(Alignment.BottomEnd).padding(4.dp)
                             .background(palette.field.copy(alpha = 0.9f), CircleShape).padding(horizontal = 6.dp, vertical = 2.dp),
                             fontSize = 12.sp, color = palette.muted)
@@ -381,7 +396,7 @@ private fun MessageRow(
                     if (message.body.isNotBlank()) MessageBody(message.body, background, palette.foreground,
                         Modifier.padding(bottom = 4.dp))
                     message.attachments.forEach {
-                        InlineChatAttachment(it, model, audio, (bubbleWidth - 24.dp).coerceAtLeast(1.dp), palette, clearHighlight)
+                        InlineChatAttachment(it, model, audio, (bubbleWidth - 24.dp).coerceAtLeast(1.dp), palette, clearHighlight, showOptions)
                     }
                     Text(time, Modifier.align(Alignment.End), color = palette.muted, fontSize = 12.sp)
                 }
@@ -416,7 +431,7 @@ private fun MessageRow(
                 expanded = options, choosingReaction = choosingReaction, dismiss = { options = false },
                 mine = mine, pinned = message.pinned, palette = palette, onReply = { model.reply(message) },
                 onChooseReaction = chooseReaction, onReact = { model.react(message, it) },
-                onPin = { model.pin(message) }, onEdit = { model.edit(message) }, onDelete = { model.delete(message) }
+                onPin = { model.pin(message) }, onEdit = { model.edit(message) }, onDelete = { confirmingDelete = true }
             )
         }
     }
@@ -472,14 +487,16 @@ private fun ReplyThumbnail(media: Attachment, model: FlintModel, palette: ChatPa
 }
 
 @Composable
-internal fun ChatVideoPreview(thumbnail: Bitmap?, name: String, maxWidth: Dp, palette: ChatPalette, play: () -> Unit) {
+internal fun ChatVideoPreview(thumbnail: Bitmap?, name: String, maxWidth: Dp, palette: ChatPalette,
+    showOptions: (() -> Unit)? = null, play: () -> Unit) {
     // The decoded frame already includes Android's rotation transform.
     val frame = if (thumbnail != null) {
         val ratio = thumbnail.width.toFloat() / thumbnail.height
         Modifier.width(minOf(maxWidth, 384.dp * ratio)).aspectRatio(ratio)
     } else Modifier.width(maxWidth).height(144.dp)
     Box(frame.clip(RoundedCornerShape(8.dp)).background(palette.field)
-        .clickable(onClickLabel = "Play video", onClick = play), contentAlignment = Alignment.Center) {
+        .combinedClickable(onClickLabel = "Play video", onClick = play,
+            onLongClickLabel = "Message options", onLongClick = showOptions), contentAlignment = Alignment.Center) {
         if (thumbnail != null) Image(thumbnail.asImageBitmap(), "Preview of $name", Modifier.fillMaxSize(),
             contentScale = ContentScale.Fit, filterQuality = FilterQuality.High)
         Box(Modifier.size(42.dp).background(Color.Black.copy(alpha = 0.62f), CircleShape),
@@ -494,7 +511,7 @@ internal fun ChatVideoPreview(thumbnail: Bitmap?, name: String, maxWidth: Dp, pa
 @Composable
 private fun InlineChatAttachment(
     file: Attachment, model: FlintModel, audio: ChatAudioPlayer, maxWidth: Dp, palette: ChatPalette,
-    onInteract: () -> Unit
+    onInteract: () -> Unit, showOptions: () -> Unit
 ) {
     if (file.audio) {
         InlineAudio(file, audio, palette, Modifier.width(minOf(252.dp, maxWidth)), onInteract) {
@@ -507,22 +524,25 @@ private fun InlineChatAttachment(
         produceState<Bitmap?>(null) { value = model.attachmentPreview(file, pixels) }
     }
     val thumbnail = bitmap
+    val open = { onInteract(); model.open(file) }
+    val actions = Modifier.combinedClickable(onClickLabel = if (file.image) "Open photo" else "Open file",
+        onClick = open, onLongClickLabel = "Message options", onLongClick = showOptions)
     if (file.video) {
-        ChatVideoPreview(thumbnail, file.name, maxWidth, palette) { onInteract(); model.open(file) }
+        ChatVideoPreview(thumbnail, file.name, maxWidth, palette, showOptions, open)
     } else if (thumbnail != null) {
         val ratio = thumbnail.width.toFloat() / thumbnail.height.coerceAtLeast(1)
         val width = minOf(maxWidth, maxOf(112.dp, 280.dp * ratio))
         Image(thumbnail.asImageBitmap(), file.name, Modifier.width(width).height((width / ratio).coerceIn(56.dp, 280.dp))
-            .clickable { onInteract(); model.open(file) }, contentScale = ContentScale.Fit, filterQuality = FilterQuality.High)
+            .then(actions), contentScale = ContentScale.Fit, filterQuality = FilterQuality.High)
     } else if (file.image) {
         Box(Modifier.width(maxWidth).heightIn(min = 64.dp).aspectRatio(16f / 9f)
             .clip(RoundedCornerShape(8.dp)).background(palette.field)
-            .clickable(onClickLabel = "Open photo") { onInteract(); model.open(file) }, contentAlignment = Alignment.Center) {
+            .then(actions), contentAlignment = Alignment.Center) {
             FlintIcon(R.drawable.flint_picture, "Photo attachment", Modifier.size(26.dp), palette.muted)
         }
     } else {
         Row(Modifier.widthIn(max = maxWidth).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f, fill = false).clip(RoundedCornerShape(8.dp)).clickable { onInteract(); model.open(file) }
+            Row(Modifier.weight(1f, fill = false).clip(RoundedCornerShape(8.dp)).then(actions)
                 .padding(start = 9.dp, end = 5.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FlintIcon(if (file.playable) R.drawable.flint_play else R.drawable.flint_file,
@@ -812,7 +832,8 @@ internal fun MediaViewer(media: MediaFile, model: FlintModel) {
                             val edge = with(LocalDensity.current) { maxOf(maxWidth, maxHeight).roundToPx().coerceIn(1, 2560) }
                             val image by produceState<Bitmap?>(null, media.file, edge) {
                                 value = withContext(Dispatchers.IO) {
-                                    try { decodePhoto(media.file, edge) } catch (_: java.io.IOException) { null }
+                                    try { decodePhoto(media.file, edge, requireWebp = media.attachment.genericWebp) }
+                                    catch (_: java.io.IOException) { null }
                                 }
                             }
                             image?.let { ZoomablePhoto(it, media.attachment.name) }

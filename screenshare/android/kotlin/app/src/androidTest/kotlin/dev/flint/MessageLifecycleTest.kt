@@ -52,9 +52,9 @@ class MessageLifecycleTest {
             server.enqueue(reply("""{"id":"me"}"""))
             server.enqueue(login())
             server.enqueue(reply("""{"id":"me"}"""))
-            server.enqueue(reply("""{"items":[{"id":"cold","last_activity_at":"$now"}]}"""))
+            server.enqueue(reply("""{"items":[{"id":"cold","last_activity_at":"$now","participants":[{"id":"peer","display_name":"Alex"}]}]}"""))
             server.enqueue(reply("""{"unread_count":1}"""))
-            server.enqueue(reply("""{"items":[{"id":"cold-id","author_id":"peer","created_at":"$now"}]}"""))
+            server.enqueue(reply("""{"items":[{"id":"cold-id","content":"While away","author_id":"peer","created_at":"$now"}]}"""))
             try {
                 val user = api.signIn("fixture", "fixture-only", true, false)
                 assertTrue("fixture session saved", session.read().isNotBlank())
@@ -74,6 +74,9 @@ class MessageLifecycleTest {
                 withTimeout(8_000) {
                     while (manager.activeNotifications.none { it.tag == "cold" }) delay(50)
                 }
+                val cold = manager.activeNotifications.single { it.tag == "cold" }.notification
+                assertEquals("While away", cold.extras.getString(android.app.Notification.EXTRA_TEXT))
+                assertEquals("Alex", cold.extras.getString(android.app.Notification.EXTRA_TITLE))
                 assertFalse(manager.activeNotifications.any { it.id == 1803 })
             } finally {
                 withContext(Dispatchers.Main) { MessageChecks.cancel(context) }
@@ -140,12 +143,21 @@ class MessageLifecycleTest {
                 fun scheduled() = scheduler.getPendingJob(MessageChecks.JOB)
                 fun noServiceNotice() = assertFalse(manager.activeNotifications.any { it.id == 1803 })
                 assertTrue(model.backgroundMessages)
+                assertFalse(model.keepChatConnected)
                 assertNotNull(scheduled())
                 assertFalse(scheduled()!!.isPersisted)
                 withContext(Dispatchers.Main) { model.syncBackgroundMessages() }
                 instrumentation.waitForIdleSync()
                 noServiceNotice()
+                withContext(Dispatchers.Main) { model.setKeepChatConnected(true) }
+                withTimeout(15_000) {
+                    while (manager.activeNotifications.none { it.id == MessageConnectionService.ID }) delay(50)
+                }
                 withContext(Dispatchers.Main) { model.setBackgroundMessages(false) }
+                withTimeout(8_000) {
+                    while (manager.activeNotifications.any { it.id == MessageConnectionService.ID }) delay(50)
+                }
+                withContext(Dispatchers.Main) { model.setKeepChatConnected(false) }
                 assertNull(scheduled())
                 withContext(Dispatchers.Main) { model.setBackgroundMessages(true) }
                 assertNotNull(scheduled())
@@ -158,7 +170,7 @@ class MessageLifecycleTest {
                 val now = Instant.now()
                 assertTrue(websocket.send("""
                     {"type":"message.created","sequence":1,"occurred_at":"$now","data":{"message":{
-                    "id":"test-message","author_id":"peer","direct_conversation_id":"test-chat","created_at":"$now"}}}
+                    "id":"test-message","content":"Hello there","author_id":"peer","direct_conversation_id":"test-chat","created_at":"$now"}}}
                 """.trimIndent()))
                 val posted = withTimeout(12_000) {
                     var item = manager.activeNotifications.firstOrNull { it.tag == "test-chat" }
@@ -168,6 +180,7 @@ class MessageLifecycleTest {
                     }
                     item.notification
                 }
+                assertEquals("Hello there", posted.extras.getString(android.app.Notification.EXTRA_TEXT))
                 val channel = manager.getNotificationChannel(posted.channelId)
                 assertEquals(oldChannel?.importance ?: NotificationManager.IMPORTANCE_HIGH, channel.importance)
                 // Force the actual Android job to recover an unread chat with no WebSocket event.
@@ -189,6 +202,7 @@ class MessageLifecycleTest {
                 noServiceNotice()
             } finally {
                 withContext(Dispatchers.Main) {
+                    model.setKeepChatConnected(false)
                     if (model.state.value.user != null) model.signOut()
                     activity.finishAndRemoveTask()
                 }

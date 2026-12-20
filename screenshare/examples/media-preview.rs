@@ -303,11 +303,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "video"
         );
     }
-    let messages: Vec<_> = app.get_chat_messages().iter().collect();
-    assert!(messages
-        .iter()
-        .filter(|m| m.id == 100 || m.id == 101)
-        .all(|m| m.attachment_preview.size().width > 0));
+    // Let both thumbnails determine the row heights before targeting inline controls.
+    app.set_chat_status("".into());
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while app.get_chat_messages().iter().filter(|m| {
+        matches!(m.id, 100 | 101) && m.attachment_preview.size().width > 0
+    }).count() != 2 {
+        assert!(Instant::now() < deadline, "timed out waiting for media previews");
+        pump(50);
+    }
+    app.set_chat_scroll_revision(app.get_chat_scroll_revision() + 1);
+    pump(250);
     app.invoke_chat_open_media("/tmp/flint-media-test.png".into());
     loaded(&app);
     assert_eq!(app.get_media_kind(), "image");
@@ -319,7 +325,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     assert!(!app.get_media_open());
     render(&window, "/tmp/flint-media-attachments.ppm");
-    click(&app, 450.0, 270.0);
+    click(&app, 460.0, 471.0);
     assert!(app.get_media_open());
     loaded(&app);
     assert!(app.get_media_duration() >= 2.9);
@@ -336,7 +342,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     pump(250);
     assert!((app.get_media_position() - 1.5).abs() < 0.05);
     render(&window, "/tmp/flint-media-video.ppm");
-    click(&app, 580.0, 390.0);
+    click(&app, 583.0, 533.0);
     assert!(app.get_media_fullscreen());
     render(&window, "/tmp/flint-media-video-fullscreen.ppm");
     app.window()
@@ -352,7 +358,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     pump(100);
     assert!(!app.get_media_playing());
     render(&window, "/tmp/flint-media-attachments.ppm");
-    click(&app, 342.0, 513.0);
+    click(&app, 340.0, 601.0);
     assert!(app.get_media_open());
     loaded(&app);
     pump(100);
@@ -363,14 +369,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "/tmp/flint-media-test.wav"
     );
     render(&window, "/tmp/flint-media-audio.ppm");
-    click(&app, 342.0, 513.0);
+    click(&app, 340.0, 601.0);
     pump(100);
     assert!(!app.get_media_playing());
     let paused = app.get_media_position();
     pump(150);
     assert!((app.get_media_position() - paused).abs() < 0.1);
     render(&window, "/tmp/flint-media-audio-paused.ppm");
-    click(&app, 342.0, 513.0);
+    click(&app, 340.0, 601.0);
     pump(100);
     assert!(app.get_media_playing());
     // The composer remains reachable while audio plays; no modal covers chat.
@@ -380,10 +386,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             text: "inline audio".into(),
         });
     assert_eq!(app.get_chat_draft(), "inline audio");
-    click(&app, 470.0, 525.0);
+    click(&app, 414.0, 613.0);
     pump(100);
     assert!((app.get_media_position() - 1.5).abs() < 0.3);
-    click(&app, 546.0, 553.0);
+    click(&app, 522.0, 613.0);
     pump(100);
     assert!(app.get_media_volume() > 40.0 && app.get_media_volume() < 70.0);
     app.invoke_media_seek(2.8);
@@ -409,7 +415,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     pump(100);
     app.invoke_chat_open_media("/tmp/flint-media-test.wav".into());
     loaded(&app);
-    app.invoke_chat_hide_message(102);
+    app.invoke_chat_delete_message(102);
     pump(100);
     assert!(!app.get_media_playing());
     assert!(app.global::<ChatAudio>().get_path().is_empty());

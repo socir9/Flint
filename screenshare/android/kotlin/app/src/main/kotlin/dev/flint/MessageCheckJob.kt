@@ -26,11 +26,7 @@ class MessageCheckJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         running = CoroutineScope(Dispatchers.Main).launch {
             try {
-                withTimeoutOrNull(60_000) { MessageChecks.check(applicationContext) }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                // Offline, expired session or locked keystore. Keep the last checkpoint.
+                MessageChecks.tryCheck(applicationContext)
             } finally {
                 if (isActive) jobFinished(params, false)
             }
@@ -68,6 +64,7 @@ internal object MessageChecks {
 
     fun detach(context: Context, api: OrbitApi) {
         if (live !== api) return
+        MessageConnectionService.stop(context)
         live = null
         visible = false
         generation++
@@ -75,6 +72,7 @@ internal object MessageChecks {
     }
 
     fun cancel(context: Context) {
+        MessageConnectionService.stop(context)
         generation++
         live = null
         context.getSystemService(JobScheduler::class.java).cancel(JOB)
@@ -110,6 +108,16 @@ internal object MessageChecks {
     }
 
     private fun instant(value: String) = runCatching { Instant.parse(value).toEpochMilli() }.getOrNull()
+
+    suspend fun tryCheck(context: Context) {
+        try {
+            withTimeoutOrNull(60_000) { check(context) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Offline, expired session or locked keystore. Keep the checkpoint for the next job.
+        }
+    }
 
     suspend fun check(context: Context) = checkLock.withLock { checkUnread(context) }
 
@@ -157,7 +165,10 @@ internal object MessageChecks {
                         if (!allowed()) return
                         if ((instant(sent) ?: 0) > maxOf(checkpoint, state.getLong("time:$id", 0)) &&
                             !alreadyAlerted(context, id, message)) {
-                            if (!notifier.show(id, null)) return
+                            val incoming = ChatMessage.from(latest)
+                            val sender = chat.items("participants").firstOrNull { it.string("id") == incoming.author }
+                                ?.let { Person.from(it).name }
+                            if (!notifier.show(id, sender, message, incoming.notificationPreview())) return
                             alerted(context, id, message, sent)
                         }
                     }

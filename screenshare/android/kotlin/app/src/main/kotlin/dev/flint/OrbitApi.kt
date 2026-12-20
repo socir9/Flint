@@ -61,7 +61,10 @@ internal data class Conversation(val id: String, val person: Person)
 internal data class Attachment(
     val id: String, val name: String, val type: String, val bytes: Long, val sha: String, val voiceDurationMs: Int? = null
 ) {
-    val image get() = type.startsWith("image/")
+    // Older servers store WebP as a generic download. The decoder still verifies the bytes.
+    val genericWebp get() = name.endsWith(".webp", ignoreCase = true) &&
+        (type.isBlank() || type.substringBefore(';').trim().equals("application/octet-stream", ignoreCase = true))
+    val image get() = type.startsWith("image/", ignoreCase = true) || genericWebp
     val legacyVoice get() = name.equals(LEGACY_VOICE_MESSAGE_NAME, ignoreCase = true) &&
         (type == "application/octet-stream" || type == "video/mp4" || type.startsWith("audio/"))
     val voiceMessage get() = voiceDurationMs != null || legacyVoice || name == VOICE_MESSAGE_NAME && type == VOICE_MIME
@@ -526,7 +529,8 @@ internal data class RealtimeEvent(
     val occurredAt: String = "",
     val createdAt: String = "",
     val readAt: String = "",
-    val expiresAt: String = ""
+    val expiresAt: String = "",
+    val preview: String = ""
 ) {
     companion object {
         fun from(event: JSONObject): RealtimeEvent? {
@@ -549,8 +553,12 @@ internal data class RealtimeEvent(
             )
             if (type == "message.created") {
                 val message = data.optJSONObject("message") ?: JSONObject()
+                // Incomplete snapshots must not break the socket or prevent history reconciliation.
+                val preview = runCatching { ChatMessage.from(message) }.getOrNull()
+                    ?.takeUnless { it.deleted }?.notificationPreview().orEmpty()
                 return RealtimeEvent(type, data.string("message_id").ifBlank { message.string("id") },
-                    message.string("direct_conversation_id"), message.string("author_id"), event.string("occurred_at"), message.string("created_at"))
+                    message.string("direct_conversation_id"), message.string("author_id"), event.string("occurred_at"),
+                    message.string("created_at"), preview = preview)
             }
             if (type.startsWith("message.") || type.startsWith("reaction.") || type.startsWith("call.") ||
                 type.startsWith("conversation.") || type.startsWith("friend.") || type == "user.profile_updated") {

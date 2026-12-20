@@ -2309,7 +2309,13 @@ impl Hub {
                 let _: Value = api
                     .mutate(Method::DELETE, &format!("messages/{id}"), None)
                     .await
-                    .map_err(|e| e.to_string())?;
+                    .map_err(|e| {
+                        if e.status == 403 && e.code == "message_delete_denied" {
+                            "The server denied deletion for both people. Check that the server supports deleting received messages.".to_owned()
+                        } else {
+                            e.to_string()
+                        }
+                    })?;
                 self.delete_message(epoch, id, Some(conversation))?;
             }
             Command::Read { conversation, id } => {
@@ -4377,12 +4383,37 @@ mod tests {
         assert!(adapter.delete(&Uuid::new_v4().to_string(), id).is_err());
         assert!(adapter.edit(&scope.to_string(), id, "edited").is_err());
         hub.runtime.block_on(async {
+            let deny = Arc::new(AtomicBool::new(true));
             let router = axum::Router::new().route(
                 &format!("/api/v1/messages/{remote_id}"),
-                axum::routing::delete(|| async { axum::http::StatusCode::NO_CONTENT }),
+                axum::routing::delete(move || {
+                    let denied = deny.swap(false, Ordering::SeqCst);
+                    async move {
+                        if denied {
+                            (axum::http::StatusCode::FORBIDDEN, r#"{"error":{"code":"message_delete_denied"}}"#)
+                        } else {
+                            (axum::http::StatusCode::NO_CONTENT, "")
+                        }
+                    }
+                }),
             );
             let listener = tokio::net::TcpListener::from_std(listener).unwrap();
             let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+            adapter.delete(&scope.to_string(), id).unwrap();
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    for event in adapter.poll_events() {
+                        if let ChatEvent::Failure(reason) = event {
+                            assert!(reason.contains("server denied deletion"));
+                            assert!(!reason.contains(&remote_id.to_string()));
+                            return;
+                        }
+                        adapter.apply_event(event).unwrap();
+                    }
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            }).await.unwrap();
+            assert_eq!(adapter.messages.len(), 1);
             adapter.delete(&scope.to_string(), id).unwrap();
             assert_eq!(adapter.messages.len(), 1);
             tokio::time::timeout(Duration::from_secs(5), async {

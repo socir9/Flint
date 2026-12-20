@@ -300,15 +300,29 @@ private fun PanelHeading(title: String, description: String) {
     Text(description, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
+private fun openAlertSettings(context: android.content.Context, channel: String?) {
+    val intent = android.content.Intent(if (channel != null)
+        android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
+        else android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+    if (channel != null) intent.putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, channel)
+    if (intent.resolveActivity(context.packageManager) != null) context.startActivity(intent)
+    else context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        android.net.Uri.parse("package:${context.packageName}")))
+}
+
 @Composable
 private fun MessageAlerts(model: FlintModel) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val manager = context.getSystemService(android.app.NotificationManager::class.java)
     var background by remember { mutableStateOf(model.backgroundMessages) }
+    var connected by remember { mutableStateOf(model.keepChatConnected) }
+    var serviceAllowed by remember { mutableStateOf(true) }
     var allowed by remember { mutableStateOf(manager.areNotificationsEnabled()) }
     var importance by remember { mutableIntStateOf(0) }
     androidx.lifecycle.compose.LifecycleResumeEffect(context) {
         allowed = manager.areNotificationsEnabled()
+        serviceAllowed = MessageConnectionService.channelAllowed(context)
         importance = manager.getNotificationChannel(MessageNotifier.CHANNEL)?.importance ?: 0
         onPauseOrDispose { }
     }
@@ -325,21 +339,32 @@ private fun MessageAlerts(model: FlintModel) {
                 !allowed -> "Allow notifications in Android to receive message alerts."
                 importance == android.app.NotificationManager.IMPORTANCE_NONE -> "Message notifications are blocked in Android."
                 !background -> "Message alerts are off while Flint is in the background."
-                else -> "Flint checks for unread messages without a persistent notification. Android may delay alerts while the app sleeps."
+                connected && serviceAllowed -> "Flint keeps chat connected while minimized and shows a silent status notification."
+                else -> "Android may delay alerts while Flint sleeps. Periodic checks can recover unread messages."
             }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
             if (allowed && importance in 1 until android.app.NotificationManager.IMPORTANCE_HIGH) {
                 Text("For banners, enable pop-up alerts for Messages in Android.", fontSize = 13.sp)
             }
-            OutlinedButton(onClick = {
-                val intent = android.content.Intent(if (allowed)
-                    android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
-                    else android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
-                if (allowed) intent.putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, MessageNotifier.CHANNEL)
-                if (intent.resolveActivity(context.packageManager) != null) context.startActivity(intent)
-                else context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    android.net.Uri.parse("package:${context.packageName}")))
-            }) { Text("Android notification settings") }
+            if (background && allowed && importance > 0) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Keep chat connected", modifier = Modifier.weight(1f))
+                    Switch(checked = connected, onCheckedChange = {
+                        model.setKeepChatConnected(it)
+                        connected = it
+                    })
+                }
+                Text("For delayed alerts, keep Flint in recent apps and allow background activity and autostart. This uses more battery and shows a status notification.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                if (connected && !serviceAllowed) {
+                    Text("Enable Background messaging in Android to keep chat connected.", fontSize = 13.sp)
+                    OutlinedButton(onClick = { openAlertSettings(context, MessageConnectionService.CHANNEL) }) {
+                        Text("Background messaging settings")
+                    }
+                }
+            }
+            OutlinedButton(onClick = { openAlertSettings(context, MessageNotifier.CHANNEL.takeIf { allowed }) }) {
+                Text("Android notification settings")
+            }
         }
     }
 }

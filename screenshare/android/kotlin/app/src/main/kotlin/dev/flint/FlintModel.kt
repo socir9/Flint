@@ -98,6 +98,13 @@ internal class FlintModel private constructor(
     private val messageNotifier = MessageNotifier(application)
     val backgroundMessages: Boolean get() = prefs.getBoolean("backgroundMessages", true)
 
+    val keepChatConnected: Boolean get() = prefs.getBoolean("keepChatConnected", false)
+
+    fun setKeepChatConnected(enabled: Boolean) {
+        prefs.edit().putBoolean("keepChatConnected", enabled).apply()
+        syncBackgroundMessages()
+    }
+
     fun setBackgroundMessages(enabled: Boolean) {
         prefs.edit().putBoolean("backgroundMessages", enabled).apply()
         syncBackgroundMessages()
@@ -114,6 +121,16 @@ internal class FlintModel private constructor(
             }.getOrDefault(false)
             if (!scheduled) {
                 current = current.copy(notice = "Android could not schedule background message checks.")
+            }
+            // Only request a foreground service while the signed-in activity is visible.
+            if (!keepChatConnected || !MessageConnectionService.channelAllowed(context)) {
+                MessageConnectionService.stop(context)
+            } else if (foreground) {
+                runCatching {
+                    context.startForegroundService(android.content.Intent(context, MessageConnectionService::class.java))
+                }.onFailure {
+                    current = current.copy(notice = "Android prevented Flint from keeping chat connected.")
+                }
             }
         }
     }
@@ -285,6 +302,9 @@ internal class FlintModel private constructor(
                             retry = 1000L
                             current = current.copy(online = true)
                         }
+                        if (!foreground && backgroundMessages && batch.any { it.type == "connected" || it.type == "resync" }) {
+                            launch { MessageChecks.tryCheck(context) }
+                        }
                         val profileChanged = batch.any { it.type == "user.profile_updated" }
                         if (foreground && profileChanged) {
                             // A pending friends request can still contain the old name or image.
@@ -296,7 +316,6 @@ internal class FlintModel private constructor(
                         val updates = batch.filter {
                             it.type != "read_state.updated" && it.type != "delivery.updated" && !it.type.startsWith("typing.")
                         }
-                        updates.forEach(::notifyNewMessage)
                         for (event in batch) {
                             updateTyping(event)
                             if (event.type == "read_state.updated" || event.type == "delivery.updated") updatePeerRead(event)
@@ -310,6 +329,7 @@ internal class FlintModel private constructor(
                         val ids = updates.mapNotNullTo(linkedSetOf()) { it.messageId.takeIf(String::isNotEmpty) }
                         val deleted = updates.filter { it.type == "message.deleted" }
                             .mapNotNullTo(hashSetOf()) { it.messageId.takeIf(String::isNotEmpty) }
+                        for (event in updates) if (event.messageId !in deleted) notifyNewMessage(event)
                         if (deleted.isNotEmpty()) forgetDeletedMessages(deleted)
                         val alteredAttachments = updates.filter { it.type == "message.updated" || it.type == "message.deleted" }
                             .mapNotNullTo(hashSetOf()) { it.messageId.takeIf(String::isNotEmpty) }
@@ -343,7 +363,7 @@ internal class FlintModel private constructor(
         val sender = current.conversations.firstOrNull {
             it.id == event.conversationId && it.person.id == event.actorId
         }?.person?.name
-        if (messageNotifier.show(event.conversationId, sender)) {
+        if (messageNotifier.show(event.conversationId, sender, event.messageId, event.preview.ifBlank { "New message" })) {
             recentAlerts.put(event.messageId, Unit)
             if (backgroundMessages) MessageChecks.alerted(context, event.conversationId, event.messageId,
                 event.createdAt.ifBlank { event.occurredAt })
@@ -466,6 +486,7 @@ internal class FlintModel private constructor(
     }
 
     private fun forgetDeletedMessages(ids: Set<String>) {
+        messageNotifier.removeDeleted(ids)
         val state = current
         val removed = state.messages.filter { it.id in ids && !it.deleted }
             .associate { it.id to it.copy(deleted = true, body = "", attachments = emptyList(),
@@ -910,7 +931,9 @@ internal class FlintModel private constructor(
 
     fun delete(message: ChatMessage) = action {
         val started = epoch
-        val thread = current.active?.id
+        val thread = current.active?.id ?: return@action
+        if (current.messages.none { it.id == message.id && !it.deleted }) return@action
+        clearNotice()
         api.call("DELETE", "messages/${message.id}")
         if (started == epoch && current.active?.id == thread) {
             messageRevision++
@@ -1228,7 +1251,7 @@ internal class FlintModel private constructor(
             val destination = File.createTempFile("preview-", ".part", context.cacheDir)
             try {
                 api.download(item, destination)
-                decodePhoto(destination, edge, square)
+                decodePhoto(destination, edge, square, requireWebp = item.genericWebp)
             } finally { destination.delete() }
         }
 

@@ -33,9 +33,10 @@ class ChatReceiptsTest {
         assertEquals(RealtimeEvent("read_state.updated", "a", "chat", "peer"), read)
         val alert = RealtimeEvent.from(JSONObject("""
             {"type":"message.created","occurred_at":"$now","data":{"message":{
-                "id":"a","direct_conversation_id":"chat","author_id":"peer","created_at":"$now"
+                "id":"a","direct_conversation_id":"chat","author_id":"peer","created_at":"$now","content":"  Hello\nthere!  "
             }}}
         """.trimIndent()))!!
+        assertEquals("Hello there!", alert.preview)
         assertEquals(now.toString(), alert.createdAt)
         assertTrue(alert.shouldNotify("me", null, now))
         assertFalse(alert.shouldNotify("peer", null, now))
@@ -65,6 +66,20 @@ class ChatReceiptsTest {
         assertNull(typing.typingMillis("other","peer",now))
         assertNull(typing.typingMillis("chat","other",now))
         assertEquals(0L, typing.copy(type = "typing.stopped").typingMillis("chat","peer",now))
+    }
+
+    @Test
+    fun previewsPreserveEmojiAndHandleGenericWebpWithoutTreatingOtherFilesAsImages() {
+        val chat = message("a", "peer", now)
+        assertEquals("😊".repeat(240) + "…", chat.copy(body = "😊".repeat(241)).notificationPreview())
+        val webp = Attachment("id", "sample.WeBP", "application/octet-stream", 32, "")
+        assertTrue(webp.image)
+        assertTrue(webp.copy(type = "image/webp", name = "unknown").image)
+        assertFalse(webp.copy(name = "sample.webp.exe").image)
+        assertFalse(webp.copy(type = "video/mp4").image)
+        assertEquals("Photo", chat.copy(attachments = listOf(webp)).notificationPreview())
+        assertEquals("Video", chat.copy(attachments = listOf(webp.copy(type = "video/mp4"))).notificationPreview())
+        assertEquals("Caption", chat.copy(body = "Caption", attachments = listOf(webp)).notificationPreview())
     }
 
     @Test

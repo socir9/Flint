@@ -51,6 +51,44 @@ class FlintUiTest {
     }
 
     @Test
+    fun longPressMediaOffersSharedDeleteWithoutOpeningViewer() {
+        val me = Person("me", "sam", "Sam", "", "")
+        val other = Person("peer", "lee", "Lee", "", "")
+        val thread = Conversation("thread", other)
+        val photo = Attachment("p", "cat.webp", "application/octet-stream", 10, "")
+        val video = Attachment("v", "clip.mp4", "video/mp4", 10, "")
+        val messages = listOf(message("a", other.id, "").copy(attachments = listOf(photo)),
+            message("b", other.id, "Caption").copy(attachments = listOf(video)))
+        val model = show(FlintState(restoring = false, user = me, page = Page.Chats,
+            conversations = listOf(thread), active = thread, messages = messages))
+        for (description in listOf("Photo attachment", "Play clip.mp4")) {
+            compose.onNodeWithContentDescription(description).performTouchInput { longClick() }
+            compose.onNodeWithText("Reply").assertIsDisplayed()
+            compose.onNodeWithText("Edit").assertDoesNotExist()
+            compose.onNodeWithText("Delete").assertIsDisplayed().performClick()
+            compose.onNodeWithText("Delete for everyone?").assertIsDisplayed()
+            compose.onNodeWithText("Cancel").performClick()
+            compose.waitForIdle()
+            assertEquals(null, model.state.value.media)
+            assertEquals(messages, model.state.value.messages)
+        }
+    }
+
+    @Test
+    fun decodesWebpPreviewAndFullImageFromExtensionlessDownloads() {
+        val file = File.createTempFile("photo", ".part", ApplicationProvider.getApplicationContext<Application>().cacheDir)
+        try {
+            val bitmap = Bitmap.createBitmap(64, 32, Bitmap.Config.ARGB_8888)
+            @Suppress("DEPRECATION")
+            file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.WEBP, 90, it)) }
+            assertEquals(16, decodePhoto(file, 32, requireWebp = true).height)
+            assertEquals(64, decodePhoto(file, 512, requireWebp = true).width)
+            file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            check(runCatching { decodePhoto(file, 32, requireWebp = true) }.exceptionOrNull() is java.io.IOException)
+        } finally { file.delete() }
+    }
+
+    @Test
     fun swipesReplyToReceivedAndSentMessages() {
         val me = Person("me", "sam", "Sam", "", "")
         val other = Person("peer", "lee", "Lee", "", "")
@@ -91,7 +129,7 @@ class FlintUiTest {
         compose.onNodeWithText("React").assertIsDisplayed()
         compose.onNodeWithText("Pin").assertIsDisplayed()
         compose.onNodeWithText("Edit").assertDoesNotExist()
-        compose.onNodeWithText("Delete").assertDoesNotExist()
+        compose.onNodeWithText("Delete").assertIsDisplayed()
         compose.onNodeWithText("Reply").performClick()
         assertEquals(received.id, model.state.value.draft.quote?.id)
         compose.onNodeWithContentDescription("Cancel reply or edit").performClick()

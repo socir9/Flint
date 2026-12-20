@@ -61,11 +61,11 @@ internal fun MessageActionMenu(
                 dismiss()
                 onEdit()
             }
-            HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = palette.line)
-            MessageAction("Delete", R.drawable.flint_delete, colors.error, palette.muted) {
-                dismiss()
-                onDelete()
-            }
+        }
+        HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = palette.line)
+        MessageAction("Delete", R.drawable.flint_delete, colors.error, palette.muted) {
+            dismiss()
+            onDelete()
         }
     }
 }

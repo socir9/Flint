@@ -1139,7 +1139,6 @@ pub struct ChatController {
     picker_generation: u64,
     viewing: bool,
     follow_incoming: bool,
-    hidden_messages: HashSet<(String, i32)>,
     read_messages: HashSet<(String, i32)>,
     typing: HashMap<String, Instant>,
     local_typing: Option<(String, Instant, Instant)>,
@@ -1201,7 +1200,6 @@ impl ChatController {
             picker_generation: 0,
             viewing: false,
             follow_incoming: true,
-            hidden_messages: HashSet::new(),
             read_messages: HashSet::new(),
             typing: HashMap::new(),
             local_typing: None,
@@ -1311,36 +1309,13 @@ impl ChatController {
         Ok(())
     }
     fn visible_messages(&self) -> Vec<Message> {
-        let mut messages = self.backend.messages(&self.active);
-        if !self.hidden_messages.is_empty() {
-            messages.retain(|m| {
-                !self.hidden_messages.contains(&(m.conversation.clone(), m.id))
-            });
-        }
-        messages
-    }
-    fn hide_message(&mut self, id: i32) -> Result<(), String> {
-        let message = self
-            .backend
-            .messages(&self.active)
-            .into_iter()
-            .find(|m| m.id == id)
-            .ok_or("Message not found.")?;
-        if message.outgoing {
-            return Err("Use Delete for everyone for your own messages.".into());
-        }
-        self.hidden_messages.insert((self.active.clone(), id));
-        self.status = "Message deleted for you.".into();
-        Ok(())
+        self.backend.messages(&self.active)
     }
     fn should_notify(&self, event: &ChatEvent) -> bool {
         match event {
             ChatEvent::MessageUpsert(message) => {
                 !message.outgoing
                     && !message.edited
-                    && !self
-                        .hidden_messages
-                        .contains(&(message.conversation.clone(), message.id))
                     && !self
                         .backend
                         .messages(&message.conversation)
@@ -1421,7 +1396,6 @@ impl ChatController {
                 self.picker_busy = false;
                 self.active.clear();
                 self.drafts.clear();
-                self.hidden_messages.clear();
                 self.read_messages.clear();
                 self.typing.clear();
                 self.local_typing = None;
@@ -2456,17 +2430,6 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
     });
     let weak = app.as_weak();
     let shared = state.clone();
-    app.on_chat_hide_message(move |id| {
-        if let Some(app) = weak.upgrade() {
-            let mut state = shared.borrow_mut();
-            if let Err(error) = state.hide_message(id) {
-                state.status = error;
-            }
-            state.publish(&app);
-        }
-    });
-    let weak = app.as_weak();
-    let shared = state.clone();
     app.on_chat_send_message(move |text| {
         if let Some(app) = weak.upgrade() {
             let mut s = shared.borrow_mut();
@@ -3491,14 +3454,6 @@ mod tests {
             .receive(ChatEvent::MessageUpsert(message.clone()))
             .unwrap();
         assert!(!state.should_notify(&ChatEvent::MessageUpsert(message.clone())));
-        state.hide_message(message.id).unwrap();
-        state
-            .receive(ChatEvent::MessageDeleted {
-                conversation: "alex".into(),
-                id: message.id,
-            })
-            .unwrap();
-        assert!(!state.should_notify(&ChatEvent::MessageUpsert(message.clone())));
         message.conversation = "ren".into();
         assert!(state.should_notify(&ChatEvent::MessageUpsert(message)));
     }
@@ -3684,22 +3639,6 @@ mod tests {
         s.delete(4).unwrap();
         assert!(s.draft().editing.is_none());
         assert!(!s.backend.messages("alex").iter().any(|m| m.id == 4));
-    }
-    #[test]
-    fn delete_for_me_hides_without_changing_backend_or_other_chats() {
-        let mut s = controller();
-        let message = s.backend.messages("alex")[0].clone();
-        s.hide_message(message.id).unwrap();
-        assert_eq!(s.backend.messages("alex").len(), 6);
-        assert_eq!(s.visible_messages().len(), 5);
-        s.receive(ChatEvent::MessageUpsert(message.clone()))
-            .unwrap();
-        assert!(!s.visible_messages().iter().any(|m| m.id == message.id));
-        assert!(s.hide_message(2).is_err());
-        s.select("mika").unwrap();
-        assert_eq!(s.visible_messages().len(), 2);
-        s.select("alex").unwrap();
-        assert_eq!(s.visible_messages().len(), 5);
     }
     #[test]
     fn add_friend_resolves_usernames_and_links_and_rejects_invalid_input() {

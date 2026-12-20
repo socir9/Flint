@@ -282,7 +282,6 @@ export component AppWindow inherits Window {
     callback chat-insert-emoji(string, int, int);
     callback chat-edit-message(int);
     callback chat-delete-message(int);
-    callback chat-hide-message(int);
     callback chat-cancel-edit();
     callback chat-reply-message(int);
     callback chat-cancel-reply();
@@ -433,7 +432,6 @@ export component AppWindow inherits Window {
             insert-emoji(text, start, end) => { root.chat-insert-emoji(text, start, end); }
             edit-message(id) => { root.chat-edit-message(id); }
             delete-message(id) => { root.chat-delete-message(id); }
-            hide-message(id) => { root.chat-hide-message(id); }
             open-media(path) => { root.chat-open-media(path); }
             preview-attachment(id) => { root.chat-preview-attachment(id); }
             download-attachment(id) => { root.chat-download-attachment(id); }

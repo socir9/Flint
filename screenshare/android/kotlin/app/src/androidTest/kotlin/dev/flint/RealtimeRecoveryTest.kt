@@ -66,6 +66,38 @@ class RealtimeRecoveryTest {
     }
 
     @Test
+    fun receivedAttachmentStaysUntilSharedDeleteSucceeds() = runBlocking {
+        startServer().use { server ->
+            server.enqueue(answer("""{"access_token":"fixture","expires_in":900}"""))
+            server.enqueue(answer("""{"id":"me","username":"fixture"}"""))
+            val api = authenticated(server)
+            val attachment = Attachment("upload", "cat.webp", "application/octet-stream", 42, "")
+            val incoming = ChatMessage("received", peer.id, "Caption", "", false, "", "",
+                listOf(attachment), emptyList(), false)
+            val model = withContext(Dispatchers.Main) {
+                FlintModel(context, FlintState(restoring = false, user = user, active = chat,
+                    messages = listOf(incoming)), api)
+            }
+            try {
+                server.enqueue(answer("""{"error":{"code":"message_delete_denied","message":"Denied"}}""", 403))
+                withContext(Dispatchers.Main) { model.delete(incoming).join() }
+                assertEquals(incoming, model.state.value.messages.single())
+                assertEquals("Denied", model.state.value.notice)
+                server.enqueue(MockResponse().setResponseCode(204))
+                withContext(Dispatchers.Main) { model.delete(incoming).join() }
+                val result = model.state.value.messages.single()
+                assertTrue(result.deleted)
+                assertTrue(result.attachments.isEmpty())
+                assertTrue(result.body.isEmpty())
+                assertEquals(4, server.requestCount)
+                val requests = List(4) { server.takeRequest() }.takeLast(2)
+                assertTrue(requests.all { it.method == "DELETE" && it.path == "/api/v1/messages/received" })
+            } finally { withContext(Dispatchers.Main) { model.viewModelScope.cancel() } }
+        }
+        Unit
+    }
+
+    @Test
     fun resyncRefreshesOlderLoadedRows() = exerciseHistory(recover = true)
 
     @Test

@@ -10,8 +10,9 @@ import java.io.File
 import java.io.IOException
 import kotlin.math.roundToInt
 
-internal fun decodePhoto(file: File, edge: Int, square: Boolean = false): Bitmap =
+internal fun decodePhoto(file: File, edge: Int, square: Boolean = false, requireWebp: Boolean = false): Bitmap =
     ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+        if (requireWebp && info.mimeType != "image/webp") throw IOException("Invalid WebP attachment")
         val width = info.size.width
         val height = info.size.height
         val longest = maxOf(width, height)
