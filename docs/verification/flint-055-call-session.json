@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "tests": [
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --offline --locked --manifest-path screenshare/Cargo.toml -p screenshare --bin screenshare restored_accepted_call_rejoins_instead_of_starting_busy_invitation",
+      "environment": "Windows MSVC, #312 integrated on 34965f62",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "Local receipt win-join.json"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --offline --locked --manifest-path screenshare/Cargo.toml -p screenshare --bin screenshare restored_accepted_call_rejects_stale_account_adapter",
+      "environment": "Windows MSVC, #312 with new regression before the guard",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "Local receipt win-stale-before.json",
+      "reason": "A stale adapter returned Ok instead of Account changed."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --offline --locked --manifest-path screenshare/Cargo.toml -p screenshare --bin screenshare backend::tests::",
+      "environment": "Windows MSVC, desktop 0.2.55",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "Local receipt win-call-final.json"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --locked --manifest-path screenshare/Cargo.toml -p screenshare --bin screenshare backend::tests::",
+      "environment": "Arch Linux container, #312",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "reason": "Awaiting the local Linux test result at report creation",
+      "artifact": "none yet"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo test --locked --manifest-path screenshare/Cargo.toml -p screenshare --bin screenshare backend::tests::",
+      "environment": "Arch Linux container, 0.2.55",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "reason": "Awaiting the local Linux test result at report creation",
+      "artifact": "none yet"
+    }
+  ],
+  "limitations": [
+    "Loopback signaling only. No live call, microphone or camera use."
+  ]
+}

@@ -3680,37 +3680,31 @@ impl ChatBackend for ChatAdapter {
     }
     fn start_call(&mut self, contact: &str) -> Result<(), String> {
         let conversation = Uuid::parse_str(contact).map_err(|_| "Invalid call contact.")?;
-        // A call restored after a restart is still accepted by the server.
-        // Rejoin it instead of starting a new invitation, which the server
-        // rejects as busy while the restored call is active.
-        let resumed = self
-            .hub
-            .call
-            .lock()
-            .unwrap()
-            .as_ref()
-            .filter(|c| c.conversation == conversation && c.state == "accepted")
-            .map(|c| c.id);
-        if let Some(call_id) = resumed {
-            *self.hub.allowed_call.lock().unwrap() = Some(call_id);
-            if self.hub.rtc().is_none() {
-                self.hub.join_call_media(self.hub.api.epoch(), conversation, call_id);
-            }
-            return Ok(());
+        // Treat both paths as user actions from this adapter's session.
+        // Keep account changes and incoming call snapshots out of the decision.
+        let _session = self.hub.account_apply(self.epoch)?;
+        if self.generation != self.hub.generation.load(Ordering::Acquire) {
+            return Err("Account changed.".into());
         }
-        let (call_id, action) = self
-            .hub
-            .call
-            .lock()
-            .unwrap()
-            .as_ref()
-            .filter(|c| c.conversation == conversation && c.state == "ringing")
-            .map(|c| (c.id, "accept"))
-            .unwrap_or((Uuid::new_v4(), "start"));
+        let current = self.hub.call.lock().unwrap();
+        let same_contact = current.as_ref().filter(|c| c.conversation == conversation);
+        let (call_id, action) = match same_contact {
+            // A restored call is already accepted. A new invitation would be busy.
+            Some(call) if call.state == "accepted" => {
+                *self.hub.allowed_call.lock().unwrap() = Some(call.id);
+                if self.hub.rtc().is_none() {
+                    self.hub.join_call_media(self.epoch, conversation, call.id);
+                }
+                return Ok(());
+            }
+            Some(call) if call.state == "ringing" => (call.id, "accept"),
+            _ => (Uuid::new_v4(), "start"),
+        };
+        drop(current);
         *self.hub.allowed_call.lock().unwrap() = Some(call_id);
-        let result = self.hub.queue_at(
+        let result = self.hub.commands.get().unwrap().send(
+            &self.hub,
             self.epoch,
-            self.generation,
             Command::Call {
                 conversation,
                 call_id,
@@ -4202,6 +4196,27 @@ mod tests {
             tokio::time::timeout(Duration::from_secs(3),async{while hub.call.lock().unwrap().is_some(){tokio::time::sleep(Duration::from_millis(10)).await;}}).await.unwrap();
             assert!(hub.allowed_call.lock().unwrap().is_none());assert!(hub.events.lock().unwrap().iter().any(|(_,e)|matches!(e,ChatEvent::CallFailed{..})));server.abort();
         });
+    }
+    #[test]
+    fn restored_accepted_call_rejects_stale_account_adapter() {
+        let directory = tempfile::tempdir().unwrap();
+        let hub = fixture_hub(directory.path().into(), "http://127.0.0.1:0/api/v1/");
+        let mut stale = ChatAdapter::new(hub.clone());
+        hub.generation.fetch_add(1, Ordering::AcqRel);
+        let conversation = Uuid::new_v4();
+        *hub.call.lock().unwrap() = Some(CallState {
+            conversation,
+            id: Uuid::new_v4(),
+            state: "accepted".into(),
+            started: Instant::now(),
+        });
+
+        assert_eq!(
+            stale.start_call(&conversation.to_string()),
+            Err("Account changed.".into())
+        );
+        assert!(hub.allowed_call.lock().unwrap().is_none());
+        assert!(hub.media_join.lock().unwrap().is_none());
     }
     #[test]
     fn restored_accepted_call_rejoins_instead_of_starting_busy_invitation() {
