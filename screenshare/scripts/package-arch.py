@@ -49,7 +49,7 @@ def main():
     artifacts = []
     with tempfile.TemporaryDirectory(prefix="screenshare-package-") as temporary:
         stage = Path(temporary)
-        names = ["orbitchat-rust", "orbitchat-update", "build-identity.json", "screenshare.desktop", "LICENSE", "THIRD-PARTY-NOTICES.md"]
+        names = ["flint", "flint-update", "build-identity.json", "screenshare.desktop", "LICENSE", "THIRD-PARTY-NOTICES.md"]
         for name in names:
             shutil.copy2(args.input / name, stage / name)
         with tarfile.open(stage / "licenses.tar", "w") as archive:

@@ -33,7 +33,8 @@ pub fn verify_windows_download(staged: &crate::download::Staged) -> Result<()> {
     let mut archive =
         zip::ZipArchive::new(package).map_err(|_| Error::new("archive", "Invalid Windows ZIP"))?;
     let mut pinned = Vec::with_capacity(2);
-    for name in ["orbitchat.exe", "orbitchat-update.exe"] {
+    let names = crate::layout::windows_names(|name| inventory.files.iter().any(|f| f.path == name));
+    for name in names {
         let mut entry = archive
             .by_name(name)
             .map_err(|_| Error::new("archive", "Windows executable missing"))?;
@@ -99,7 +100,7 @@ pub fn verify_windows_download(staged: &crate::download::Staged) -> Result<()> {
     // A repeat check must not accumulate another pair of large executables.
     // Clean only this successful verifier's scratch files, never the package.
     drop(pinned);
-    for name in ["orbitchat.exe", "orbitchat-update.exe"] {
+    for name in names {
         let _ = directory.remove_file(name);
     }
     drop(directory);
@@ -141,8 +142,7 @@ pub fn verify_windows_package(root: &Path) -> Result<()> {
             #[cfg(windows)]
             {
                 use std::os::windows::fs::OpenOptionsExt;
-                let app = root.join("orbitchat.exe");
-                let helper = root.join("orbitchat-update.exe");
+                let [app, helper] = crate::layout::installed(root).map(|name| root.join(name));
                 // Pin both files while the two independent OS checks run.
                 let pin = |path: &Path| {
                     std::fs::OpenOptions::new()

@@ -39,7 +39,12 @@ pub fn compile(
     let output = PathBuf::from(env::var_os("OUT_DIR").ok_or("Cargo OUT_DIR is required")?);
     let source = output.join(format!("{binary}-version.rc"));
     let resource = output.join(format!("{binary}-version.res"));
-    let mut contents = version_info(&version, &format!("{binary}.exe"), description)?;
+    let filename = match binary {
+        "screenshare" => "Flint.exe",
+        "orbitchat-update" => "Flint-update.exe",
+        _ => return Err("Unknown desktop executable".into()),
+    };
+    let mut contents = version_info(&version, filename, description)?;
     if binary == "screenshare" {
         let icon = manifest.join("assets/flint.ico").canonicalize()
             .map_err(|error| format!("Cannot locate Flint application icon: {error}"))?;

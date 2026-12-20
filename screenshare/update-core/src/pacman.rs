@@ -191,15 +191,6 @@ fn manager_lock(root: &Dir) -> Result<std::fs::File> {
 fn package_version(file: &mut std::fs::File, release: &VerifiedRelease) -> Result<()> {
     file.seek(SeekFrom::Start(0))?;
     let inventory = archive::inspect(&mut *file, Distribution::LinuxPacman)?;
-    for required in [
-        ".PKGINFO",
-        "usr/bin/orbitchat-rust",
-        "usr/bin/orbitchat-update",
-    ] {
-        if !inventory.files.iter().any(|file| file.path == required) {
-            return Err(Error::new("package", "Incomplete native pacman package"));
-        }
-    }
     file.seek(SeekFrom::Start(0))?;
     let mut archive = tar::Archive::new(zstd::stream::read::Decoder::new(&mut *file)?);
     for entry in archive.entries()? {
@@ -240,12 +231,18 @@ fn package_version(file: &mut std::fs::File, release: &VerifiedRelease) -> Resul
                 "Pacman package identity/version disagrees with signed metadata",
             ));
         }
-        if package_name == "flint-chat"
-            && ["usr/bin/flint", "usr/bin/flint-update"]
+        let required = if package_name == "flint-chat" {
+            crate::layout::LINUX
+        } else {
+            crate::layout::LINUX_LEGACY
+        };
+        if required.iter().any(|name| {
+            !inventory
+                .files
                 .iter()
-                .any(|required| !inventory.files.iter().any(|file| file.path == *required))
-        {
-            return Err(Error::new("package", "Flint entrypoints are missing"));
+                .any(|file| file.path == format!("usr/bin/{name}"))
+        }) {
+            return Err(Error::new("package", "Incomplete native pacman package"));
         }
         return Ok(());
     }

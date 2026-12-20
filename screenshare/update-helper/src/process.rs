@@ -1,3 +1,4 @@
+use orbitchat_update_core::layout;
 use orbitchat_update_core::{Error, Result};
 use std::{
     io::Read,
@@ -443,7 +444,7 @@ pub fn capture_restart_context(
                 &account.gid.to_string(),
                 "--init-groups",
                 "--",
-                "/usr/bin/orbitchat-update",
+                &format!("/usr/bin/{}", layout::installed(Path::new("/usr/bin"))[1]),
                 "capture-context",
                 &pid.to_string(),
                 &uid.to_string(),
@@ -493,11 +494,11 @@ pub fn read_invoking_context(
         uid,
         profile,
         directory,
-        Path::new("/usr/bin/orbitchat-rust"),
-        Some(Path::new("/usr/bin/flint")),
+        &Path::new("/usr/bin").join(layout::installed(Path::new("/usr/bin"))[0]),
+        None,
     )
 }
-// Packaging installs Flint and the legacy name as separate regular files. Accept
+// Older packages installed two separate regular files. Accept
 // only that explicit alias, with identical bytes and the live installed inode.
 // A copied binary elsewhere, a replaced executable, or an unrelated PID fails.
 #[cfg(target_os = "linux")]
@@ -775,19 +776,14 @@ pub fn health(binary: &Path, version: &semver::Version) -> Result<()> {
     )?;
     Ok(())
 }
+pub fn application_path(root: &Path) -> std::path::PathBuf {
+    root.join(layout::installed(root)[0])
+}
+
 /// Inspect both binaries before either can become the installed package. Public
 /// trust may rotate, but a package must have one coherent compiled identity.
 pub fn package_identity(root: &Path, version: &semver::Version) -> Result<String> {
-    let app = root.join(if cfg!(windows) {
-        "orbitchat.exe"
-    } else {
-        "orbitchat-rust"
-    });
-    let helper = root.join(if cfg!(windows) {
-        "orbitchat-update.exe"
-    } else {
-        "orbitchat-update"
-    });
+    let [app, helper] = layout::installed(root).map(|name| root.join(name));
     let identity = |binary: &Path, name: &str| -> Result<serde_json::Value> {
         let bytes = output(
             Command::new(binary).arg("--build-info"),
@@ -837,11 +833,7 @@ pub fn package_identity(root: &Path, version: &semver::Version) -> Result<String
 pub fn package_health(root: &Path, version: &semver::Version) -> Result<String> {
     let identity = package_identity(root, version)?;
     health(
-        &root.join(if cfg!(windows) {
-            "orbitchat.exe"
-        } else {
-            "orbitchat-rust"
-        }),
+        &application_path(root),
         version,
     )?;
     Ok(identity)
@@ -856,11 +848,7 @@ pub fn start_and_confirm(
     identity: &str,
 ) -> Result<()> {
     let nonce = orbitchat_update_core::install::PortableTransaction::startup_nonce_at(path)?;
-    let mut command = Command::new(root.join(if cfg!(windows) {
-        "orbitchat.exe"
-    } else {
-        "orbitchat-rust"
-    }));
+    let mut command = Command::new(application_path(root));
     command
         .current_dir(path)
         .arg("--update-startup")
@@ -990,7 +978,7 @@ pub fn start_user_and_confirm(
     let nonce = uuid::Uuid::new_v4();
     let mut command = restart_command(context)?;
     command
-        .arg("/usr/bin/orbitchat-rust")
+        .arg(Path::new("/usr/bin").join(layout::installed(Path::new("/usr/bin"))[0]))
         .arg("--update-ready")
         .arg(nonce.to_string())
         .args(restart_arguments(args)?);

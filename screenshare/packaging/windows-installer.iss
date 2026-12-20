@@ -12,6 +12,8 @@ AppPublisher={#PublisherName}
 VersionInfoVersion={#NativeVersion}
 DefaultDirName={localappdata}\Programs\Flint
 DefaultGroupName=Flint
+UsePreviousAppDir=no
+UsePreviousGroup=no
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64
@@ -21,7 +23,7 @@ AllowNetworkDrive=no
 AllowUNCPath=no
 AllowRootDirectory=no
 SetupIconFile={#InstallerIcon}
-UninstallDisplayIcon={app}\runtime\orbitchat.exe
+UninstallDisplayIcon={app}\runtime\Flint.exe
 UninstallDisplayName=Flint
 UninstallFilesDir={app}\uninstall
 UninstallLogMode=overwrite
@@ -29,7 +31,7 @@ SignedUninstaller=yes
 SignedUninstallerDir={#InstallerCache}
 SignTool=orbitchat
 OutputDir={#InstallerOutput}
-OutputBaseFilename=OrbitChat-Setup-{#NativeVersion}-x86_64
+OutputBaseFilename=Flint-Setup-{#NativeVersion}-x86_64
 Compression=lzma2/fast
 SolidCompression=yes
 WizardStyle=modern
@@ -48,11 +50,11 @@ Name: "{app}\runtime"; Flags: uninsneveruninstall
 #include PayloadEntries
 
 [Icons]
-Name: "{group}\Flint"; Filename: "{app}\runtime\orbitchat.exe"; WorkingDir: "{app}"; IconFilename: "{app}\runtime\orbitchat.exe"; AppUserModelID: "OrbitChat.Native"
-Name: "{userdesktop}\Flint"; Filename: "{app}\runtime\orbitchat.exe"; WorkingDir: "{app}"; IconFilename: "{app}\runtime\orbitchat.exe"; AppUserModelID: "OrbitChat.Native"; Tasks: desktopicon
+Name: "{group}\Flint"; Filename: "{app}\runtime\Flint.exe"; WorkingDir: "{app}"; IconFilename: "{app}\runtime\Flint.exe"; AppUserModelID: "OrbitChat.Native"
+Name: "{userdesktop}\Flint"; Filename: "{app}\runtime\Flint.exe"; WorkingDir: "{app}"; IconFilename: "{app}\runtime\Flint.exe"; AppUserModelID: "OrbitChat.Native"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\runtime\orbitchat.exe"; WorkingDir: "{app}"; Description: "Launch Flint"; Flags: postinstall unchecked skipifsilent nowait
+Filename: "{app}\runtime\Flint.exe"; WorkingDir: "{app}"; Description: "Launch Flint"; Flags: postinstall unchecked skipifsilent nowait
 
 [Code]
 const
@@ -134,7 +136,7 @@ end;
 procedure InitializeState;
 begin
   InstallationLock := InvalidHandle;
-  BootstrapNames[0] := 'orbitchat-update.exe';
+  BootstrapNames[0] := 'Flint-update.exe';
   BootstrapHashes[0] := '{#BootstrapHash0}';
   BootstrapSizes[0] := {#BootstrapSize0};
 end;
@@ -184,7 +186,7 @@ begin
   end;
   if not LockFile(InstallationLock, 0, 0, $FFFFFFFF, $FFFFFFFF) then begin
     CloseHandle(InstallationLock); InstallationLock := InvalidHandle;
-    Error := 'Another OrbitChat updater or installer owns this installation. Wait for it to finish.'; Exit;
+    Error := 'Another Flint updater or installer owns this installation. Wait for it to finish.'; Exit;
   end;
   Result := True;
 end;
@@ -280,7 +282,7 @@ begin
     if BootstrapHandles[Index] = InvalidHandle then RaiseException('Cannot lock the verified bootstrap executable/DLL.');
     CheckBootstrapFile(ExpandConstant('{tmp}\') + BootstrapNames[Index], Index);
   end;
-  Helper := ExpandConstant('{tmp}\orbitchat-update.exe');
+  Helper := ExpandConstant('{tmp}\Flint-update.exe');
   Report := ExpandConstant('{tmp}\native-installer-result.json');
   CheckBootstrapFile(Helper, 0);
   Security.Length := 12; Security.Descriptor := 0; Security.Inherit := 1;

@@ -640,7 +640,7 @@ async fn run(mut args: Vec<String>) -> Result<()> {
                     .map_err(|_| Error::new("process", "Owner PID required"))?;
                 process::wait_owner_ready(
                     pid,
-                    &transaction.install_path().join("orbitchat.exe"),
+                    &process::application_path(&transaction.install_path()),
                     || {
                         transaction.acknowledge_helper(std::process::id())?;
                         if await_commit {
@@ -686,7 +686,7 @@ async fn run(mut args: Vec<String>) -> Result<()> {
                 // verified old package only after restoring its complete tree.
                 if restart && phase == orbitchat_update_core::install::Phase::RolledBack {
                     let mut command = std::process::Command::new(
-                        transaction.install_path().join("orbitchat.exe"),
+                        process::application_path(&transaction.install_path()),
                     );
                     let mut old_args = restart_args.to_vec();
                     if matches!(
@@ -781,7 +781,7 @@ async fn run(mut args: Vec<String>) -> Result<()> {
                 .map_err(|_| Error::new("recovery", "Invalid owner PID"))?;
             process::wait_owner_ready(
                 pid,
-                &transaction.install_path().join("orbitchat.exe"),
+                &process::application_path(&transaction.install_path()),
                 || transaction.acknowledge_helper(std::process::id()),
             )?;
             transaction.recover()?;
@@ -795,7 +795,7 @@ async fn run(mut args: Vec<String>) -> Result<()> {
                 restart[0] = "--fixture-recovered".into();
             }
             let mut command =
-                std::process::Command::new(transaction.install_path().join("orbitchat.exe"));
+                std::process::Command::new(process::application_path(&transaction.install_path()));
             process::hidden(&mut command);
             command
                 .args(restart)

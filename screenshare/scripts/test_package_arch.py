@@ -16,7 +16,7 @@ class ArchPackageTests(unittest.TestCase):
     def fixture(self, root):
         stage = root / 'runtime'
         stage.mkdir()
-        for name in ['orbitchat-rust', 'orbitchat-update', 'LICENSE', 'THIRD-PARTY-NOTICES.md']:
+        for name in ['flint', 'flint-update', 'LICENSE', 'THIRD-PARTY-NOTICES.md']:
             (stage / name).write_bytes(name.encode())
         (stage / 'screenshare.desktop').write_text((packager.ROOT / 'packaging/screenshare.desktop').read_text())
         (stage / 'build-identity.json').write_text(json.dumps({'application': {'version': '0.2.23'}, 'helper': {'version': '0.2.23'}}))
@@ -69,7 +69,7 @@ class ArchPackageTests(unittest.TestCase):
             stage = self.fixture(root)
             with patch('sys.argv', ['package-arch.py', '--input', str(stage), '--output', str(stage)]), self.assertRaises(SystemExit):
                 packager.main()
-            self.assertTrue((stage / 'orbitchat-rust').exists())
+            self.assertTrue((stage / 'flint').exists())
 
 
 if __name__ == '__main__':

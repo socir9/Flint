@@ -13,10 +13,10 @@ $env:DISABLE_TELEMETRY='1'
 # Autoload only the shell's installed Microsoft modules in the credential child.
 $env:PSModulePath=Join-Path $PSHOME 'Modules'
 if(-not(Test-Path Variable:SigningPurpose)){$SigningPurpose='native-runtime'}
-if($SigningPurpose -ceq 'native-runtime'){$names=@('orbitchat.exe','orbitchat-update.exe')}
+if($SigningPurpose -ceq 'native-runtime'){$names=@('Flint.exe','Flint-update.exe')}
 elseif($SigningPurpose -ceq 'installer'){
     if($InstallerRole -cnotin @('setup','uninstaller') -or $InstallerVersion -cnotmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' -or $InstallerVersion.Length -gt 64){throw 'Explicit installer role and canonical version required'}
-    $stem=if($InstallerRole -ceq 'setup'){'OrbitChat-Setup-'}else{'OrbitChat-Uninstall-'}
+    $stem=if($InstallerRole -ceq 'setup'){'Flint-Setup-'}else{'Flint-Uninstall-'}
     $names=@($stem+$InstallerVersion+'-x86_64.exe')
     $inputItem=Get-Item -LiteralPath $InputDirectory
     if(-not $inputItem.PSIsContainer -or ($inputItem.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Unsafe installer signing directory'}

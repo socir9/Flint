@@ -5,6 +5,7 @@ pub mod config;
 pub mod download;
 mod fs;
 pub mod install;
+pub mod layout;
 pub mod manifest;
 #[cfg(windows)]
 pub mod windows_metadata;

@@ -43,10 +43,8 @@ class WindowsPackageTests(unittest.TestCase):
     def fixture(self, root):
         stage = root / "runtime"
         stage.mkdir()
-        (stage / "orbitchat.exe").write_bytes(b"new signed app")
-        (stage / "ScreenShare.exe").write_bytes(b"new signed app")
         (stage / "Flint.exe").write_bytes(b"new signed app")
-        (stage / "orbitchat-update.exe").write_bytes(b"signed independent helper")
+        (stage / "Flint-update.exe").write_bytes(b"signed independent helper")
         identity = {"version":"0.2.0", "runtime":"Rust", "javascript_runtime":False, "update_profile":"fixture", "update_trust_identity":"a"*64}
         (stage / "build-identity.json").write_text(json.dumps({"application":dict(identity, name="OrbitChat", product="ScreenShare"), "helper":dict(identity, name="OrbitChat native updater")}))
         return stage
@@ -54,14 +52,14 @@ class WindowsPackageTests(unittest.TestCase):
     def invoke(self, stage, output):
         return subprocess.run([sys.executable, str(SCRIPT), "zip-windows", "--input", str(stage), "--output", str(output)], capture_output=True, text=True)
 
-    def test_inventory_covers_post_signing_bytes_and_legacy_entrypoint(self):
+    def test_inventory_covers_post_signing_bytes_and_flint_entrypoints(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp); stage = self.fixture(root); output = root / "ScreenShare-0.2.0.zip"
             result = self.invoke(stage, output)
             self.assertEqual(result.returncode, 0, result.stderr)
             with zipfile.ZipFile(output) as archive:
                 marker = json.loads(archive.read("native-install.json"))
-                self.assertEqual(archive.read("Flint.exe"), archive.read("orbitchat.exe"))
+                self.assertEqual({name for name in archive.namelist() if name.endswith(".exe")}, {"Flint.exe", "Flint-update.exe"})
                 self.assertEqual(marker["name"], "OrbitChat")
                 self.assertEqual(marker["version"], "0.2.0")
                 inventory = {entry["path"]: entry for entry in marker["files"]}
@@ -71,8 +69,8 @@ class WindowsPackageTests(unittest.TestCase):
                     self.assertEqual(entry["sha256"], hashlib.sha256(data).hexdigest())
                     self.assertEqual(entry["size"], len(data))
 
-    def test_rejects_mismatched_compatibility_alias(self):
-        for name in ("ScreenShare.exe", "Flint.exe"):
+    def test_rejects_legacy_aliases(self):
+        for name in ("ScreenShare.exe", "orbitchat.exe", "orbitchat-update.exe"):
             with self.subTest(alias=name), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp); stage = self.fixture(root); (stage / name).write_bytes(b"different client")
                 self.assertNotEqual(self.invoke(stage, root / "bad.zip").returncode, 0)

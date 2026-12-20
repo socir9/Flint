@@ -165,20 +165,21 @@ fn update_existing(
     } != 0 || read(&key, "DisplayName")? != "Flint" {
         return Err(fail());
     }
-    let executable = root.join("runtime").join("orbitchat.exe");
+    let runtime = root.join("runtime");
+    let executable = runtime.join(crate::layout::installed(&runtime)[0]);
     let icon = format!("\"{}\",0", executable.display());
     let value = wide(&icon);
     if unsafe { RegSetValueExW(key.0, wide("DisplayIcon").as_ptr(), 0, REG_SZ,
         value.as_ptr().cast(), (value.len() * 2) as u32) } != 0
         || read(&key, "DisplayIcon")? != icon
     { return Err(fail()); }
-    if key_path == INNO_KEY { sync_existing_shortcut_icons(&executable)?; }
+    if key_path == INNO_KEY { sync_existing_shortcuts(&executable)?; }
     Ok(true)
 }
 
-/// Update icons only for known existing shortcuts targeting this verified runtime.
+/// Update launcher paths and icons only for known existing shortcuts targeting this verified runtime.
 /// Keep their arguments, application identity and all unrelated shortcuts intact.
-fn sync_existing_shortcut_icons(executable: &Path) -> Result<()> {
+fn sync_existing_shortcuts(executable: &Path) -> Result<()> {
     use std::io::Write;
     use std::os::windows::process::CommandExt;
     use std::process::{Command, Stdio};
@@ -199,7 +200,9 @@ foreach($path in $paths){
  $link=$shell.CreateShortcut($path)
  if($valid -notcontains $link.TargetPath){continue}
  $icon=$app+',0'
- if($link.IconLocation -ne $icon -and [IO.File]::Exists($path)){$link.IconLocation=$icon;$link.Save()}
+ if(($link.TargetPath -ne $app -or $link.IconLocation -ne $icon) -and [IO.File]::Exists($path)){
+   $link.TargetPath=$app; $link.IconLocation=$icon; $link.Save()
+ }
 }
 "#;
     let mut child = Command::new("powershell.exe")

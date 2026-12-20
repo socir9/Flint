@@ -145,17 +145,14 @@ def stage_runtime(binary, helper, output, manifest, runtime_directory=None, wind
     if output.exists():
         raise ValueError("Staging output must be new; existing work is preserved")
     output.mkdir(parents=True)
-    app_name = "orbitchat.exe" if windows else "orbitchat-rust"
-    helper_name = "orbitchat-update.exe" if windows else "orbitchat-update"
+    app_name = "Flint.exe" if windows else "flint"
+    helper_name = "Flint-update.exe" if windows else "flint-update"
     shutil.copy2(binary, output / app_name)
-    os.link(output / app_name, output / ("ScreenShare.exe" if windows else "screenshare"))
-    if windows:
-        os.link(output / app_name, output / "Flint.exe")
     shutil.copy2(helper, output / helper_name)
     if runtime_directory:
         for directory in runtime_directory:
             bundle_runtime(directory, output)
-    # Query the compatibility entrypoint required by already-installed helpers.
+    # Preserve the signed build-info protocol across desktop name changes.
     identity = {"application":build_info(output / app_name), "helper":build_info(output / helper_name)}
     version = identity_check(identity)
     (output / "build-identity.json").write_text(json.dumps(identity, indent=2), encoding="utf-8")
@@ -173,13 +170,11 @@ def zip_windows(stage, output):
     if output.exists():
         raise ValueError("Artifact output already exists; historical releases are preserved")
     version = identity_check(json.loads((stage / "build-identity.json").read_text(encoding="utf-8")))
-    for name in ("orbitchat.exe", "ScreenShare.exe", "Flint.exe", "orbitchat-update.exe"):
+    for name in ("Flint.exe", "Flint-update.exe"):
         if not (stage / name).is_file():
-            raise ValueError("Required native entrypoint is missing")
-    if digest(stage / "orbitchat.exe") != digest(stage / "ScreenShare.exe"):
-        raise ValueError("ScreenShare and compatibility entrypoint must contain identical signed bytes")
-    if digest(stage / "orbitchat.exe") != digest(stage / "Flint.exe"):
-        raise ValueError("Flint and compatibility entrypoint must contain identical signed bytes")
+            raise ValueError("Required Flint executable is missing")
+    if any((stage / name).exists() for name in ("orbitchat.exe", "orbitchat-update.exe", "ScreenShare.exe")):
+        raise ValueError("Legacy launcher in Flint runtime")
     entries = [{"path":p.relative_to(stage).as_posix(), "size":p.stat().st_size, "sha256":digest(p), "executable":False} for p in files(stage) if p != stage / "native-install.json"]
     marker = {"schema":1,"name":"OrbitChat","runtime":"Rust","version":version,"files":entries}
     (stage / "native-install.json").write_text(json.dumps(marker, indent=2), encoding="utf-8")

@@ -8,7 +8,7 @@ impl Manager for Pacman {
     }
     fn installed(&mut self) -> Result<semver::Version> {
         let owner = crate::process::output(
-            Command::new("/usr/bin/pacman").args(["-Qoq", "--", "/usr/bin/orbitchat-rust"]),
+            Command::new("/usr/bin/pacman").args(["-Qoq", "--"]).arg(crate::process::application_path(Path::new("/usr/bin"))),
             Duration::from_secs(30),
         )?;
         let owner = std::str::from_utf8(&owner)

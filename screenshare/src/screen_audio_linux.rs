@@ -36,41 +36,98 @@ fn processes() -> HashMap<u32, Process> {
     }
     result
 }
-fn streams() -> Result<HashMap<u32, (u32, u32)>, String> {
+fn list(kind: &str) -> Result<Vec<serde_json::Value>, String> {
     let output = crate::process::command("pactl")
-        .args(["-f", "json", "list", "sink-inputs"])
+        .args(["-f", "json", "list", kind])
         .output()
         .map_err(|_| "Screen audio requires pactl and parec (libpulse).")?;
     if !output.status.success() {
         return Err("Could not enumerate application audio. Check PulseAudio/PipeWire.".into());
     }
-    let entries: serde_json::Value =
-        serde_json::from_slice(&output.stdout).map_err(|_| "Invalid application audio list.")?;
+    serde_json::from_slice(&output.stdout).map_err(|_| "Invalid application audio list.".into())
+}
+
+fn number(value: &serde_json::Value) -> Option<u32> {
+    value
+        .as_str()
+        .and_then(|s| s.parse().ok())
+        .or_else(|| value.as_u64()?.try_into().ok())
+}
+
+fn private(props: &serde_json::Value) -> bool {
+    ["application.process.binary", "application.name"]
+        .iter()
+        .any(|key| private_app(props[*key].as_str().unwrap_or("")))
+}
+
+// Native PipeWire playback nodes often carry only the Pulse client index.
+// Never substitute a node id, client.id or a whole-output monitor for an owner.
+fn owner(entry: &serde_json::Value, clients: &[serde_json::Value]) -> Option<u32> {
+    let props = &entry["properties"];
+    if private(props) {
+        return None;
+    }
+    let pid = if props["application.process.id"].is_null() {
+        let id = number(&entry["client"])?;
+        let mut matches = clients
+            .iter()
+            .filter(|client| number(&client["index"]) == Some(id));
+        let client = &matches.next()?["properties"];
+        if matches.next().is_some() || private(client) {
+            return None;
+        }
+        number(&client["application.process.id"])?
+    } else {
+        number(&props["application.process.id"])?
+    };
+    (pid != 0).then_some(pid)
+}
+
+fn streams() -> Result<HashMap<u32, (u32, u32)>, String> {
+    let entries = list("sink-inputs")?;
+    let clients = if entries.iter().any(|e| {
+        e["properties"]["application.process.id"].is_null() && number(&e["client"]).is_some()
+    }) {
+        list("clients")?
+    } else {
+        Vec::new()
+    };
     let processes = processes();
     let own = std::process::id();
     let mut streams = HashMap::new();
-    for entry in entries
-        .as_array()
-        .ok_or("Invalid application audio list.")?
-    {
-        let props = &entry["properties"];
-        let Some(pid) = props["application.process.id"]
-            .as_str()
-            .and_then(|v| v.parse().ok())
-        else {
+    for entry in entries {
+        let Some(pid) = owner(&entry, &clients) else {
             continue;
         };
-        if private_app(props["application.process.binary"].as_str().unwrap_or(""))
-            || private_app(props["application.name"].as_str().unwrap_or(""))
-            || excluded(pid, own, &processes)
-        {
-            continue;
-        }
-        if let (Some(index), Some(sink)) = (entry["index"].as_u64(), entry["sink"].as_u64()) {
-            streams.insert(index as u32, (pid, sink as u32));
+        if !excluded(pid, own, &processes) {
+            if let (Some(index), Some(sink)) = (number(&entry["index"]), number(&entry["sink"])) {
+                streams.insert(index, (pid, sink));
+            }
         }
     }
     Ok(streams)
+}
+
+#[test]
+fn pipewire_stream_uses_pulse_client_index_and_preserves_exclusions() {
+    use serde_json::json;
+    let mut stream =
+        json!({"client":"56","properties":{"client.id":"43","application.name":"Game"}});
+    let game = json!({"index":56,"properties":{"application.process.id":"120"}});
+    let other = json!({"index":43,"properties":{"application.process.id":121}});
+    assert_eq!(owner(&stream, &[other.clone(), game.clone()]), Some(120));
+    assert_eq!(owner(&stream, &[other]), None);
+    assert_eq!(owner(&stream, &[game.clone(), game.clone()]), None);
+    for private in ["Flint", "Element", "orbitchat-rust"] {
+        let client = json!({"index":56,"properties":{"application.process.id":"120","application.process.binary":private}});
+        assert_eq!(owner(&stream, &[client]), None);
+    }
+    stream["properties"]["application.process.id"] = json!(0);
+    assert_eq!(owner(&stream, &[game]), None);
+    stream["properties"]["application.process.id"] = json!(125);
+    assert_eq!(owner(&stream, &[]), Some(125));
+    stream["properties"]["application.name"] = json!("Flint");
+    assert_eq!(owner(&stream, &[]), None);
 }
 struct Input {
     identity: (u32, u32),
