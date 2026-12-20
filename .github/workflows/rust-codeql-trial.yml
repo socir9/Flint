@@ -112,6 +112,10 @@ jobs:
       - name: Verify query outputs and preserve a private SARIF copy
         run: python3 .github/codeql/rust_trial.py verify
 
+      - name: Profile Rust evaluator for the next TypeInference optimization
+        if: always()
+        run: python3 .github/codeql/profile_rust_analysis.py "$TRIAL/db/log" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload optimized Rust SARIF to Code Scanning
         if: success()
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c

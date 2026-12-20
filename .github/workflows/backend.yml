@@ -221,6 +221,7 @@ jobs:
             -e "ORBITCHAT_LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET}" \
             orbitchat-backend-test:ci \
             pytest -q -W error \
+              --durations=20 \
               --junitxml=/reports/junit.xml \
               --cov=orbitchat --cov-branch \
               --cov-report=term \

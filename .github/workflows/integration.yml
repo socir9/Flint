@@ -1,9 +1,21 @@
 name: Integration
 "on":
-  pull_request: null
+  pull_request:
+    paths:
+      - "compose*.yaml"
+      - "server/**"
+      - "contracts/**"
+      - "infra/**"
+      - ".github/workflows/integration.yml"
   push:
     branches:
       - integration
+    paths:
+      - "compose*.yaml"
+      - "server/**"
+      - "contracts/**"
+      - "infra/**"
+      - ".github/workflows/integration.yml"
   workflow_dispatch: null
 permissions:
   contents: read
