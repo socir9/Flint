@@ -1,4 +1,4 @@
-"""Build a standalone experimental CodeQL Rust pack from a stock Linux 2.27.7 bundle.
+"""Build a standalone V1 CodeQL Rust pack from a stock Linux 2.27.7 bundle.
 Validate results and preserve a private recovery copy before the Actions upload.
 """
 import hashlib
@@ -56,17 +56,54 @@ def prepare(cli_root, output):
     print("Patched library SHA256", PATCHED)
 
 
-def recovery_dir():
+def private_dir(name):
     root = Path(os.environ["RUNNER_TOOL_CACHE"])
-    folder = root / "flint-rust-sarif"
+    folder = root / name
     if not root.is_absolute() or root.resolve(strict=True) != root:
         raise ValueError("Unexpected runner tool cache")
     folder.mkdir(mode=0o700, exist_ok=True)
     info = folder.lstat()
     if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid()
             or stat.S_IMODE(info.st_mode) != 0o700):
-        raise ValueError("Unsafe SARIF recovery directory")
+        raise ValueError("Unsafe runner directory")
     return folder
+
+
+def recovery_dir():
+    return private_dir("flint-rust-sarif")
+
+
+def cargo_cache():
+    folder = private_dir("flint-rust-cargo-v1")
+    # Keep only completed Cargo build products here. This cache is unrelated
+    # to the private SARIF archive, the CodeQL database and compiled QL plans.
+    size = int(subprocess.check_output(["du", "-s", "-B1", "--", folder]).split()[0])
+    print(f"Rust Cargo target cache: {size} bytes")
+    if size > 15 * 1024**3:
+        if not shutil.rmtree.avoids_symlink_attacks:
+            raise ValueError("Unsafe recursive cleanup on this platform")
+        shutil.rmtree(folder)
+        print("Discarded oversized Rust Cargo target cache")
+        folder = private_dir("flint-rust-cargo-v1")
+    return folder
+
+
+def scoped_sources(tracked, scope):
+    if scope == "full":
+        return tracked
+    if scope != "weekly":
+        raise ValueError("Unknown Rust scope")
+    # The generated config lists literal test/example paths only. Never
+    # interpret glob patterns as permission to omit production files.
+    lines = (HERE / "rust-weekly.yml").read_text().split("paths-ignore:\n")[1].splitlines()
+    exclusions = set()
+    for line in lines:
+        if not re.fullmatch(r"  - screenshare/(?:android/(?:preview/)?tests|tests|examples)/[\w-]+\.rs", line):
+            raise ValueError("Unexpected weekly exclusion")
+        exclusions.add(line[4:])
+    if len(exclusions) != 18 or not exclusions <= tracked:
+        raise ValueError("Review weekly exclusions against tracked files")
+    return tracked - exclusions
 
 
 def save_report(report, expected_digest):
@@ -100,6 +137,8 @@ def verify(output):
 
     tracked = subprocess.check_output(["git", "ls-files", "-z", "--", "*.rs"])
     sources = set(tracked.decode().rstrip("\0").split("\0")) - {""}
+    scope = os.environ["RUST_SCOPE"]
+    sources = scoped_sources(sources, scope)
     baseline = json.loads((db / "baseline-info.json").read_text())
     if not sources or sources - set(baseline["languages"]["rust"]["files"]):
         raise ValueError("Missing tracked Rust files in source inventory")
@@ -131,9 +170,21 @@ def verify(output):
         raise ValueError("Missing or invalid SARIF results")
     result_count = len(run["results"])
     saved = save_report(sarif, checksum)
+    # Summarize extraction health without exposing individual findings in public logs.
+    for metric in run.get("properties", {}).get("metricResults", []):
+        key = metric.get("ruleId", "")
+        if re.fullmatch(r"rust/[a-z/-]*(?:successfully-extracted-files|files-extracted-with-errors)", key):
+            print(key, int(metric["value"]))
+    for kind in ("extraction-errors", "extraction-warnings", "unresolved-macro-calls"):
+        count = sum(
+            notification.get("descriptor", {}).get("id") == "rust/diagnostics/" + kind
+            for invocation in run["invocations"]
+            for notification in invocation.get("toolExecutionNotifications", [])
+        )
+        print(f"Rust diagnostics {kind}: {count}")
     print(f"Verified private SARIF copy: {saved.name}, SHA256 {checksum}")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-        print("### Experimental Rust inference run", file=summary)
+        print(f"### Rust CodeQL V1 ({scope})", file=summary)
         print(f"Tracked Rust files in baseline: {len(sources)}. Completed queries: {len(actual)}.", file=summary)
         print(f"Largest observed getNthTypeAt/3 relation: {max(counts)} rows.", file=summary)
         print(f"Local SARIF results: {result_count}. See the upload step for processing status.", file=summary)
@@ -144,8 +195,13 @@ if __name__ == "__main__":
     folder = Path(os.environ["RUNNER_TEMP"]) / "rust-inference"
     if sys.argv[1:] == ["prepare"]:
         recovery_dir()
+        cache = cargo_cache()
+        with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+            print(f"RUST_CARGO_CACHE={cache}", file=env)
         prepare(Path(os.environ["CLI_ROOT"]), folder)
+    elif sys.argv[1:] == ["finish-cache"]:
+        cargo_cache()
     elif sys.argv[1:] == ["verify"]:
         verify(folder)
     else:
-        raise SystemExit("Expected prepare or verify")
+        raise SystemExit("Expected prepare, finish-cache or verify")

@@ -1,11 +1,29 @@
 """Recovery tests with synthetic reports. No network or runner credentials."""
 import os
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
 import rust_trial as trial
+
+
+class ScopeTests(unittest.TestCase):
+    def test_scopes(self):
+        tracked = set(subprocess.check_output(
+            ["git", "ls-files", "-z", "--", "*.rs"], text=True
+        ).strip("\0").split("\0"))
+        self.assertEqual(trial.scoped_sources(tracked, "full"), tracked)
+        weekly = trial.scoped_sources(tracked, "weekly")
+        self.assertEqual(len(tracked - weekly), 18)
+        self.assertIn("screenshare/android/preview/src/lib.rs", weekly)
+        self.assertIn("screenshare/src/microphone.rs", weekly)
+        self.assertIn("screenshare/src/rtc.rs", weekly)
+        with self.assertRaises(ValueError):
+            trial.scoped_sources(tracked, "other")
+        with self.assertRaises(ValueError):
+            trial.scoped_sources(weekly, "weekly")
 
 
 @unittest.skipUnless(os.name == "posix", "Runner recovery uses POSIX file permissions")
@@ -49,6 +67,24 @@ class BackupTests(unittest.TestCase):
         self.backup.chmod(0o755)
         with self.assertRaises(ValueError):
             self.save()
+
+    def test_cargo_cache_reuse_and_retention(self):
+        saved = self.save()
+        with patch.dict(os.environ, {"RUNNER_TOOL_CACHE": str(self.root)}):
+            cache = trial.cargo_cache()
+            artifact = cache / "artifact"
+            artifact.write_bytes(b"test")
+            self.assertEqual(trial.cargo_cache(), cache)
+            self.assertTrue(artifact.exists())
+            with patch.object(subprocess, "check_output", return_value=b"17179869184 cache"):
+                self.assertEqual(trial.cargo_cache(), cache)
+            self.assertFalse(artifact.exists())
+            self.assertTrue(saved.exists())
+            self.assertEqual(cache.stat().st_mode & 0o777, 0o700)
+            cache.rmdir()
+            cache.symlink_to(self.backup, target_is_directory=True)
+            with self.assertRaises(ValueError):
+                trial.cargo_cache()
 
     def test_reject_symlink(self):
         self.backup.symlink_to(self.root, target_is_directory=True)

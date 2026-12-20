@@ -7,7 +7,7 @@ use slint::{
     ComponentHandle,
 };
 use std::{cell::Cell, rc::Rc};
-slint::include_modules!();
+use flint_mobile_layout_check::ui::*;
 #[path = "../../src/mobile_back.rs"]
 mod mobile_back;
 mod native {

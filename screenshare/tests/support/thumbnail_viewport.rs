@@ -11,7 +11,7 @@ use std::{
     sync::atomic::{AtomicBool, AtomicUsize, Ordering},
     time::{Duration, Instant},
 };
-slint::include_modules!();
+use crate::{AppWindow, ChatAttachment, ChatMessage, TEST_BUDGET};
 #[path = "../../src/thumbnail_ui.rs"]
 mod thumbnail_ui;
 struct Headless(Rc<MinimalSoftwareWindow>);

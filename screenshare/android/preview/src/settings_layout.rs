@@ -7,7 +7,7 @@ use slint::{
     ComponentHandle,
 };
 use std::{path::Path, rc::Rc};
-slint::include_modules!();
+use flint_mobile_layout_check::ui::*;
 struct Headless(Rc<MinimalSoftwareWindow>);
 impl Platform for Headless {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {

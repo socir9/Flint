@@ -1,23 +1,41 @@
-name: Rust CodeQL inference trial
+name: Rust CodeQL V1
 on:
+  schedule:
+    - cron: '17 3 * * 1'
+    - cron: '43 4 1 * *'
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Rust scan scope
+        type: choice
+        required: true
+        default: full
+        options: [full, weekly]
 
 permissions:
   contents: read
   security-events: write
 
 jobs:
+  # Keep the workflow path and job ID for the existing Code Scanning analysis key.
   trial:
-    name: Rust inference trial (full)
-    if: github.repository == 'socir9/Flint' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    name: Rust CodeQL V1 (${{ github.event.schedule == '17 3 * * 1' && 'weekly' || inputs.mode || 'full' }})
+    if: >-
+      github.repository == 'socir9/Flint' && github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'schedule' &&
+        (github.event.schedule == '17 3 * * 1' || github.event.schedule == '43 4 1 * *')) ||
+       (github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'weekly')))
+    env:
+      RUST_SCOPE: ${{ github.event.schedule == '17 3 * * 1' && 'weekly' || inputs.mode || 'full' }}
     runs-on: [self-hosted, linux, x64, codeql-rust, technolutions]
-    timeout-minutes: 720
+    timeout-minutes: 120
     concurrency:
       group: codeql-rust
       cancel-in-progress: false
     steps:
       - name: Require exact trusted ref and host before checkout
         run: |
+          test "$GITHUB_REPOSITORY" = socir9/Flint
           test "$GITHUB_REF" = refs/heads/main
           test "$RUNNER_NAME" = technolutions-codeql-rust-host
           echo "CLI_ROOT=$RUNNER_TOOL_CACHE/CodeQL/2.27.7/x64/codeql" >> "$GITHUB_ENV"
@@ -33,12 +51,27 @@ jobs:
           "$CLI_ROOT/codeql" version
           python3 .github/codeql/rust_trial.py prepare
 
-      - name: Extract full Rust database
+      - name: Extract Rust database
+        shell: bash
+        env:
+          FLINT_CODEQL_EXTRACT: '1'
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          CARGO_INCREMENTAL: '0'
         run: |
+          scope=()
+          case "$RUST_SCOPE" in
+            full) ;;
+            weekly) scope+=(--codescanning-config="$GITHUB_WORKSPACE/.github/codeql/rust-weekly.yml") ;;
+            *) exit 1 ;;
+          esac
+          export CODEQL_EXTRACTOR_RUST_OPTION_CARGO_TARGET_DIR="${RUST_CARGO_CACHE:?}"
+          status=0
           "$CLI_ROOT/codeql" database create "$TRIAL/db" --source-root="$GITHUB_WORKSPACE" \
-            --language=rust --build-mode=none --threads=20 --ram=40960
+            --language=rust --build-mode=none --threads=20 --ram=40960 "${scope[@]}" || status=$?
+          python3 -B .github/codeql/rust_trial.py finish-cache
+          exit "$status"
 
-      - name: Compile and evaluate the experimental suite locally
+      - name: Compile and evaluate all 38 Rust queries
         shell: bash
         run: |
           # Private to this runner and the pinned CLI, pack and patched library.
@@ -82,5 +115,6 @@ jobs:
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           sarif_file: ${{ runner.temp }}/rust-inference/trial.sarif
-          category: /language:rust/full
+          # Weekly exclusions must never resolve a full-scan alert.
+          category: /language:rust/${{ env.RUST_SCOPE }}
           wait-for-processing: true

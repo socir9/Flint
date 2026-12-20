@@ -6,7 +6,7 @@ use slint::{
     ComponentHandle,
 };
 use std::{cell::RefCell, rc::Rc};
-slint::include_modules!();
+use screenshare::ui::AppWindow;
 struct Headless(Rc<MinimalSoftwareWindow>);
 impl Platform for Headless {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {

@@ -158,6 +158,17 @@ async fn command(selection: &Selection) -> Result<tokio::process::Command, Strin
     Ok(command)
 }
 
+async fn wait_for_selection(
+    settings: &mut watch::Receiver<Selection>,
+    stop: &CancellationToken,
+) -> bool {
+    tokio::select! {
+        biased;
+        _ = stop.cancelled() => false,
+        next = settings.changed() => next.is_ok(),
+    }
+}
+
 async fn while_current<T>(
     settings: &mut watch::Receiver<Selection>,
     stop: &CancellationToken,
@@ -231,7 +242,9 @@ impl Microphone {
                     if let Some(ready) = ready.take() {
                         let _ = ready.send(Ok(()));
                     }
-                    tokio::select! {biased;_=worker_stop.cancelled()=>break,r=settings.changed()=>if r.is_err(){break}}
+                    if !wait_for_selection(&mut settings, &worker_stop).await {
+                        break;
+                    }
                     continue;
                 }
                 let result=async {
@@ -266,7 +279,9 @@ impl Microphone {
                         let _ = ready.send(Err(error));
                         break;
                     }
-                    tokio::select! {biased;_=worker_stop.cancelled()=>break,r=settings.changed()=>if r.is_err(){break}}
+                    if !wait_for_selection(&mut settings, &worker_stop).await {
+                        break;
+                    }
                 } else {
                     worker_status.lock().unwrap().clear();
                 }
@@ -293,6 +308,25 @@ impl Microphone {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn selection_wait_stops_on_close_and_prioritizes_cancellation() {
+        let stop = CancellationToken::new();
+        let (tx, mut rx) = watch::channel(Selection {
+            id: String::new(),
+            name: String::new(),
+            muted: true,
+        });
+        tx.send_modify(|s| s.muted = false);
+        assert!(wait_for_selection(&mut rx, &stop).await);
+        tx.send_modify(|s| s.muted = true);
+        stop.cancel();
+        assert!(!wait_for_selection(&mut rx, &stop).await);
+        assert!(rx.has_changed().unwrap());
+        drop(tx);
+        rx.borrow_and_update();
+        assert!(!wait_for_selection(&mut rx, &CancellationToken::new()).await);
+    }
+
     #[tokio::test]
     async fn monitoring_is_local_nonblocking_and_never_unmutes() {
         let stop = CancellationToken::new();
