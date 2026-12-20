@@ -108,7 +108,9 @@ jobs:
           restore-keys: |
             android-jvm-v1-${{ runner.os }}-
       - name: Test Compose debug and platform release
-        run: ./gradlew --no-daemon --continue :compose:app:testDebugUnitTest :platform:app:testReleaseUnitTest
+        run: ./gradlew --no-daemon --continue :compose:app:assembleDebug :compose:app:testDebugUnitTest :platform:app:testReleaseUnitTest
+      - name: Verify APK versions, package identity and architectures
+        run: python3 -B .github/scripts/check_android_apks.py
       - name: Require executed tests in both Android projects
         shell: python
         run: |
@@ -145,6 +147,10 @@ jobs:
           persist-credentials: false
       - name: Rust toolchain
         run: rustup toolchain install 1.98.0 --profile minimal
+      - name: Install Slint font and windowing dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libfontconfig1-dev libxkbcommon-dev libxcb1-dev libwayland-dev libdbus-1-dev
       - name: Restore preview dependencies
         id: preview-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830

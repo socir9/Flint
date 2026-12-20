@@ -471,8 +471,14 @@ class StreamAudioDisposalTest {
         bridge.javaClass.getDeclaredMethod("drainStreamAudio", Room::class.java, StreamAudio::class.java)
             .also { it.isAccessible = true }.invoke(bridge, output.room, old)
         try {
-            old.awaitClosed()
-            kotlinx.coroutines.withTimeout(5_000) { output.publicationStarted.await() }
+            // Teardown runs on a real executor. A virtual deadline can expire
+            // before it dispatches the second waiter back to the main test queue.
+            withContext(Dispatchers.Default) {
+                withTimeout(5_000) {
+                    old.awaitClosed()
+                    output.publicationStarted.await()
+                }
+            }
             assertTrue("The replacement reached the SDK publication", output.inPublish)
             session.end("old")
             runCurrent()

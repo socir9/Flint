@@ -66,7 +66,13 @@ jobs:
           build-mode: ${{ matrix.build-mode }}
       - name: Build Java and Kotlin
         if: matrix.language == 'java-kotlin'
-        run: ./gradlew --no-daemon --no-build-cache assemble testClasses
+        # Android CI assembles the APKs. Trace all application and test
+        # compilers here without spending scan time on dexing or packaging.
+        run: >-
+          ./gradlew --no-daemon --no-build-cache
+          :compose:app:compileDebugJavaWithJavac :platform:app:compileReleaseJavaWithJavac
+          testClasses :compose:app:compileDebugAndroidTestKotlin
+          :platform:app:compileReleaseAndroidTestJavaWithJavac
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
