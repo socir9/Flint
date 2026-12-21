@@ -51,7 +51,7 @@ semver = "=1.0.28"
 directories = "6"
 livekit = { version = "=0.9.3", features = ["rustls-tls-native-roots", "glib-main-loop"] }
 libwebrtc = { version = "=0.3.50" }
-rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
+rfd = { version = "0.16", default-features = false, features = ["xdg-portal", "tokio"] }
 
 [target.'cfg(windows)'.dependencies]
 slint = { version = "=1.18.1", default-features = false, features = ["unstable-winit-030"] }
