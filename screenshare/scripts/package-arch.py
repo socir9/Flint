@@ -62,7 +62,7 @@ def main():
         # These are owned temporary copies, never hardlinks to user input/cache.
         hashes = {name: digest(stage / name) for name in [*names, "icons.tar"]}
         for legacy in selected:
-            variant_names = names if legacy else [*names, "icons.tar"]
+            variant_names = [*names, "icons.tar"]
             variant = stage / ('bridge' if legacy else 'regular')
             variant.mkdir()
             for name in variant_names:
@@ -72,9 +72,7 @@ def main():
                     os.link(stage / name, variant / name)
             if legacy:
                 desktop = variant / 'screenshare.desktop'
-                # Old signed helpers reject hicolor paths. Keep the bridge on a
-                # system icon until it migrates to the regular Flint package.
-                desktop.write_text(desktop.read_text().replace("Exec=/usr/bin/flint", "Exec=/usr/bin/orbitchat-rust").replace("Exec=flint", "Exec=orbitchat-rust").replace("TryExec=flint", "TryExec=orbitchat-rust").replace("Icon=flint", "Icon=applications-internet"))
+                desktop.write_text(desktop.read_text().replace("Exec=/usr/bin/flint", "Exec=/usr/bin/orbitchat-rust").replace("Exec=flint", "Exec=orbitchat-rust").replace("TryExec=flint", "TryExec=orbitchat-rust"))
             template_name = "PKGBUILD.updater-bridge" if legacy else "PKGBUILD"
             template = (ROOT / "packaging" / template_name).read_text()
             template = re.sub(r"(?m)^pkgver=.*$", "pkgver=" + version, template)

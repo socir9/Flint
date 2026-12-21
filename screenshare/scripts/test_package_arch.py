@@ -43,9 +43,8 @@ class ArchPackageTests(unittest.TestCase):
                 executable = 'orbitchat-rust' if cwd.name == 'bridge' else 'flint'
                 self.assertIn(f'Exec=/usr/bin/{executable}\n', desktop)
                 self.assertIn(f'TryExec=/usr/bin/{executable}\n', desktop)
-                icon = 'applications-internet' if cwd.name == 'bridge' else 'flint'
-                self.assertIn(f'Icon={icon}\n', desktop)
-                self.assertEqual((cwd / 'icons.tar').exists(), cwd.name != 'bridge')
+                self.assertIn('Icon=flint\n', desktop)
+                self.assertTrue((cwd / 'icons.tar').exists())
                 seen.append((cwd / 'licenses.tar').stat().st_ino)
                 (cwd / (name + '-0.2.23-1-x86_64.pkg.tar.zst')).write_bytes(b'fixture-package')
             with patch('sys.argv', ['package-arch.py', '--input', str(stage), '--output', str(root / 'packages'), '--with-updater-bridge']), patch.object(packager.subprocess, 'run', side_effect=makepkg), contextlib.redirect_stdout(io.StringIO()) as output:
