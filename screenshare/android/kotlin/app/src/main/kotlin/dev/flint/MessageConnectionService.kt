@@ -9,6 +9,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 /** Keeps the signed-in chat session eligible for realtime delivery while minimized.
  * The activity owns the WebSocket. Removing the task ends both lifetimes. */
@@ -16,6 +24,8 @@ class MessageConnectionService : Service() {
     override fun onBind(intent: Intent?) = null
 
     private var running = false
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var pollJob: Job? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Returning to the app must not repost a dismissed notification.
@@ -40,6 +50,14 @@ class MessageConnectionService : Service() {
                 startForeground(ID, notification)
             }
             running = true
+            if (pollJob == null) {
+                pollJob = serviceScope.launch {
+                    while (isActive) {
+                        MessageChecks.tryCheck(applicationContext)
+                        delay(POLL_INTERVAL_MILLIS)
+                    }
+                }
+            }
             if (!MessageNotifier.enabled(this) || !channelAllowed(this) ||
                 !getSharedPreferences("appearance", MODE_PRIVATE).getBoolean("keepChatConnected", false)) {
                 stopSelfResult(startId)
@@ -49,12 +67,21 @@ class MessageConnectionService : Service() {
         } catch (_: SecurityException) {
             stopSelfResult(startId)
         }
-        return START_NOT_STICKY
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        pollJob?.cancel()
+        serviceScope.cancel()
+        pollJob = null
+        running = false
+        super.onDestroy()
     }
 
     companion object {
         const val ID = 1803
         const val CHANNEL = "flint_message_connection"
+        private const val POLL_INTERVAL_MILLIS = 30_000L
 
         fun channelAllowed(context: Context): Boolean {
             val manager = context.getSystemService(NotificationManager::class.java)

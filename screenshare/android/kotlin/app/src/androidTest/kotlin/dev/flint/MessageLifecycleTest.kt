@@ -143,7 +143,7 @@ class MessageLifecycleTest {
                 fun scheduled() = scheduler.getPendingJob(MessageChecks.JOB)
                 fun noServiceNotice() = assertFalse(manager.activeNotifications.any { it.id == 1803 })
                 assertTrue(model.backgroundMessages)
-                assertFalse(model.keepChatConnected)
+                assertTrue(model.keepChatConnected)
                 assertNotNull(scheduled())
                 assertFalse(scheduled()!!.isPersisted)
                 withContext(Dispatchers.Main) { model.syncBackgroundMessages() }

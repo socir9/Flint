@@ -40,7 +40,7 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths" />
         </provider>
         <service android:name=".MessageConnectionService" android:exported="false"
-            android:foregroundServiceType="remoteMessaging" android:stopWithTask="true" />
+            android:foregroundServiceType="remoteMessaging" />
         <service android:name=".PushMessagingService" android:exported="false">
             <intent-filter>
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />

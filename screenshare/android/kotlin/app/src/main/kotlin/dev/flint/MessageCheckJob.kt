@@ -64,7 +64,13 @@ internal object MessageChecks {
 
     fun detach(context: Context, api: OrbitApi) {
         if (live !== api) return
-        MessageConnectionService.stop(context)
+        // The Activity/ViewModel may be destroyed when the task is swiped away.
+        // Keep the notification service alive when background messaging remains
+        // enabled. Explicit sign-out and the settings toggle call cancel().
+        if (!context.getSharedPreferences("appearance", Context.MODE_PRIVATE)
+                .getBoolean("keepChatConnected", true)) {
+            MessageConnectionService.stop(context)
+        }
         live = null
         visible = false
         generation++
