@@ -11,6 +11,12 @@ on:
         required: true
         default: full
         options: [full, weekly]
+      evaluator_cache:
+        description: Evaluator cache mode for a controlled benchmark
+        type: choice
+        required: true
+        default: off
+        options: [off, persistent-experiment]
 
 permissions:
   contents: read
@@ -27,6 +33,7 @@ jobs:
        (github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'weekly')))
     env:
       RUST_SCOPE: ${{ github.event.schedule == '17 3 * * 1' && 'weekly' || inputs.mode || 'full' }}
+      RUST_EVALUATOR_CACHE: ${{ inputs.evaluator_cache || 'off' }}
     runs-on: [self-hosted, linux, x64, codeql-rust, technolutions]
     timeout-minutes: 120
     concurrency:
@@ -92,6 +99,20 @@ jobs:
           "$CLI_ROOT/codeql" resolve ram --dataset="$TRIAL/db/db-rust" \
             --ram=40960 --off-heap-ram="$off_heap"
 
+          evaluator_args=(--expect-discarded-cache)
+          if [[ "$RUST_EVALUATOR_CACHE" == "persistent-experiment" ]]; then
+            evaluator_cache="$RUNNER_TOOL_CACHE/flint-rust-evaluator-v1"
+            if [[ ! -e "$evaluator_cache" ]]; then mkdir -m 700 -- "$evaluator_cache"; fi
+            if [[ -L "$evaluator_cache" || ! -d "$evaluator_cache" || ! -O "$evaluator_cache" || $(stat -c %a -- "$evaluator_cache") != 700 ]]; then
+              echo "Unsafe Rust evaluator cache" >&2
+              exit 1
+            fi
+            # CodeQL owns invalidation. The cache is bounded and private. This
+            # mode is an explicit benchmark and is off for scheduled scans.
+            evaluator_args=(--common-caches="$evaluator_cache" --max-disk-cache=8192)
+            echo "Rust evaluator cache experiment enabled at $evaluator_cache"
+          fi
+
           progress() {
             while sleep 300 >/dev/null 2>&1; do
               count=$(find "$TRIAL/db/results" -type f -name '*.bqrs' 2>/dev/null | wc -l) || count=0
@@ -105,8 +126,9 @@ jobs:
           monitor=$!
           trap 'kill "$monitor" 2>/dev/null || true' EXIT
           "$CLI_ROOT/codeql" database analyze "$TRIAL/db" "$TRIAL/rust/codeql-suites/rust-code-scanning.qls" \
-            --threads=20 --ram=40960 --off-heap-ram="$off_heap" --expect-discarded-cache \
+            --threads=20 --ram=40960 --off-heap-ram="$off_heap" \
             --no-default-compilation-cache --compilation-cache="$cache" --compilation-cache-size=1024 \
+            "${evaluator_args[@]}" \
             --format=sarif-latest --output="$TRIAL/trial.sarif"
 
       - name: Verify query outputs and preserve a private SARIF copy

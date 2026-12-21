@@ -10,6 +10,9 @@
 - CodeQL records a private evaluator profile in the step summary. It reports
   TypeInference iteration counts and the largest generated relations without
   exposing source diagnostics or SARIF findings.
+- CodeQL exposes an explicit `persistent-experiment` evaluator-cache mode.
+  Scheduled scans keep the default `off` mode. CodeQL owns invalidation and the
+  private cache is capped at 8 GiB.
 - Backend keeps its existing server, contract, infrastructure and compose path
   filter. The full pytest step now records its 20 slowest tests to support a
   later safe shard decision.
@@ -34,7 +37,7 @@ next safe overlay design.
     {"platform":"Windows","kind":"automated","area":"infrastructure","command":"actionlint -config-file labels.yaml .github/workflows/*.yml","environment":"Windows local workflow validation","result":"PASS","source":"self-reported","artifact":"actionlint exit 0"},
     {"platform":"Linux","kind":"automated","area":"infrastructure","command":"actionlint -config-file labels.yaml .github/workflows/*.yml","environment":"Linux hosted execution pending in PR CI","result":"NOT RUN","source":"self-reported","artifact":"none — local actionlint ran on Windows","reason":"Hosted Linux workflow execution is supplied by the pull request checks."}
   ],
-  "limitations": ["No physical Android device or emulator was used.","The Rust profile is diagnostic and does not claim a query speed improvement until a full 38-query scan uses it.","Overlay PR analysis remains disabled because untrusted PR code must not run on the trusted self-hosted runner."]
+  "limitations": ["No physical Android device or emulator was used.","The Rust profile and evaluator-cache mode require a trusted full-scan comparison before claiming a speed gain.","Overlay PR analysis remains disabled because untrusted PR code must not run on the trusted self-hosted runner."]
 }
 ```
 
@@ -50,3 +53,5 @@ next safe overlay design.
 ## Acceptance criteria and remaining limitations
 
 Hosted CI must confirm that the two shards run concurrently and that a failed shard fails the existing aggregator job. Backend pytest sharding remains disabled until database and service isolation are proven.
+
+The evaluator-cache experiment was added but not run. It must be dispatched explicitly on trusted `main` and compared with the default-mode full scan before enabling it for scheduled runs.
