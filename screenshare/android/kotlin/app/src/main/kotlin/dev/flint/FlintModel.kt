@@ -98,7 +98,9 @@ internal class FlintModel private constructor(
     private val messageNotifier = MessageNotifier(application)
     val backgroundMessages: Boolean get() = prefs.getBoolean("backgroundMessages", true)
 
-    val keepChatConnected: Boolean get() = prefs.getBoolean("keepChatConnected", false)
+    // Keep a foreground polling service by default so notifications continue
+    // after the activity is swiped away. The user can disable it in settings.
+    val keepChatConnected: Boolean get() = prefs.getBoolean("keepChatConnected", true)
 
     fun setKeepChatConnected(enabled: Boolean) {
         prefs.edit().putBoolean("keepChatConnected", enabled).apply()
