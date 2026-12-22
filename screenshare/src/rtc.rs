@@ -55,6 +55,28 @@ fn supported_video_frame_size(width: u32, height: u32) -> bool {
         && u64::from(width) * u64::from(height) <= 4096 * 2160
 }
 
+#[cfg(windows)]
+fn ddagrab_available() -> bool {
+    if std::env::var("FLINT_CAPTURE_BACKEND").as_deref() == Ok("gdigrab") {
+        return false;
+    }
+    crate::process::command("ffmpeg")
+        .args(["-hide_banner", "-filters"])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| {
+            let text = format!(
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            text.lines()
+                .any(|line| line.split_whitespace().any(|token| token == "ddagrab"))
+        })
+        .unwrap_or(false)
+}
+
 #[derive(Clone)]
 pub struct Frame {
     pub width: u32,
@@ -1137,33 +1159,50 @@ impl Rtc {
         } else {
             #[cfg(windows)]
             {
-                command
-                    .args(["-f", "gdigrab", "-framerate"])
-                    .arg(fps.to_string());
-                if settings.device.starts_with("window:") {
-                    crate::capture_sources::window_id(&settings.device)?;
-                    let windows = crate::capture_sources::windows();
-                    let (_, title) = windows
+                if !settings.device.starts_with("window:")
+                    && settings.device.starts_with("monitor:")
+                    && ddagrab_available()
+                {
+                    let output_idx = crate::capture_sources::monitors()
                         .iter()
-                        .find(|(id, _)| id == &settings.device)
-                        .ok_or("Selected window unavailable. Refresh sources.")?;
-                    if windows.iter().filter(|(_, name)| name == title).count() != 1 {
-                        return Err("Window title is ambiguous. Choose a monitor instead.".into());
-                    }
-                    command.arg("-i").arg(format!("title={title}"));
+                        .position(|source| source.id == settings.device)
+                        .unwrap_or(0);
+                    let rect = geometry.unwrap();
+                    command
+                        .args(["-f", "lavfi", "-i"])
+                        .arg(format!(
+                            "ddagrab=output_idx={output_idx}:framerate={fps}:video_size={}x{}:draw_mouse=1:dup_frames=0",
+                            rect.width, rect.height
+                        ));
                 } else {
                     command
-                        .arg("-offset_x")
-                        .arg(geometry.unwrap().x.to_string())
-                        .arg("-offset_y")
-                        .arg(geometry.unwrap().y.to_string())
-                        .arg("-video_size")
-                        .arg(format!(
-                            "{}x{}",
-                            geometry.unwrap().width,
-                            geometry.unwrap().height
-                        ))
-                        .args(["-i", "desktop"]);
+                        .args(["-f", "gdigrab", "-framerate"])
+                        .arg(fps.to_string());
+                    if settings.device.starts_with("window:") {
+                        crate::capture_sources::window_id(&settings.device)?;
+                        let windows = crate::capture_sources::windows();
+                        let (_, title) = windows
+                            .iter()
+                            .find(|(id, _)| id == &settings.device)
+                            .ok_or("Selected window unavailable. Refresh sources.")?;
+                        if windows.iter().filter(|(_, name)| name == title).count() != 1 {
+                            return Err("Window title is ambiguous. Choose a monitor instead.".into());
+                        }
+                        command.arg("-i").arg(format!("title={title}"));
+                    } else {
+                        command
+                            .arg("-offset_x")
+                            .arg(geometry.unwrap().x.to_string())
+                            .arg("-offset_y")
+                            .arg(geometry.unwrap().y.to_string())
+                            .arg("-video_size")
+                            .arg(format!(
+                                "{}x{}",
+                                geometry.unwrap().width,
+                                geometry.unwrap().height
+                            ))
+                            .args(["-i", "desktop"]);
+                    }
                 }
             }
             #[cfg(target_os = "linux")]
@@ -1201,7 +1240,7 @@ impl Rtc {
         if !settings.camera {
             command.args(["-fps_mode", "passthrough"]);
         }
-        command.arg("-vf").arg(format!("scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2")).args(["-an","-pix_fmt","yuv420p","-f","rawvideo","pipe:1"]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
+        command.arg("-vf").arg(format!("scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos,setsar=1,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2")).args(["-an","-pix_fmt","yuv420p","-f","rawvideo","pipe:1"]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
         #[cfg(target_os = "linux")]
         if let Some(ref sources) = wayland_selected {
             let (direct_command, guard) = crate::wayland_direct::command(sources, width, height, fps)?;
@@ -1485,7 +1524,14 @@ impl Rtc {
                 }
                 if let Some(encoder) = hardware.as_ref() {
                     if let Ok(slot) = encoder.input.try_reserve() {
-                        slot.send(bytes.clone());
+                        // The capture buffer is no longer needed after this
+                        // handoff. Move it into the bounded encoder queue
+                        // instead of cloning an entire 4K frame on every tick.
+                        let frame = std::mem::replace(
+                            &mut bytes,
+                            vec![0; width as usize * height as usize * 3 / 2],
+                        );
+                        slot.send(frame);
                         rtc.frames_sent.fetch_add(1, Ordering::Relaxed);
                     } else {
                         rtc.frames_dropped.fetch_add(1, Ordering::Relaxed);

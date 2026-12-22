@@ -206,6 +206,16 @@ fn restart_due(
         || (rate_changed && since_restart >= Duration::from_secs(2))
 }
 
+/// Keep high-rate streams responsive during encoder warm-up without pinning
+/// them to the old 2 Mb/s ceiling. WebRTC still owns later congestion updates.
+fn startup_bitrate(fps: u64, bitrate: u64) -> u64 {
+    if fps > 60 {
+        bitrate.min(8_000_000)
+    } else {
+        bitrate
+    }
+}
+
 struct Running {
     child: tokio::process::Child,
     raw: mpsc::Sender<Arc<Vec<u8>>>,
@@ -296,14 +306,16 @@ async fn launch(
             },
         ]);
     }
-    if codec != Codec::Av1 {
+    if codec == Codec::Hevc {
+        // AMF already emits VPS/SPS/PPS. hevc_metadata=aud=insert tries to
+        // rebuild extradata from that stream and rejects valid AMF output.
+        // Ask the encoder for AUD directly instead.
+        cmd.args(["-aud", "1"]);
+    }
+    if codec == Codec::H264 {
         cmd.args([
             "-bsf:v",
-            if hevc {
-                "filter_units=remove_types=35,hevc_metadata=aud=insert"
-            } else {
-                "filter_units=remove_types=9,h264_metadata=aud=insert"
-            },
+            "filter_units=remove_types=9,h264_metadata=aud=insert",
         ]);
     }
     cmd.args([
@@ -442,7 +454,7 @@ impl Encoder {
             // The requested rate is a ceiling. Until WebRTC reports bandwidth,
             // a full-rate keyframe can fill its pacer for several seconds.
             let bitrate_ceiling = bitrate;
-            let bitrate = if fps > 60 { bitrate.min(2_000_000) } else { bitrate };
+            let bitrate = startup_bitrate(fps, bitrate);
             let Some((mut running, first_packet)) = launch(
                 &name,
                 codec,
@@ -600,6 +612,12 @@ impl Encoder {
 mod tests {
     use super::*;
     #[test]
+    fn high_rate_startup_does_not_stay_blurry_at_two_megabits() {
+        assert_eq!(startup_bitrate(60, 40_000_000), 40_000_000);
+        assert_eq!(startup_bitrate(120, 40_000_000), 8_000_000);
+        assert_eq!(startup_bitrate(120, 4_000_000), 4_000_000);
+    }
+    #[test]
     fn key_request_near_next_gop_keeps_encoder_alive_but_stalls_and_rate_changes_recover() {
         let age = Duration::from_secs(5);
         assert!(!restart_due(true, false, age, Duration::from_millis(910)));
@@ -680,25 +698,49 @@ mod tests {
     #[tokio::test]
     #[ignore = "Requires a GPU encoder; uses only owned synthetic pixels, no capture or GUI"]
     async fn hardware_access_unit_decodes() {
+        let codec = match std::env::var("FLINT_GPU_CODEC").as_deref() {
+            Ok("hevc") => Codec::Hevc,
+            Ok("av1") => Codec::Av1,
+            _ => Codec::H264,
+        };
+        // AMD AMF rejects tiny HEVC surfaces such as 320x240 with
+        // AMF_OUT_OF_RANGE. Use the smallest normal capture profile instead.
+        let (width, height) = (640u32, 360u32);
         let stop = CancellationToken::new();
-        let mut first = vec![128; 320 * 240 * 3 / 2];
-        for (y, row) in first[..320 * 240].chunks_mut(320).enumerate() {
+        let mut first = vec![128; width as usize * height as usize * 3 / 2];
+        for (y, row) in first[..(width * height) as usize]
+            .chunks_mut(width as usize)
+            .enumerate()
+        {
             for (x, pixel) in row.iter_mut().enumerate() {
                 *pixel = ((x + y) % 180 + 30) as u8;
             }
         }
+        let prefix = match codec {
+            Codec::H264 => "h264",
+            Codec::Hevc => "hevc",
+            Codec::Av1 => "av1",
+        };
         let names = if cfg!(windows) {
-            ["h264_amf", "h264_nvenc", "h264_qsv"]
+            [
+                format!("{prefix}_amf"),
+                format!("{prefix}_nvenc"),
+                format!("{prefix}_qsv"),
+            ]
         } else {
-            ["h264_vaapi", "h264_nvenc", "h264_qsv"]
+            [
+                format!("{prefix}_vaapi"),
+                format!("{prefix}_nvenc"),
+                format!("{prefix}_qsv"),
+            ]
         };
         let mut selected = None;
         for name in names {
             if let Some((running, packet)) = launch(
-                name,
-                Codec::H264,
-                320,
-                240,
+                &name,
+                codec,
+                width,
+                height,
                 30,
                 2_000_000,
                 &first,
@@ -711,14 +753,41 @@ mod tests {
                 break;
             }
         }
-        let (name, _running, packet) = selected.expect("No hardware H.264 encoder available");
+        let (name, _running, packet) = selected.expect("No hardware encoder available");
+        let (input_format, encoded) = if codec == Codec::Av1 {
+            // launch() removes the IVF container before returning an access
+            // unit. Re-wrap the first AV1 unit so FFmpeg's decoder receives a
+            // valid sequence header and frame record.
+            let mut ivf = vec![0u8; 32];
+            ivf[..4].copy_from_slice(b"DKIF");
+            ivf[6..8].copy_from_slice(&32u16.to_le_bytes());
+            ivf[8..12].copy_from_slice(b"AV01");
+            ivf[12..14].copy_from_slice(&(width as u16).to_le_bytes());
+            ivf[14..16].copy_from_slice(&(height as u16).to_le_bytes());
+            ivf[16..20].copy_from_slice(&30u32.to_le_bytes());
+            ivf[20..24].copy_from_slice(&1u32.to_le_bytes());
+            ivf[24..28].copy_from_slice(&1u32.to_le_bytes());
+            ivf.extend((packet.len() as u32).to_le_bytes());
+            ivf.extend([0; 8]);
+            ivf.extend(packet);
+            ("ivf", ivf)
+        } else {
+            (
+                match codec {
+                    Codec::H264 => "h264",
+                    Codec::Hevc => "hevc",
+                    Codec::Av1 => unreachable!(),
+                },
+                packet,
+            )
+        };
         let mut command = tokio::process::Command::from(crate::process::command("ffmpeg"));
         let mut decoder = command
             .args([
                 "-v",
                 "error",
                 "-f",
-                "h264",
+                input_format,
                 "-i",
                 "pipe:0",
                 "-frames:v",
@@ -736,7 +805,7 @@ mod tests {
             .spawn()
             .unwrap();
         let mut stdin = decoder.stdin.take().unwrap();
-        stdin.write_all(&packet).await.unwrap();
+        stdin.write_all(&encoded).await.unwrap();
         drop(stdin);
         let decoded = tokio::time::timeout(Duration::from_secs(10), decoder.wait_with_output())
             .await
@@ -747,10 +816,10 @@ mod tests {
             "{}",
             String::from_utf8_lossy(&decoded.stderr)
         );
-        assert_eq!(decoded.stdout.len(), 320 * 240 * 3);
+        assert_eq!(decoded.stdout.len(), width as usize * height as usize * 3);
         assert!(decoded.stdout.windows(3).any(|v| v[0] > 30));
         stop.cancel();
-        println!("PASS: {name} encoded synthetic pixels; first access unit decoded at320x240");
+        println!("PASS: {name} encoded {codec:?} synthetic pixels; first access unit decoded at {width}x{height}");
     }
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     #[ignore = "Requires the owned loopback SFU and a GPU; synthetic frames only"]
