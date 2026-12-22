@@ -17,6 +17,7 @@ param(
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'release-android-lib.ps1')
 $policy=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'release-policy.json') -Raw | ConvertFrom-Json
+if($env:FLINT_ANDROID_ORIGIN){$policy.origin=$env:FLINT_ANDROID_ORIGIN.TrimEnd('/')+'/' }
 $android=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $repo=[IO.Path]::GetFullPath((Join-Path $android '../..'))
 $originalLocation=Get-Location
