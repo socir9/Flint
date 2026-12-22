@@ -266,6 +266,10 @@ jobs:
           for value in FLINT_PUBLISH_HOST FLINT_PUBLISH_USER FLINT_PUBLISH_ROOT FLINT_PUBLISH_COMMAND FLINT_PUBLISH_SSH_KEY FLINT_PUBLISH_KNOWN_HOSTS; do
             test -n "${!value:-}" || { echo "Missing $value" >&2; exit 1; }
           done
+          [[ "$FLINT_PUBLISH_HOST" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "Invalid publisher host" >&2; exit 1; }
+          [[ "$FLINT_PUBLISH_USER" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "Invalid publisher user" >&2; exit 1; }
+          [[ "$FLINT_PUBLISH_ROOT" =~ ^/[A-Za-z0-9._/-]+$ && "$FLINT_PUBLISH_ROOT" != *..* ]] || { echo "Invalid publisher staging root" >&2; exit 1; }
+          [[ "$FLINT_PUBLISH_COMMAND" =~ ^/[A-Za-z0-9._/-]+$ && "$FLINT_PUBLISH_COMMAND" != *..* ]] || { echo "Invalid publisher command path" >&2; exit 1; }
           install -m 700 -d "$RUNNER_TEMP/flint-ssh"
           install -m 600 /dev/stdin "$RUNNER_TEMP/flint-ssh/key" <<< "$FLINT_PUBLISH_SSH_KEY"
           install -m 600 /dev/stdin "$RUNNER_TEMP/flint-ssh/known_hosts" <<< "$FLINT_PUBLISH_KNOWN_HOSTS"
