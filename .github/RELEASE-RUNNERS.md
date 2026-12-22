@@ -46,3 +46,13 @@ signed artifacts and verify access before setting FLINT_PUBLISH_ENABLED.
 A mixed release checks both builds before deployment. Android activates first.
 If desktop fails later, Android remains live. Check both feeds before retrying.
 A fresh Android build advances the version if the live feed already has it.
+
+## Current public-repository fallback
+
+The public `socir9/Flint` repository cannot safely host the signing runners.
+The available API credential cannot access organization runner groups, and
+repository-level runners on a public repository would be reachable by
+untrusted pull-request workflows. The configured alternative is the private
+`Nyxaa-UXdrozd/Flint-release` repository. It owns `flint-signer` and
+`flint-publisher`, checks the merged public `main` SHA and CI before checkout,
+and keeps `FLINT_PUBLISH_ENABLED=false` until production approval.
