@@ -34,3 +34,25 @@ shell command from a pull request.
 Until these settings and runner identities are verified, the gate still checks
 the merged PR and CI but skips packaging and publication. This avoids claiming
 a release when signing or server rollback controls are absent.
+
+## Public repository isolation
+
+The public Flint repository must not host a signer or feed publisher runner.
+Repository-level labels do not restrict untrusted pull requests. The working
+deployment uses the private `Nyxaa-UXdrozd/Flint-release` repository. Its
+workflow checks the merged public `main` SHA and exact CI results before
+checking out source. `flint-signer` runs under the existing Windows profile and
+`flint-publisher` runs as the dedicated `flintrelease` account on
+`technolutions`.
+
+The server publisher is installed from
+`deploy/flint-publisher/native-publish.py` as a root-owned fixed wrapper. It
+accepts only `/srv/flint-publisher-staging/native`, verifies package names,
+sizes, SHA-256 values, release version and feed URLs, retains metadata history,
+and replaces the active manifest atomically. Android uses the forced-command
+receiver installed by `screenshare/android/scripts/install-receiver.sh`.
+
+The current private workflow has `FLINT_RELEASE_ENABLED=true` for staging
+builds and `FLINT_PUBLISH_ENABLED=false`. Production publication stays off
+until the private signer, publisher, public HTTPS readback and rollback tests
+have all passed.
