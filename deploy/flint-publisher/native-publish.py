@@ -14,6 +14,7 @@ import tempfile
 
 STAGING = Path('/srv/flint-publisher-staging/native')
 FEED = Path('/var/www/html/orbitchat-native/flint')
+STATE = Path('/var/lib/flint-publisher/release-state.json')
 ORIGIN = 'https://ghostdrive.zapto.org/native/flint/'
 KEY_ID = 'orbitchat-private-20261006'
 SEMVER = re.compile(r'^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$')
@@ -75,6 +76,23 @@ def copy_immutable(source, target, expected_sha, expected_size):
     os.replace(temp, target)
 
 
+def load_state():
+    if not STATE.exists():
+        return {'platforms': {}}
+    value = json.loads(STATE.read_text(encoding='utf-8'))
+    if not isinstance(value, dict) or not isinstance(value.get('platforms', {}), dict):
+        raise ValueError('release state is invalid')
+    return value
+
+
+def save_state(value):
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    temp = STATE.with_name(f'.{STATE.name}.{os.getpid()}.tmp')
+    temp.write_text(json.dumps(value, separators=(',', ':')), encoding='utf-8')
+    os.chmod(temp, 0o644)
+    os.replace(temp, STATE)
+
+
 def main():
     if fcntl is None:
         raise RuntimeError('publisher requires Linux file locking')
@@ -86,6 +104,12 @@ def main():
     release_sha = sha_file.read_text(encoding='ascii').strip() if ordinary(sha_file) else ''
     if not re.fullmatch(r'[0-9a-f]{40}', release_sha):
         raise ValueError('release SHA handoff is invalid')
+    state = load_state()
+    desktop = state['platforms'].setdefault('desktop', {})
+    if release_sha in desktop:
+        print(json.dumps({'status': 'duplicate', 'platform': 'desktop', 'release_sha': release_sha,
+                          'version': desktop[release_sha].get('version')}))
+        return
     STAGING.resolve().relative_to(Path('/srv/flint-publisher-staging').resolve())
     FEED.mkdir(parents=True, exist_ok=True)
     lock_path = FEED / '.publication.lock'
@@ -115,6 +139,8 @@ def main():
             os.fsync(f.fileno())
         os.chmod(temp, 0o644)
         os.replace(temp, current)
+        desktop[release_sha] = {'version': version, 'manifest_sha256': digest(current)}
+        save_state(state)
         print(json.dumps({'status': 'published', 'version': version, 'release_sha': release_sha, 'manifest_sha256': digest(current)}))
 
 

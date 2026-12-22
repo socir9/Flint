@@ -51,6 +51,15 @@ class NativePublisherTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 publisher.load_manifest(path)
 
+    def test_state_deduplicates_same_commit_platform(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory) / 'release-state.json'
+            publisher.STATE = state
+            value = {'platforms': {'desktop': {'abc': {'version': '1.2.3'}}}}
+            state.write_text(json.dumps(value), encoding='utf-8')
+            loaded = publisher.load_state()
+            self.assertEqual(loaded['platforms']['desktop']['abc']['version'], '1.2.3')
+
 
 if __name__ == '__main__':
     unittest.main()

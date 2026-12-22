@@ -32,6 +32,9 @@ def unpack(stream, folder):
     size = int.from_bytes(header, "big")
     if len(header) != 4 or not 0 < size <= 16384:
         raise ValueError("Invalid metadata length")
+    release_sha = stream.read(40).decode("ascii")
+    if not re.fullmatch(r"[0-9a-f]{40}", release_sha):
+        raise ValueError("Invalid release SHA framing")
     raw = stream.read(size)
     if len(raw) != size:
         raise ValueError("Truncated metadata")
@@ -48,7 +51,7 @@ def unpack(stream, folder):
             remaining -= len(block)
     if stream.read(1):
         raise ValueError("Unexpected trailing bytes")
-    return inspect_bundle(folder)
+    return (*inspect_bundle(folder), release_sha)
 
 
 def receive():
@@ -56,7 +59,7 @@ def receive():
     # scripts supplied by the uploader or accept a remote filesystem path.
     with tempfile.TemporaryDirectory(dir="/var/tmp") as tmp:
         folder = Path(tmp)
-        raw, meta, apk = unpack(sys.stdin.buffer, folder)
+        raw, meta, apk, release_sha = unpack(sys.stdin.buffer, folder)
         apk.chmod(0o644)
         folder.chmod(0o711)
         try:
@@ -79,7 +82,8 @@ def receive():
             folder.chmod(0o700)
         subprocess.run(["/usr/bin/python3", "-I", str(HERE / "publish-android.py"),
                         "--mode", "Publish", "--bundle", tmp,
-                        "--candidate-sha256", hashlib.sha256(raw).hexdigest()], check=True)
+                        "--candidate-sha256", hashlib.sha256(raw).hexdigest(),
+                        "--release-sha", release_sha], check=True)
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -104,6 +108,9 @@ def readback(raw, meta):
 def send(folder):
     raw, meta, apk = inspect_bundle(folder)
     host = os.environ["FLINT_PUBLISH_HOST"]
+    release_sha = os.environ.get("FLINT_RELEASE_SHA", "")
+    if not re.fullmatch(r"[0-9a-f]{40}", release_sha):
+        raise ValueError("FLINT_RELEASE_SHA is required")
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.-]*", host):
         raise ValueError("Invalid server name")
     with tempfile.TemporaryDirectory() as tmp:
@@ -115,7 +122,7 @@ def send(folder):
                         "-oIdentitiesOnly=yes", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes",
                         "-oGlobalKnownHostsFile=/dev/null", f"-oUserKnownHostsFile={hosts}",
                         "flint-android@" + host, "publish-android"],
-                       input=len(raw).to_bytes(4, "big") + raw + apk.read_bytes(),
+                        input=len(raw).to_bytes(4, "big") + release_sha.encode("ascii") + raw + apk.read_bytes(),
                        check=True, timeout=600)
     readback(raw, meta)
     print("Verified public Android update", meta["version"])

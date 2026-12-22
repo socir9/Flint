@@ -24,12 +24,13 @@ class TransferTests(unittest.TestCase):
 
     def wire(self, payload):
         raw = json.dumps(self.meta).encode()
-        return io.BytesIO(len(raw).to_bytes(4, "big") + raw + payload)
+        return io.BytesIO(len(raw).to_bytes(4, "big") + ("a" * 40).encode() + raw + payload)
 
     def test_roundtrip(self):
-        raw, meta, apk = transfer["unpack"](self.wire(self.apk), self.folder)
+        raw, meta, apk, release_sha = transfer["unpack"](self.wire(self.apk), self.folder)
         self.assertEqual(meta, self.meta)
         self.assertEqual(apk.read_bytes(), self.apk)
+        self.assertEqual(release_sha, "a" * 40)
         self.assertEqual(transfer["inspect_bundle"](self.folder), (raw, meta, apk))
 
     def test_wrong_signer(self):
