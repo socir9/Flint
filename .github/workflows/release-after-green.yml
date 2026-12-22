@@ -1,0 +1,277 @@
+name: Release after green
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/**"
+      - "screenshare/**"
+      - "server/**"
+      - "contracts/**"
+      - "infra/**"
+      - "compose*.yaml"
+      - "gradle/**"
+      - "*.gradle"
+      - "gradle.properties"
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full main commit SHA to verify and prepare
+        required: false
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: flint-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DISABLE_TELEMETRY: "1"
+
+jobs:
+  gate:
+    name: Verify merged PR and exact CI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      ready: ${{ steps.verify.outputs.ready }}
+      release: ${{ steps.verify.outputs.release }}
+      windows: ${{ steps.verify.outputs.windows }}
+      linux: ${{ steps.verify.outputs.linux }}
+      android: ${{ steps.verify.outputs.android }}
+      release_sha: ${{ steps.verify.outputs.release_sha }}
+    steps:
+      - name: Check out trusted main tooling
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify merged PR, author, scope, and exact CI results
+        id: verify
+        env:
+          TARGET_SHA: ${{ inputs.sha || github.sha }}
+          GITHUB_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "socir9/Flint"
+          test "$GITHUB_REF" = "refs/heads/main"
+          git fetch --no-tags origin "$TARGET_SHA" --depth=2
+          python3 .github/scripts/release_gate.py verify \
+            --repo "$GITHUB_WORKSPACE" \
+            --repository "$GITHUB_REPOSITORY" \
+            --sha "$TARGET_SHA" \
+            --ref "$GITHUB_REF" \
+            --token "$GITHUB_TOKEN" \
+            --wait-seconds 900 \
+            --output "$GITHUB_OUTPUT" | tee "$RUNNER_TEMP/flint-release-gate.json"
+      - name: Record gate summary
+        if: always()
+        shell: bash
+        run: |
+          if [[ -f "$RUNNER_TEMP/flint-release-gate.json" ]]; then
+            cat "$RUNNER_TEMP/flint-release-gate.json" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [[ "${{ vars.FLINT_RELEASE_ENABLED }}" != "true" ]]; then
+            echo "Release packaging and publication are disabled until the dedicated signer and publisher are provisioned." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  build-windows:
+    name: Build and sign Windows runtime
+    needs: gate
+    if: >-
+      needs.gate.outputs.ready == 'true' &&
+      needs.gate.outputs.windows == 'true' &&
+      vars.FLINT_RELEASE_ENABLED == 'true'
+    runs-on: [self-hosted, windows, x64, flint-release]
+    timeout-minutes: 120
+    steps:
+      - name: Check out the exact verified main commit
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: ${{ needs.gate.outputs.release_sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        with:
+          python-version: 3.12.10
+      - name: Install pinned Rust toolchain
+        shell: pwsh
+        run: rustup toolchain install 1.98.0 --profile minimal
+      - name: Require reviewed Windows runtime dependencies
+        shell: pwsh
+        env:
+          FLINT_RUNTIME_DIRECTORY: ${{ vars.FLINT_WINDOWS_RUNTIME_DIRECTORY }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:FLINT_RUNTIME_DIRECTORY)) { throw 'FLINT_WINDOWS_RUNTIME_DIRECTORY is not configured' }
+          if (-not (Test-Path -LiteralPath $env:FLINT_RUNTIME_DIRECTORY -PathType Container)) { throw 'Reviewed Windows runtime directory is missing' }
+      - name: Build locked desktop and release authority binaries
+        shell: pwsh
+        run: cargo +1.98.0 build --locked --release --workspace --manifest-path screenshare/Cargo.toml
+      - name: Stage and sign the Windows runtime
+        shell: pwsh
+        env:
+          FLINT_RUNTIME_DIRECTORY: ${{ vars.FLINT_WINDOWS_RUNTIME_DIRECTORY }}
+          SIGNING_CERTIFICATE_THUMBPRINT: 2A249F8D5F61A1D1044DFEFF062749295B651F16
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $output = Join-Path $env:RUNNER_TEMP "flint-release-$env:GITHUB_RUN_ID"
+          New-Item -ItemType Directory -Path $output | Out-Null
+          python screenshare/scripts/package-runtime.py stage-windows `
+            --binary screenshare/target/release/screenshare.exe `
+            --helper screenshare/target/release/orbitchat-update.exe `
+            --runtime-directory $env:FLINT_RUNTIME_DIRECTORY `
+            --output "$output/windows-runtime"
+          pwsh -NoProfile -File screenshare/scripts/windows-authenticode-sign.ps1 `
+            -InputDirectory "$output/windows-runtime" `
+            -PublicTrust screenshare/update-core/update-trust.json `
+            -Output "$output/windows-signing.json"
+          python screenshare/scripts/package-runtime.py zip-windows `
+            --input "$output/windows-runtime" `
+            --output "$output/Flint-windows-runtime.zip"
+          Copy-Item -LiteralPath "$output/windows-signing.json" -Destination "$output/"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: flint-windows-${{ needs.gate.outputs.release_sha }}
+          path: ${{ runner.temp }}/flint-release-${{ github.run_id }}
+          if-no-files-found: error
+          retention-days: 7
+
+  build-linux:
+    name: Build Arch runtime
+    needs: gate
+    if: >-
+      needs.gate.outputs.ready == 'true' &&
+      needs.gate.outputs.linux == 'true' &&
+      vars.FLINT_RELEASE_ENABLED == 'true'
+    runs-on: [self-hosted, linux, x64, flint-release]
+    timeout-minutes: 120
+    steps:
+      - name: Check out the exact verified main commit
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: ${{ needs.gate.outputs.release_sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Build locked desktop and release authority binaries
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/flint-target
+        run: cargo +1.98.0 build --locked --release --workspace --manifest-path screenshare/Cargo.toml
+      - name: Package Arch runtime with the reviewed builder
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/flint-target
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/flint-release-$GITHUB_RUN_ID"
+          mkdir -p "$output"
+          python screenshare/scripts/package-runtime.py stage-arch \
+            --binary "$CARGO_TARGET_DIR/release/screenshare" \
+            --helper "$CARGO_TARGET_DIR/release/orbitchat-update" \
+            --output "$output/arch-runtime"
+          python screenshare/scripts/package-arch.py \
+            --input "$output/arch-runtime" \
+            --output "$output/arch-package"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: flint-linux-${{ needs.gate.outputs.release_sha }}
+          path: ${{ runner.temp }}/flint-release-${{ github.run_id }}
+          if-no-files-found: error
+          retention-days: 7
+
+  sign-manifest:
+    name: Sign verified native manifest
+    needs: [gate, build-windows, build-linux]
+    if: >-
+      needs.gate.outputs.ready == 'true' &&
+      needs.gate.outputs.windows == 'true' &&
+      needs.gate.outputs.linux == 'true' &&
+      vars.FLINT_RELEASE_ENABLED == 'true'
+    runs-on: [self-hosted, windows, x64, flint-release]
+    environment: release-signing
+    timeout-minutes: 30
+    steps:
+      - name: Check out the exact verified main commit
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: ${{ needs.gate.outputs.release_sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        with:
+          python-version: 3.12.10
+      - name: Download verified platform packages
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: flint-*
+          path: release-input
+          merge-multiple: true
+      - name: Build the canonical release authority
+        shell: pwsh
+        run: cargo +1.98.0 build --locked --release --package orbitchat-release --manifest-path screenshare/Cargo.toml
+      - name: Sign and verify the manifest using the protected profile key
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $windows = (Get-ChildItem -LiteralPath release-input -Filter 'Flint-windows-runtime.zip' -Recurse -File | Select-Object -First 1).FullName
+          $arch = (Get-ChildItem -LiteralPath release-input -Filter '*.pkg.tar.zst' -Recurse -File | Select-Object -First 1).FullName
+          if (-not $windows -or -not $arch) { throw 'Both native distributions are required for a signed manifest' }
+          $version = (Select-String -Path screenshare/Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"$').Matches.Groups[1].Value
+          if (-not $version) { throw 'Could not determine Flint version' }
+          $out = Join-Path $env:RUNNER_TEMP "flint-release-$env:GITHUB_RUN_ID"
+          New-Item -ItemType Directory -Path $out | Out-Null
+          pwsh -NoProfile -File screenshare/scripts/sign-native-manifest.ps1 `
+            -AuthorityTool (Resolve-Path screenshare/target/release/orbitchat-release.exe) `
+            -WindowsPackage $windows -ArchPackage $arch -Version $version `
+            -OutputDirectory $out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: flint-signed-release-${{ needs.gate.outputs.release_sha }}
+          path: ${{ runner.temp }}/flint-release-${{ github.run_id }}
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Publish through the restricted server publisher
+    needs: [gate, sign-manifest]
+    if: >-
+      needs.gate.outputs.ready == 'true' &&
+      needs.sign-manifest.result == 'success' &&
+      vars.FLINT_RELEASE_ENABLED == 'true' &&
+      vars.FLINT_PUBLISH_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    environment: release-publishing
+    timeout-minutes: 20
+    steps:
+      - name: Download signed release bundle
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: flint-signed-release-${{ needs.gate.outputs.release_sha }}
+          path: release
+      - name: Publish with the pre-installed least-privilege command
+        env:
+          FLINT_PUBLISH_HOST: ${{ vars.FLINT_PUBLISH_HOST }}
+          FLINT_PUBLISH_USER: ${{ vars.FLINT_PUBLISH_USER }}
+          FLINT_PUBLISH_ROOT: ${{ vars.FLINT_PUBLISH_ROOT }}
+          FLINT_PUBLISH_COMMAND: ${{ vars.FLINT_PUBLISH_COMMAND }}
+          FLINT_PUBLISH_SSH_KEY: ${{ secrets.FLINT_PUBLISH_SSH_KEY }}
+          FLINT_PUBLISH_KNOWN_HOSTS: ${{ secrets.FLINT_PUBLISH_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for value in FLINT_PUBLISH_HOST FLINT_PUBLISH_USER FLINT_PUBLISH_ROOT FLINT_PUBLISH_COMMAND FLINT_PUBLISH_SSH_KEY FLINT_PUBLISH_KNOWN_HOSTS; do
+            test -n "${!value:-}" || { echo "Missing $value" >&2; exit 1; }
+          done
+          install -m 700 -d "$RUNNER_TEMP/flint-ssh"
+          install -m 600 /dev/stdin "$RUNNER_TEMP/flint-ssh/key" <<< "$FLINT_PUBLISH_SSH_KEY"
+          install -m 600 /dev/stdin "$RUNNER_TEMP/flint-ssh/known_hosts" <<< "$FLINT_PUBLISH_KNOWN_HOSTS"
+          chmod -R go-rwx release
+          scp -i "$RUNNER_TEMP/flint-ssh/key" -o UserKnownHostsFile="$RUNNER_TEMP/flint-ssh/known_hosts" -o StrictHostKeyChecking=yes \
+            -r release "$FLINT_PUBLISH_USER@$FLINT_PUBLISH_HOST:$FLINT_PUBLISH_ROOT/$GITHUB_RUN_ID"
+          ssh -i "$RUNNER_TEMP/flint-ssh/key" -o UserKnownHostsFile="$RUNNER_TEMP/flint-ssh/known_hosts" -o StrictHostKeyChecking=yes \
+            "$FLINT_PUBLISH_USER@$FLINT_PUBLISH_HOST" \
+            "sudo -n -- $FLINT_PUBLISH_COMMAND --staging $FLINT_PUBLISH_ROOT/$GITHUB_RUN_ID --release-sha ${{ needs.gate.outputs.release_sha }}"
