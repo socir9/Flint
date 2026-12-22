@@ -1,5 +1,11 @@
 package dev.flint
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import android.graphics.Bitmap
 import android.view.View
 import android.widget.ImageView
@@ -311,6 +317,19 @@ private fun openAlertSettings(context: android.content.Context, channel: String?
         android.net.Uri.parse("package:${context.packageName}")))
 }
 
+private fun batteryOptimizationDisabled(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < 23) return true
+    val power = context.getSystemService(PowerManager::class.java)
+    return power?.isIgnoringBatteryOptimizations(context.packageName) == true
+}
+
+private fun openBatteryOptimizationSettings(context: Context) {
+    val request = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+        .setData(Uri.parse("package:${context.packageName}"))
+    val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+    context.startActivity(if (request.resolveActivity(context.packageManager) != null) request else fallback)
+}
+
 @Composable
 private fun MessageAlerts(model: FlintModel) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -318,11 +337,13 @@ private fun MessageAlerts(model: FlintModel) {
     var background by remember { mutableStateOf(model.backgroundMessages) }
     var connected by remember { mutableStateOf(model.keepChatConnected) }
     var serviceAllowed by remember { mutableStateOf(true) }
+    var batteryAllowed by remember { mutableStateOf(batteryOptimizationDisabled(context)) }
     var allowed by remember { mutableStateOf(manager.areNotificationsEnabled()) }
     var importance by remember { mutableIntStateOf(0) }
     androidx.lifecycle.compose.LifecycleResumeEffect(context) {
         allowed = manager.areNotificationsEnabled()
         serviceAllowed = MessageConnectionService.channelAllowed(context)
+        batteryAllowed = batteryOptimizationDisabled(context)
         importance = manager.getNotificationChannel(MessageNotifier.CHANNEL)?.importance ?: 0
         onPauseOrDispose { }
     }
@@ -359,6 +380,17 @@ private fun MessageAlerts(model: FlintModel) {
                     Text("Enable Background messaging in Android to keep chat connected.", fontSize = 13.sp)
                     OutlinedButton(onClick = { openAlertSettings(context, MessageConnectionService.CHANNEL) }) {
                         Text("Background messaging settings")
+                    }
+                }
+                if (connected && !batteryAllowed) {
+                    val vivo = Build.MANUFACTURER.equals("vivo", ignoreCase = true)
+                    Text(
+                        if (vivo) "Vivo może zatrzymać Flinta. Ustaw Flint jako aplikację bez ograniczeń baterii i włącz autostart."
+                        else "Zezwól Flintowi na działanie bez ograniczeń baterii, aby powiadomienia działały po zamknięciu aplikacji.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp
+                    )
+                    OutlinedButton(onClick = { openBatteryOptimizationSettings(context) }) {
+                        Text("Ustawienia działania w tle")
                     }
                 }
             }
