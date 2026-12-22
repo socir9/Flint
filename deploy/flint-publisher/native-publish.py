@@ -12,9 +12,9 @@ import shutil
 import sys
 import tempfile
 
-STAGING = Path('/srv/flint-publisher-staging/native')
-FEED = Path('/var/www/html/orbitchat-native/flint')
-STATE = Path('/var/lib/flint-publisher/release-state.json')
+STAGING = Path(os.environ.get('FLINT_NATIVE_STAGING_ROOT', '/srv/flint-publisher-staging/native'))
+FEED = Path(os.environ.get('FLINT_NATIVE_FEED', '/var/www/html/orbitchat-native/flint'))
+STATE = Path(os.environ.get('FLINT_NATIVE_STATE', '/var/lib/flint-publisher/release-state.json'))
 ORIGIN = 'https://ghostdrive.zapto.org/native/flint/'
 KEY_ID = 'orbitchat-private-20261006'
 SEMVER = re.compile(r'^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$')

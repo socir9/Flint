@@ -219,6 +219,10 @@ def main():
     parser.add_argument("--release-sha", help="Full public main SHA; required for Publish")
     args = parser.parse_args()
     policy = json.loads(Path(__file__).with_name("release-policy.json").read_text())
+    if os.environ.get("FLINT_ANDROID_FEED_DIRECTORY"):
+        policy["feedDirectory"] = os.environ["FLINT_ANDROID_FEED_DIRECTORY"]
+    if os.environ.get("FLINT_ANDROID_ORIGIN"):
+        policy["origin"] = os.environ["FLINT_ANDROID_ORIGIN"].rstrip("/") + "/"
     # No arbitrary privileged destination or signing-identity override.
     if policy["feedDirectory"] != "/var/www/html/orbitchat-native/android" or policy["origin"] != "https://ghostdrive.zapto.org/native/":
         raise ValueError("Existing Android feed contract required")
