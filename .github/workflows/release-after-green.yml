@@ -23,6 +23,7 @@ on:
 permissions:
   actions: read
   contents: read
+  pull-requests: read
 
 concurrency:
   group: flint-release-${{ github.ref }}
@@ -60,13 +61,12 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = "socir9/Flint"
           test "$GITHUB_REF" = "refs/heads/main"
-          git fetch --no-tags origin "$TARGET_SHA" --depth=2
+          test "$TARGET_SHA" = "$(git rev-parse HEAD)"
           python3 .github/scripts/release_gate.py verify \
             --repo "$GITHUB_WORKSPACE" \
             --repository "$GITHUB_REPOSITORY" \
             --sha "$TARGET_SHA" \
             --ref "$GITHUB_REF" \
-            --token "$GITHUB_TOKEN" \
             --wait-seconds 900 \
             --output "$GITHUB_OUTPUT" | tee "$RUNNER_TEMP/flint-release-gate.json"
       - name: Record gate summary
@@ -88,6 +88,7 @@ jobs:
       needs.gate.outputs.windows == 'true' &&
       vars.FLINT_RELEASE_ENABLED == 'true'
     runs-on: [self-hosted, windows, x64, flint-release]
+    environment: release-signing
     timeout-minutes: 120
     steps:
       - name: Check out the exact verified main commit
@@ -127,14 +128,16 @@ jobs:
             --helper screenshare/target/release/orbitchat-update.exe `
             --runtime-directory $env:FLINT_RUNTIME_DIRECTORY `
             --output "$output/windows-runtime"
+          if ($LASTEXITCODE) { throw "Windows staging failed" }
           pwsh -NoProfile -File screenshare/scripts/windows-authenticode-sign.ps1 `
             -InputDirectory "$output/windows-runtime" `
             -PublicTrust screenshare/update-core/update-trust.json `
             -Output "$output/windows-signing.json"
+          if ($LASTEXITCODE) { throw "Windows signing failed" }
           python screenshare/scripts/package-runtime.py zip-windows `
             --input "$output/windows-runtime" `
             --output "$output/Flint-windows-runtime.zip"
-          Copy-Item -LiteralPath "$output/windows-signing.json" -Destination "$output/"
+          if ($LASTEXITCODE) { throw "Windows packaging failed" }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: flint-windows-${{ needs.gate.outputs.release_sha }}
@@ -150,6 +153,7 @@ jobs:
       needs.gate.outputs.linux == 'true' &&
       vars.FLINT_RELEASE_ENABLED == 'true'
     runs-on: [self-hosted, linux, x64, flint-release]
+    environment: release-signing
     timeout-minutes: 120
     steps:
       - name: Check out the exact verified main commit
@@ -207,7 +211,7 @@ jobs:
       - name: Download verified platform packages
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          pattern: flint-*
+          pattern: flint-{windows,linux}-${{ needs.gate.outputs.release_sha }}
           path: release-input
           merge-multiple: true
       - name: Build the canonical release authority
@@ -228,6 +232,8 @@ jobs:
             -AuthorityTool (Resolve-Path screenshare/target/release/orbitchat-release.exe) `
             -WindowsPackage $windows -ArchPackage $arch -Version $version `
             -OutputDirectory $out
+          if ($LASTEXITCODE) { throw "Manifest signing failed" }
+          Copy-Item -LiteralPath $windows,$arch -Destination $out
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: flint-signed-release-${{ needs.gate.outputs.release_sha }}
@@ -235,24 +241,91 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  publish:
-    name: Publish through the restricted server publisher
-    needs: [gate, sign-manifest]
+  build-android:
+    name: Build and verify signed Android ARM64 update
+    needs: gate
     if: >-
       needs.gate.outputs.ready == 'true' &&
-      needs.sign-manifest.result == 'success' &&
+      needs.gate.outputs.android == 'true' &&
+      vars.FLINT_RELEASE_ENABLED == 'true'
+    runs-on: [self-hosted, windows, x64, flint-release]
+    environment: release-signing
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: ${{ needs.gate.outputs.release_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build signed APK from detached verified commit
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          . ./screenshare/android/scripts/release-android-lib.ps1
+          $current = Read-AndroidVersion 'screenshare/android'
+          $policy = Get-Content screenshare/android/scripts/release-policy.json -Raw | ConvertFrom-Json
+          $live = Invoke-RestMethod ($policy.origin + 'android/mobile-update-manifest.json') -MaximumRedirection 0
+          if ($live.package -cne $policy.package -or $live.apk_signer_sha256 -cne $policy.signerSha256 -or
+              $live.version -cnotmatch '^\d+\.\d+\.\d+$' -or [int]$live.version_code -lt 1) { throw 'Unexpected live Android feed' }
+          $version = $current.Version
+          $code = $current.VersionCode
+          if ([version]$version -le [version]$live.version -or $code -le [int]$live.version_code) {
+            $base = (@([version]$version, [version]$live.version) | Sort-Object)[-1]
+            $version = "$($base.Major).$($base.Minor).$($base.Build + 1)"
+            $code = [Math]::Max($code, [int]$live.version_code) + 1
+          }
+          $out = Join-Path $env:RUNNER_TEMP "android-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          ./screenshare/android/scripts/release-android.ps1 -Mode BuildOnly -NonInteractive -Version $version -VersionCode $code -ArtifactDirectory $out
+          if ($LASTEXITCODE) { throw 'Android build failed' }
+          New-Item -ItemType Directory -Path "$out/bundle" | Out-Null
+          Copy-Item -LiteralPath "$out/Flint-$version-arm64.apk","$out/mobile-update-manifest.json" -Destination "$out/bundle"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: flint-android-${{ needs.gate.outputs.release_sha }}
+          path: ${{ runner.temp }}/android-${{ github.run_id }}-${{ github.run_attempt }}/bundle
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish through the restricted server publisher
+    needs: [gate, sign-manifest, build-android]
+    if: >-
+      needs.gate.outputs.ready == 'true' &&
+      !cancelled() &&
+      needs.gate.outputs.release == 'true' &&
+      (needs.gate.outputs.windows != 'true' || needs.sign-manifest.result == 'success') &&
+      (needs.gate.outputs.android != 'true' || needs.build-android.result == 'success') &&
       vars.FLINT_RELEASE_ENABLED == 'true' &&
       vars.FLINT_PUBLISH_ENABLED == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, linux, x64, flint-release, flint-publisher]
     environment: release-publishing
     timeout-minutes: 20
     steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: ${{ needs.gate.outputs.release_sha }}
+          persist-credentials: false
+      - name: Download Android bundle
+        if: needs.gate.outputs.android == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: flint-android-${{ needs.gate.outputs.release_sha }}
+          path: mobile
       - name: Download signed release bundle
+        if: needs.gate.outputs.windows == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: flint-signed-release-${{ needs.gate.outputs.release_sha }}
           path: release
+      - name: Publish Android over restricted SSH and verify public feed
+        if: needs.gate.outputs.android == 'true'
+        env:
+          FLINT_PUBLISH_HOST: ${{ vars.FLINT_PUBLISH_HOST }}
+          FLINT_ANDROID_SSH_KEY: ${{ secrets.FLINT_ANDROID_SSH_KEY }}
+          FLINT_PUBLISH_KNOWN_HOSTS: ${{ secrets.FLINT_PUBLISH_KNOWN_HOSTS }}
+        run: python3 screenshare/android/scripts/transfer-update.py send mobile
       - name: Publish with the pre-installed least-privilege command
+        if: needs.gate.outputs.windows == 'true'
         env:
           FLINT_PUBLISH_HOST: ${{ vars.FLINT_PUBLISH_HOST }}
           FLINT_PUBLISH_USER: ${{ vars.FLINT_PUBLISH_USER }}
@@ -266,16 +339,17 @@ jobs:
           for value in FLINT_PUBLISH_HOST FLINT_PUBLISH_USER FLINT_PUBLISH_ROOT FLINT_PUBLISH_COMMAND FLINT_PUBLISH_SSH_KEY FLINT_PUBLISH_KNOWN_HOSTS; do
             test -n "${!value:-}" || { echo "Missing $value" >&2; exit 1; }
           done
-          [[ "$FLINT_PUBLISH_HOST" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "Invalid publisher host" >&2; exit 1; }
-          [[ "$FLINT_PUBLISH_USER" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "Invalid publisher user" >&2; exit 1; }
+          [[ "$FLINT_PUBLISH_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]] || { echo "Invalid publisher host" >&2; exit 1; }
+          [[ "$FLINT_PUBLISH_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || { echo "Invalid publisher user" >&2; exit 1; }
           [[ "$FLINT_PUBLISH_ROOT" =~ ^/[A-Za-z0-9._/-]+$ && "$FLINT_PUBLISH_ROOT" != *..* ]] || { echo "Invalid publisher staging root" >&2; exit 1; }
           [[ "$FLINT_PUBLISH_COMMAND" =~ ^/[A-Za-z0-9._/-]+$ && "$FLINT_PUBLISH_COMMAND" != *..* ]] || { echo "Invalid publisher command path" >&2; exit 1; }
-          install -m 700 -d "$RUNNER_TEMP/flint-ssh"
+          mkdir -m 700 "$RUNNER_TEMP/flint-ssh"
+          trap 'rm -f "$RUNNER_TEMP/flint-ssh/key" "$RUNNER_TEMP/flint-ssh/known_hosts"' EXIT
           install -m 600 /dev/stdin "$RUNNER_TEMP/flint-ssh/key" <<< "$FLINT_PUBLISH_SSH_KEY"
           install -m 600 /dev/stdin "$RUNNER_TEMP/flint-ssh/known_hosts" <<< "$FLINT_PUBLISH_KNOWN_HOSTS"
           chmod -R go-rwx release
           scp -i "$RUNNER_TEMP/flint-ssh/key" -o UserKnownHostsFile="$RUNNER_TEMP/flint-ssh/known_hosts" -o StrictHostKeyChecking=yes \
-            -r release "$FLINT_PUBLISH_USER@$FLINT_PUBLISH_HOST:$FLINT_PUBLISH_ROOT/$GITHUB_RUN_ID"
+            -r release "$FLINT_PUBLISH_USER@$FLINT_PUBLISH_HOST:$FLINT_PUBLISH_ROOT/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           ssh -i "$RUNNER_TEMP/flint-ssh/key" -o UserKnownHostsFile="$RUNNER_TEMP/flint-ssh/known_hosts" -o StrictHostKeyChecking=yes \
             "$FLINT_PUBLISH_USER@$FLINT_PUBLISH_HOST" \
-            "sudo -n -- $FLINT_PUBLISH_COMMAND --staging $FLINT_PUBLISH_ROOT/$GITHUB_RUN_ID --release-sha ${{ needs.gate.outputs.release_sha }}"
+            "sudo -n -- $FLINT_PUBLISH_COMMAND --staging $FLINT_PUBLISH_ROOT/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT --release-sha ${{ needs.gate.outputs.release_sha }}"

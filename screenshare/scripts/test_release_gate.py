@@ -43,6 +43,13 @@ class ReleaseGateTests(unittest.TestCase):
         self.assertEqual(states["Android"], "completed/failure")
         self.assertEqual(states["Backend"], "missing")
 
+    def test_new_failure_blocks_old_success(self):
+        runs = [
+            dict(id=12, name="Android", status="completed", conclusion="failure"),
+            dict(id=11, name="Android", status="completed", conclusion="success"),
+        ]
+        self.assertEqual(gate._check_runs(runs, ["Android"]), {"Android": "completed/failure"})
+
     def test_scope_uses_first_parent_diff(self):
         with tempfile.TemporaryDirectory() as directory:
             repo = Path(directory)

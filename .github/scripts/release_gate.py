@@ -152,6 +152,7 @@ def _merged_pr(repository: str, sha: str, token: str) -> dict[str, Any]:
         head_repo = (full.get("head") or {}).get("repo") or {}
         if (
             full.get("merged_at")
+            and full.get("merge_commit_sha") == sha
             and (full.get("base") or {}).get("ref") == "main"
             and (full.get("user") or {}).get("login") in ALLOWED_AUTHORS
             and head_repo.get("full_name") == repository
@@ -176,11 +177,12 @@ def _check_runs(runs: list[dict[str, Any]], required: list[str]) -> dict[str, st
     result: dict[str, str] = {}
     for workflow in required:
         candidates = [run for run in runs if run.get("name") == workflow]
-        if any(run.get("status") == "completed" and run.get("conclusion") == "success" for run in candidates):
-            result[workflow] = "success"
-        elif candidates:
-            latest = sorted(candidates, key=lambda run: run.get("updated_at", ""))[-1]
-            result[workflow] = f"{latest.get('status')}/{latest.get('conclusion')}"
+        if candidates:
+            latest = max(candidates, key=lambda run: (run.get("id", 0), run.get("run_attempt", 0)))
+            if latest.get("status") == "completed" and latest.get("conclusion") == "success":
+                result[workflow] = "success"
+            else:
+                result[workflow] = f"{latest.get('status')}/{latest.get('conclusion')}"
         else:
             result[workflow] = "missing"
     return result
