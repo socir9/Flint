@@ -83,7 +83,7 @@ jobs:
           steps.native-cache.outputs.cache-hit != 'true' &&
           ((github.event_name == 'push' && github.ref == 'refs/heads/integration') ||
            (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |
             ~/.cargo/registry
@@ -139,7 +139,7 @@ jobs:
                   print(f"- {task} passed {count} JVM tests", file=summary)
       - name: Save downloaded Gradle dependencies on main
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && steps.gradle-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |
             ~/.gradle/wrapper/dists
@@ -182,7 +182,7 @@ jobs:
         run: cargo +1.98.0 clean --locked --offline --manifest-path screenshare/android/preview/Cargo.toml -p flint-mobile-layout-check
       - name: Save preview dependencies
         if: steps.trim.outcome == 'success'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |
             ~/.cargo/registry/cache
