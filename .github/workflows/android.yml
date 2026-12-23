@@ -119,24 +119,24 @@ jobs:
           key: android-jvm-v1-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', '*.gradle', 'gradle.properties', 'screenshare/android/**/*.gradle*', 'screenshare/android/**/gradle.properties') }}
           restore-keys: |
             android-jvm-v1-${{ runner.os }}-
-      - name: Test Compose debug and platform release
-        run: ./gradlew --no-daemon --continue :compose:app:assembleDebug :compose:app:testDebugUnitTest :platform:app:testReleaseUnitTest
+      - name: Build Compose APKs and test debug and release
+        run: ./gradlew --no-daemon --continue :compose:app:assembleDebug :compose:app:testDebugUnitTest :compose:app:testReleaseUnitTest
       - name: Verify APK versions, package identity and architectures
         run: python3 -B .github/scripts/check_android_apks.py
-      - name: Require executed tests in both Android projects
+      - name: Require executed tests in both Compose variants
         shell: python
         run: |
           import os
           import xml.etree.ElementTree as ET
           from pathlib import Path
-          for project, task in (("kotlin", "testDebugUnitTest"), ("platform", "testReleaseUnitTest")):
-              reports = Path("screenshare/android") / project / "app/build/test-results" / task
+          for task in ("testDebugUnitTest", "testReleaseUnitTest"):
+              reports = Path("screenshare/android/kotlin/app/build/test-results") / task
               suites = [ET.parse(p).getroot() for p in reports.glob("TEST-*.xml")]
               count = sum(int(s.get("tests")) - int(s.get("skipped", 0)) for s in suites)
               if count <= 0 or any(int(s.get(k, 0)) for s in suites for k in ("failures", "errors")):
-                  raise SystemExit(f"Missing or failing Android tests for {project}")
+                  raise SystemExit(f"Missing or failing Android tests for {task}")
               with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-                  print(f"- {project} passed {count} JVM tests", file=summary)
+                  print(f"- {task} passed {count} JVM tests", file=summary)
       - name: Save downloaded Gradle dependencies on main
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && steps.gradle-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830

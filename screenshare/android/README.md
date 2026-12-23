@@ -1,22 +1,23 @@
-# Flint Android 0.2.4
+# Flint Android
 
-Phone layout and native document/audio/media adapters come from the supplied
-2026-10-11 `flint-gui.zip`. The owner explicitly enabled Android for this milestone.
-Production authentication, session epochs, realtime chat, history, reactions,
-verified attachments and direct-call signaling share the existing desktop Rust
-adapters by path. This is not the supplied demo backend.
+The only phone application is the Kotlin/Compose project under `kotlin/app`.
+It owns the update client, RTC implementations, and Android resources.
+The Rust library and headless preview have independent tests and do not produce
+a phone APK.
 
-- `dev.flint`, ARM64, Android 9/API28 or newer; versionCode 20209 (0.2.9).
-- Fixed HTTPS OrbitChat endpoint and production contracts; no server edits.
-- Remembered cookies encrypted with a non-exportable Android Keystore AES key;
-  no raw credentials in preferences or Android backups.
-- Native LiveKit Android 2.29.0 bridge; microphone/camera and MediaProjection
-  remain Android consent flows. Only accepted, locally requested calls join media.
-- Native document pickers and streaming save, media playback and bounded previews.
-- Default Dark/Light and supplied custom palettes, mobile drawer/Back, system/IME
-  insets, cached emoji SVGs, local 24-hour HH:MM labels and system text fonts.
-- HTTPS APK updates verify size/hash, package/version and the installed signer
-  before handing installation to Android. No signing keys are checked in.
+- Production package `dev.flint`, ARM64, Android 9/API 28 or newer.
+- Debug package `dev.flint.kotlin`, with ARM64, ARMv7 and x86_64 splits.
+- HTTPS updates verify the size, SHA-256, package, version and installed signer.
+
+## Build and test
+
+Use JDK 17, Android SDK 35 and build tools 35.0.0. From the repository root:
+
+```powershell
+.\gradlew.bat :compose:app:assembleDebug :compose:app:testDebugUnitTest :compose:app:testReleaseUnitTest
+.\gradlew.bat :compose:app:assembleDebugAndroidTest
+python .github/scripts/check_android_apks.py
+```
 
 ## Phone releases
 
@@ -26,34 +27,20 @@ the ARM64 split from `kotlin/app` and passes `flintVersionName` and
 on the signed package. The legacy Slint APK has the same package and launcher
 and must stay out of the phone feed.
 
-## Legacy Slint development build
-
-Install Rust `aarch64-linux-android`, JDK17, Android SDK35/build tools35,
-NDK27.2.12479018 and Gradle8.11.1. Reuse SDK/Cargo/Gradle caches. Four Cargo jobs,
-no debug symbols/incremental copies, one ARM64 ABI and no release LTO limit storage.
-Windows, from repository root:
-
-```powershell
-$env:JAVA_HOME = 'C:/Program Files/Java/jdk-17'
-pwsh -NoProfile -File screenshare/android/scripts/build-native.ps1 -Sdk YOUR_SDK -TargetDirectory YOUR_EXISTING_CARGO_TARGET
-# local.properties is ignored; set sdk.dir to the installed SDK.
-gradle -p screenshare/android/platform --no-daemon :app:assembleRelease :app:assembleReleaseAndroidTest
-```
-
-The output is an unsigned release APK. Align with `zipalign -P 16`, sign with the
-existing private Android release key and verify with `apksigner` before updating.
-Release key/DPAPI material stays outside the repository. Preserve that signer for
-future `adb install -r`/Android updates; keep user data.
+The version defaults live in `kotlin/gradle.properties`. Release automation
+advances the version name and code beyond the current feed and previous
+reservations. The Android release has its own version, independent of Cargo.
 
 ## Repeatable local release (PowerShell 7.2+)
 
 ```powershell
+# Set $Version and $Code to the reserved release values first.
 # Read-only preflight; no version edits, key access, build or upload.
-.\screenshare\android\scripts\release-android.ps1 -Version 0.2.24 -Mode DryRun
-# Default: update the three version files, build, align, sign, verify and prepare metadata.
-.\screenshare\android\scripts\release-android.ps1 -Version 0.2.24
+.\screenshare\android\scripts\release-android.ps1 -Version $Version -VersionCode $Code -Mode DryRun
+# Default: update the Compose version fields, build, align, sign, verify and prepare metadata.
+.\screenshare\android\scripts\release-android.ps1 -Version $Version -VersionCode $Code
 # Explicit publication only, with immutable releases, CAS and retained previous APK/metadata.
-.\screenshare\android\scripts\release-android.ps1 -Version 0.2.24 -Mode Publish
+.\screenshare\android\scripts\release-android.ps1 -Version $Version -VersionCode $Code -Mode Publish
 ```
 
 `VerifyOnly -ApkPath PATH` checks an existing signed APK without rebuilding or
@@ -65,12 +52,8 @@ once; retries preserve it. Review/commit the generated version edits after relea
 
 Use an up-to-date checkout based on `origin/integration`. Unrelated dirty files
 are rejected, not reset/stashed. A retry accepts only its recorded version edits.
-Existing SDK/NDK/JDK/Gradle are discovered, never installed. Override with `-Sdk`,
-`-JavaHome`, `-Gradle`. Native output uses `FLINT_ANDROID_TARGET_DIR` or
-`CARGO_TARGET_DIR`, then the existing legacy cache, otherwise the main checkout's
-ignored `screenshare/android/target` (stable across worktrees). No cache cleanup.
-Jobs respect `-Jobs`/`CARGO_BUILD_JOBS`, otherwise CPU/free-memory capped at eight.
-Production compiler flags remain unchanged; Gradle reuses daemon/build caches.
+Existing SDK/JDK/Gradle are discovered, never installed. Override with `-Sdk`,
+`-JavaHome`, `-Gradle`. Gradle reuses its build cache.
 
 Signing uses the existing key and DPAPI credential under
 `%LOCALAPPDATA%/OrbitChat/PrivateRelease/android`, never secrets in arguments/logs.
@@ -82,8 +65,6 @@ The remote publisher requires Linux libc's `renameat2` (glibc host); unsupported
 hosts fail before mutations. It rechecks trusted directories after temporarily
 protecting the web parent, then always restores its original owner.
 
-JNI provenance compares Cargo output with Gradle input, then **Gradle's stripped
-output** with the APK entry. Raw and stripped hashes intentionally may differ.
 Focused script checks, without emulator or full builds:
 
 ```powershell
@@ -130,25 +111,5 @@ circular profile pictures/swatches and rounded backgrounds, Settings overlap
 and unamplified wheel deltas. Shared authentication retains Android Keystore and
 no longer discards the nonsecret restore marker on temporary storage failures.
 
-Production uses `build-native.ps1` without `-UiPreview`, then `assembleRelease`.
-The final signed dev.flint APK remains connected to the real backend.
-
-To inspect the same UI on a phone without touching its real account or sending
-messages, build the separate visual fixture:
-
-```powershell
-pwsh -NoProfile -File screenshare/android/scripts/build-native.ps1 -Sdk I:/ACLib/.tools/sdk -TargetDirectory YOUR_EXISTING_CARGO_TARGET -UiPreview
-gradle -p screenshare/android/platform --offline --no-daemon :app:assembleUiPreview
-adb install -r screenshare/android/platform/app/build/outputs/apk/uiPreview/app-uiPreview.apk
-adb shell am start -n dev.flint.preview/dev.flint.FlintActivity
-```
-
-The compile-time ui-preview feature does not create a production Hub and refuses
-to run under a package other than dev.flint.preview. Its JNI source set, private
-files and provider identity are separate from dev.flint. Demo login/message data
-exist only in this fixture; production does not include the feature. Remove only
-this newly installed preview package after visual inspection.
-
-No codec/media/instrumentation suite is required for this visual workflow. The
-actual task evidence records compilation, phone screenshots/actions and APK
-signature/version checks, with Windows/Linux/phone coverage and limits.
+The old Slint phone preview APK was retired with its Android application
+project. Use the Compose debug APK and instrumentation tests described above.

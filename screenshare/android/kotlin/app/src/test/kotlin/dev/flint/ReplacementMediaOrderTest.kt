@@ -23,7 +23,8 @@ class ReplacementMediaOrderTest {
     private suspend fun TestScope.owner(test: suspend TestScope.(CallSession, Context) -> Unit) {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         // The OS Intent envelope is IPC; retain the real session/token admission.
-        val foregroundFactory = mockStatic(CallForegroundService::class.java, RETURNS_MOCKS)
+        val uriBuilder = mockConstruction(android.net.Uri.Builder::class.java, withSettings().defaultAnswer(RETURNS_SELF))
+        val intent = mockConstruction(android.content.Intent::class.java, withSettings().defaultAnswer(RETURNS_SELF))
         try {
             mockStatic(Looper::class.java).use { loop ->
                 loop.`when`<Looper> { Looper.getMainLooper() }.thenReturn(mock(Looper::class.java))
@@ -47,7 +48,7 @@ class ReplacementMediaOrderTest {
                     }
                 }
             }
-        } finally { foregroundFactory.close(); Dispatchers.resetMain() }
+        } finally { intent.close(); uriBuilder.close(); Dispatchers.resetMain() }
     }
 
     private fun withOwner(test: suspend TestScope.(CallSession, Context) -> Unit) = runTest {

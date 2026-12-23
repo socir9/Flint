@@ -28,13 +28,5 @@ $env:AR_aarch64_linux_android=Join-Path $toolchain 'llvm-ar.exe'
 $previewArguments=if($UiPreview){@('--features','ui-preview')}else{@()}
 & cargo rustc --offline --locked --manifest-path (Join-Path $project 'Cargo.toml') --target aarch64-linux-android --release --lib @previewArguments -- -C link-arg=-Wl,-z,max-page-size=16384
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-$nativeSource=if($UiPreview){'uiPreview'}else{'main'}
-$destination=Join-Path $project "platform/app/src/$nativeSource/jniLibs/arm64-v8a"
-New-Item -ItemType Directory -Path $destination -Force | Out-Null
-$library=Join-Path $env:CARGO_TARGET_DIR 'aarch64-linux-android/release/libflint_android.so'
-$installed=Join-Path $destination 'libflint_android.so'
-# Do not touch Gradle's input when Cargo reused the same library.
-if (-not (Test-Path -LiteralPath $installed) -or
-    (Get-FileHash -LiteralPath $library).Hash -cne (Get-FileHash -LiteralPath $installed).Hash) {
-    Copy-Item -LiteralPath $library -Destination $installed
-}
+# The standalone Rust library is used only by native checks.
+Get-Item -LiteralPath (Join-Path $env:CARGO_TARGET_DIR 'aarch64-linux-android/release/libflint_android.so')

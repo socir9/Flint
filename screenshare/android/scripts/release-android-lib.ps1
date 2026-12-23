@@ -2,15 +2,11 @@ Set-StrictMode -Version Latest
 
 function Get-Sha([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() }
 function Read-AndroidVersion([string]$Root) {
-    $gradle=[IO.File]::ReadAllText((Join-Path $Root 'platform/app/build.gradle'))
-    $cargo=[IO.File]::ReadAllText((Join-Path $Root 'Cargo.toml'))
-    $lock=[IO.File]::ReadAllText((Join-Path $Root 'Cargo.lock'))
-    $v=[regex]::Match($gradle,"(?m)^\s*versionName '([^']+)'\s*$").Groups[1].Value
-    $code=[regex]::Match($gradle,'(?m)^\s*versionCode (\d+)\s*$').Groups[1].Value
-    $cv=[regex]::Match($cargo,'(?m)^version = "([^"]+)"\s*$').Groups[1].Value
-    $lv=[regex]::Match($lock,'(?m)^name = "flint-android"\r?\nversion = "([^"]+)"').Groups[1].Value
-    if (-not $v -or -not $code -or $v -cne $cv -or $v -cne $lv) { throw 'Android version files are missing or inconsistent' }
-    @{Version=$v;VersionCode=[int]$code}
+    $gradle=[IO.File]::ReadAllText((Join-Path $Root 'kotlin/gradle.properties'))
+    $versions=[regex]::Matches($gradle,'(?m)^flintVersionName=([0-9]+\.[0-9]+\.[0-9]+)\r?$')
+    $codes=[regex]::Matches($gradle,'(?m)^flintVersionCode=([1-9][0-9]*)\r?$')
+    if($versions.Count -ne 1 -or $codes.Count -ne 1){throw 'Missing or ambiguous Compose version'}
+    @{Version=$versions[0].Groups[1].Value;VersionCode=[int]$codes[0].Groups[1].Value}
 }
 function Resolve-VersionCode($Current,[string]$Version,[int]$Requested=0) {
     if ($Version -cnotmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') { throw 'Canonical major.minor.patch required' }
@@ -23,17 +19,12 @@ function Resolve-VersionCode($Current,[string]$Version,[int]$Requested=0) {
     $code
 }
 function Set-AndroidVersion([string]$Root,[string]$Version,[int]$Code) {
-    $edits=@{
-        'Cargo.toml'=@('(?m)^version = "[^"]+"',('version = "'+$Version+'"'))
-        'Cargo.lock'=@('(?m)(^name = "flint-android"\r?\n)version = "[^"]+"',('${1}version = "'+$Version+'"'))
-        'platform/app/build.gradle'=@('(?m)(^\s*versionName )''[^'']+''',('${1}'''+$Version+''''))
-    }
-    foreach($name in $edits.Keys){
-        $path=Join-Path $Root $name;$before=[IO.File]::ReadAllText($path)
-        $after=[regex]::Replace($before,$edits[$name][0],$edits[$name][1])
-        if($name -eq 'platform/app/build.gradle'){$after=[regex]::Replace($after,'(?m)(^\s*versionCode )\d+',('${1}'+$Code))}
-        if($before -cne $after){[IO.File]::WriteAllText($path,$after,[Text.UTF8Encoding]::new($false))}
-    }
+    $code=Resolve-VersionCode (Read-AndroidVersion $Root) $Version $Code
+    $path=Join-Path $Root 'kotlin/gradle.properties'
+    $before=[IO.File]::ReadAllText($path)
+    $after=[regex]::Replace($before,'(?m)^flintVersionName=[0-9.]+',('flintVersionName='+$Version))
+    $after=[regex]::Replace($after,'(?m)^flintVersionCode=[0-9]+',('flintVersionCode='+$code))
+    if($before -cne $after){[IO.File]::WriteAllText($path,$after,[Text.UTF8Encoding]::new($false))}
 }
 function Invoke-ReleaseTool([string]$File,[string[]]$Arguments,[switch]$Capture) {
     if($Capture){$output=& $File @Arguments 2>&1; if($LASTEXITCODE -ne 0){throw ('Tool failed: '+[IO.Path]::GetFileName($File))};return ($output -join "`n")}

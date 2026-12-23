@@ -1,18 +1,15 @@
-// CodeQL and other root-level Gradle callers must compile both Android source
-// trees. The platform build shares its RTC and updater sources with Compose.
 plugins { id 'base' }
 
 def compose = gradle.includedBuild('compose')
-def platform = gradle.includedBuild('platform')
 
 tasks.named('clean') {
-    dependsOn compose.task(':app:clean'), platform.task(':app:clean')
+    dependsOn compose.task(':app:clean')
 }
 
 tasks.named('assemble') {
-    dependsOn compose.task(':app:assembleDebug'), platform.task(':app:compileReleaseJavaWithJavac')
+    dependsOn compose.task(':app:assembleDebug')
 }
 
 tasks.register('testClasses') {
-    dependsOn compose.task(':app:compileDebugUnitTestKotlin'), platform.task(':app:compileReleaseUnitTestJavaWithJavac')
+    dependsOn compose.task(':app:compileDebugUnitTestJavaWithJavac')
 }
