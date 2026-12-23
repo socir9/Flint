@@ -1,65 +1,120 @@
+"""Linux-only receiver tests using an ephemeral signing key and empty temporary feeds."""
+import base64
 import hashlib
-import importlib.util
+import io
 import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
+import datetime as dt
+import importlib.util
+import sys
+
+if sys.platform == "linux":
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    spec = importlib.util.spec_from_file_location("receiver", Path(__file__).with_name("native-publish.py"))
+    receiver = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(receiver)
 
 
-ROOT = Path(__file__).resolve().parent
-spec = importlib.util.spec_from_file_location('native_publish', ROOT / 'native-publish.py')
-publisher = importlib.util.module_from_spec(spec)
-assert spec.loader
-spec.loader.exec_module(publisher)
+@unittest.skipUnless(sys.platform == "linux", "The service uses Linux flock")
+class PublisherTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name).resolve()
+        self.key = Ed25519PrivateKey.generate()
+        der = self.key.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+        self.enterContext(patch.multiple(receiver, ROOT=root/"www", STATE=root/"state", KEY=base64.b64encode(der)))
+        for channel in ("staging", "production"):
+            state = receiver.STATE/channel
+            state.mkdir(parents=True, mode=0o755)
+            for platform, folder, manifest, obj in (
+                ("desktop", "flint", receiver.NATIVE, {"payload":{"releaseVersion":"0.2.56"}}),
+                ("android", "android", receiver.MOBILE, {"version":"0.2.59","version_code":20259})):
+                feed = receiver.ROOT/("staging" if channel == "staging" else "")/folder
+                (feed/"releases").mkdir(parents=True, mode=0o755)
+                feed.chmod(0o755)
+                (feed/manifest).write_text(json.dumps(obj))
+                (state/(platform+".json")).write_text('{"published":{}}')
+        self.p = receiver.Publisher("staging","desktop")
+        self.sha = "a"*40
+        self.request = dict(operation="publish",sha=self.sha,previous=receiver.checksum(self.p.current.read_bytes()))
+        self.payload = b"winlinux"
+        self.sign()
+
+    def sign(self, version="0.2.57", origin=None):
+        def file(name, data):
+            return dict(size=len(data), sha256=hashlib.sha256(data).hexdigest(),
+                        url=(origin or self.p.base)+"releases/"+version+"/"+name)
+        now = dt.datetime.now(dt.timezone.utc)
+        payload = dict(schemaVersion=2, releaseVersion=version, channel="stable", minimumSupportedVersion="0.1.0",
+                       publishedAt=now.isoformat(), expiresAt=(now+dt.timedelta(days=1)).isoformat(),
+                       artifacts={"windows-zip":file(f"Flint-{version}-Windows-x86_64.zip", b"win"),
+                                  "linux-pacman":file(f"flint-chat-{version}-1-x86_64.pkg.tar.zst", b"linux")})
+        sig = self.key.sign(json.dumps(payload, sort_keys=True, separators=(",",":")).encode())
+        self.raw = json.dumps(dict(payload=payload, keyId="orbitchat-private-20261006",
+                                   signature=base64.b64encode(sig).decode())).encode()
+        self.request["manifest"] = base64.b64encode(self.raw).decode()
+
+    def send(self):
+        return self.p.handle(self.request, io.BytesIO(self.payload))
+
+    def test_persistent_by_sha_and_platform(self):
+        self.assertFalse(self.send()["duplicate"])
+        self.p = receiver.Publisher("staging","desktop")
+        before = self.p.current.stat()
+        self.assertTrue(self.send()["duplicate"])
+        self.assertEqual(self.p.current.stat().st_ino, before.st_ino)
+        for channel, platform in [("production","desktop"),("staging","android")]:
+            other = receiver.Publisher(channel,platform)
+            self.assertIsNone(other.handle(dict(operation="status",sha=self.sha), None)["record"])
+        self.sign("0.2.58")
+        with self.assertRaisesRegex(ValueError, "SHA already"):
+            self.send()
+
+    def test_invalid_signature_and_corruption(self):
+        old = self.p.current.read_bytes()
+        self.request["manifest"] = base64.b64encode(self.raw.replace(b"0.2.57", b"0.2.58")).decode()
+        with self.assertRaises(InvalidSignature):
+            self.send()
+        self.sign()
+        self.payload = b"winLINUX"
+        with self.assertRaisesRegex(ValueError, "digest"):
+            self.send()
+        self.assertEqual(old, self.p.current.read_bytes())
+        self.assertEqual([], list(self.p.releases.iterdir()))
+
+    def test_reject_stale_wrong_channel_and_downgrade(self):
+        self.sign(origin=receiver.BASE+"flint/")
+        with self.assertRaisesRegex(ValueError, "artifact"):
+            self.send()
+        self.sign("0.2.56")
+        with self.assertRaisesRegex(ValueError, "Downgrade"):
+            self.send()
+        self.sign()
+        self.request["previous"] = "0"*64
+        with self.assertRaisesRegex(ValueError, "Stale"):
+            self.send()
+
+    def test_interruption_after_activation(self):
+        save = self.p.save
+        with patch.object(self.p, "save") as mocked:
+            def fault():
+                if mocked.call_count == 1:
+                    return save()
+                raise OSError("power loss")
+            mocked.side_effect = fault
+            with self.assertRaises(OSError):
+                self.send()
+        self.assertEqual(self.p.current.read_bytes(), self.raw)
+        self.p = receiver.Publisher("staging","desktop")
+        self.assertTrue(self.send()["duplicate"])
+        self.assertEqual(len(list(self.p.releases.iterdir())), 1)
 
 
-class NativePublisherTests(unittest.TestCase):
-    def test_manifest_scope_and_immutable_copy(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            package = root / 'flint-chat-1.2.3-1-x86_64.pkg.tar.zst'
-            package.write_bytes(b'arch package')
-            windows = root / 'Flint-windows-runtime.zip'
-            windows.write_bytes(b'windows package')
-            def artifact(path, name):
-                return {'sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
-                        'size': path.stat().st_size,
-                        'url': f'https://ghostdrive.zapto.org/native/flint/releases/1.2.3/{name}'}
-            manifest = {'keyId': publisher.KEY_ID,
-                        'payload': {'releaseVersion': '1.2.3', 'artifacts': {
-                            'windows-zip': artifact(windows, windows.name),
-                            'linux-pacman': artifact(package, package.name)}},
-                        'signature': 'fixture'}
-            (root / 'native-update-manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
-            loaded, version, artifacts = publisher.load_manifest(root / 'native-update-manifest.json')
-            self.assertEqual(version, '1.2.3')
-            self.assertEqual(set(kind for kind, _, _ in artifacts), {'windows-zip', 'linux-pacman'})
-            target = root / 'published.zip'
-            publisher.copy_immutable(windows, target, artifact(windows, windows.name)['sha256'], windows.stat().st_size)
-            self.assertEqual(target.read_bytes(), windows.read_bytes())
-            with self.assertRaises(ValueError):
-                publisher.copy_immutable(package, target, artifact(package, package.name)['sha256'], package.stat().st_size)
-
-    def test_rejects_external_artifact_url(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / 'manifest.json'
-            manifest = {'keyId': publisher.KEY_ID, 'payload': {'releaseVersion': '1.2.3', 'artifacts': {
-                'windows-zip': {'url': 'https://example.invalid/release.zip', 'sha256': 'a' * 64, 'size': 1},
-                'linux-pacman': {'url': 'https://ghostdrive.zapto.org/native/flint/releases/1.2.3/a.pkg.tar.zst', 'sha256': 'b' * 64, 'size': 1},
-            }}, 'signature': 'fixture'}
-            path.write_text(json.dumps(manifest), encoding='utf-8')
-            with self.assertRaises(ValueError):
-                publisher.load_manifest(path)
-
-    def test_state_deduplicates_same_commit_platform(self):
-        with tempfile.TemporaryDirectory() as directory:
-            state = Path(directory) / 'release-state.json'
-            publisher.STATE = state
-            value = {'platforms': {'desktop': {'abc': {'version': '1.2.3'}}}}
-            state.write_text(json.dumps(value), encoding='utf-8')
-            loaded = publisher.load_state()
-            self.assertEqual(loaded['platforms']['desktop']['abc']['version'], '1.2.3')
-
-
-if __name__ == '__main__':
+if __name__ == "__main__":
     unittest.main()

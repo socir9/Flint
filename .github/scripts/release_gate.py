@@ -40,7 +40,7 @@ class GateError(RuntimeError):
 
 
 def _normalise(paths: Iterable[str]) -> list[str]:
-    return [path.replace("\\", "/").lstrip("./") for path in paths if path]
+    return [path.replace("\\", "/").removeprefix("./") for path in paths if path]
 
 
 def classify_paths(paths: Iterable[str]) -> dict[str, Any]:
@@ -118,7 +118,7 @@ def changed_files(repo: Path, sha: str) -> list[str]:
     # commit uses its only parent.  This makes the scope exactly the delivered
     # change and avoids packaging files from earlier main commits.
     return _normalise(
-        _git(repo, "diff", "--name-only", parents[0], sha).splitlines()
+        _git(repo, "diff", "--no-renames", "--name-only", "-z", parents[0], sha).split("\0")
     )
 
 
@@ -170,7 +170,14 @@ def _successful_runs(repository: str, sha: str, token: str) -> list[dict[str, An
     data = _api(
         f"/repos/{repository}/actions/runs?head_sha={quote(sha)}&per_page=100", token
     )
-    return data.get("workflow_runs") or []
+    runs = data["workflow_runs"]
+    if data["total_count"] != len(runs):
+        raise GateError("Incomplete Actions run list")
+    return [run for run in runs if run["head_sha"] == sha and run["event"] == "pull_request"
+            and run["head_repository"]["full_name"] == repository
+            and run["repository"]["full_name"] == repository
+            and run["path"] in {f".github/workflows/{key if key != 'evidence' else 'test-evidence'}.yml"
+                                for key, name in WORKFLOWS.items() if name == run["name"]}]
 
 
 def _check_runs(runs: list[dict[str, Any]], required: list[str]) -> dict[str, str]:
@@ -204,6 +211,8 @@ def verify(
     if len(release_sha) != 40 or any(char not in "0123456789abcdef" for char in release_sha):
         raise GateError("Release SHA must be a full lowercase commit SHA")
 
+    if _git(repo, "rev-parse", "HEAD") != release_sha or _git(repo, "rev-parse", "origin/main") != release_sha:
+        raise GateError("Target must be the current checked-out origin/main")
     scope = classify_paths(changed_files(repo, release_sha))
     pull = _merged_pr(repository, release_sha, token)
     source_sha = ((pull.get("head") or {}).get("sha") or "").lower()
@@ -212,7 +221,10 @@ def verify(
     required = required_workflows(scope)
     deadline = time.monotonic() + max(0, wait_seconds)
     while True:
-        states = _check_runs(_successful_runs(repository, source_sha, token), required)
+        runs = _successful_runs(repository, source_sha, token)
+        states = _check_runs([r for r in runs if r["head_branch"] == pull["head"]["ref"]
+                              and (not r["pull_requests"] or any(pr["number"] == pull["number"]
+                                   for pr in r["pull_requests"]))], required)
         pending = {name: state for name, state in states.items() if state != "success"}
         if not pending:
             break

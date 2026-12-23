@@ -1,58 +1,52 @@
-# Flint release automation
+# Flint update automation
 
-`release-after-green.yml` is a fail-closed release pipeline for changes that
-have already landed on `main`. It does not run from a pull-request checkout.
-The gate resolves the merged pull request for the main commit and accepts only
-the `socir9/Flint` repository and authors `socir9` or `Blendehr`. It then checks
-the successful Actions runs for the exact pull-request head SHA. A platform is
-packaged only when its files changed in the first-parent diff.
+The public release workflow validates eligibility on GitHub-hosted Ubuntu. Only
+the private release repository runs packaging, signing and delivery. Keep both
+production switches off during staging. The Rust CodeQL schedule is independent.
 
-The workflow is intentionally dormant until the repository is provisioned with
-these protected settings.
+## Staging
 
-- `FLINT_RELEASE_ENABLED=true` enables the dedicated Windows and Linux release
-  runners.
-- `FLINT_WINDOWS_RUNTIME_DIRECTORY` points to the reviewed FFmpeg and runtime
-  files on the Windows signer. It is never read from a pull-request job.
-- The `flint-release` Windows runner must use the CurrentUser certificate whose
-  public thumbprint is already pinned in `screenshare/update-core/update-trust.json`.
-- The same trusted Windows profile must contain
-  `%LOCALAPPDATA%/OrbitChat/PrivateRelease/20261006/metadata-key.dpapi`.
-  The workflow streams the decrypted key to `orbitchat-release` and never logs
-  or stores the clear value.
-- The `flint-release` Linux runner must provide the reviewed Arch build
-  environment used by `screenshare/scripts/package-arch.py`.
+In the private repository, run the release workflow with mode `staging` and
+the full SHA of the current public main. The release tooling is checked out
+separately. Application sources must match the public main tip and a merged
+same-repository PR from socir9 or Blendehr with successful applicable PR checks.
+The private staging branch is restricted in the workflow to a manual owner run.
+Open public PR heads and stale commits are rejected.
 
-Publication is a separate protected environment. Set `FLINT_PUBLISH_ENABLED=true`
-only after the server has a restricted SSH key and a root-owned publisher at the
-configured command path. The key must be limited to that host and command, and
-the publisher must stage files, verify hashes and signed metadata, atomically
-activate the feed, retain the previous release, and perform HTTPS readback.
-The workflow uses `sudo -n` and never accepts a root password or an arbitrary
-shell command from a pull request.
+The staging plan requests both channels. It reads the server ledger before
+building. Windows and Arch ship together under one signed manifest. Their
+version is the next patch above the highest of Cargo, the current production
+feed and the selected channel's high-water mark. The plan passes that same
+version to each desktop job. Android has a separate version and monotonically
+increasing versionCode. The build modifies only disposable source copies.
 
-Until these settings and runner identities are verified, the gate still checks
-the merged PR and CI but skips packaging and publication. This avoids claiming
-a release when signing or server rollback controls are absent.
+The staging URLs are under `/native/staging/flint/` and
+`/native/staging/android/`. These are HTTPS endpoints accessible to anyone
+who knows the URLs. Never put signing keys, runner data or logs in a feed.
+Production remains under `/native/flint/` and `/native/android/`.
 
-## Public repository isolation
+## Recovery and reruns
 
-The public Flint repository must not host a signer or feed publisher runner.
-Repository-level labels do not restrict untrusted pull requests. The working
-deployment uses the private `Nyxaa-UXdrozd/Flint-release` repository. Its
-workflow checks the merged public `main` SHA and exact CI results before
-checking out source. `flint-signer` runs under the existing Windows profile and
-`flint-publisher` runs as the dedicated `flintrelease` account on
-`technolutions`.
+The receiver locks the selected platform and persists its state outside the
+web root in `/var/lib/flint-publisher/<channel>/{desktop,android}.json`.
+A receipt records the public commit SHA, version, Android code if applicable,
+and exact manifest digest. Each channel has independent state. A write-ahead
+record precedes the immutable directory rename and atomic manifest replacement.
+The receiver finishes an interrupted activation under lock on the next request.
+Unexpected state, stale manifest digest, duplicate SHA with different bytes,
+version conflicts, invalid signatures and mismatched payloads stop publication.
 
-The server publisher is installed from
-`deploy/flint-publisher/native-publish.py` as a root-owned fixed wrapper. It
-accepts only `/srv/flint-publisher-staging/native`, verifies package names,
-sizes, SHA-256 values, release version and feed URLs, retains metadata history,
-and replaces the active manifest atomically. Android uses the forced-command
-receiver installed by `screenshare/android/scripts/install-receiver.sh`.
+A full rerun always starts with the gate and plan. An already published SHA
+skips compilation, signing and activation for that platform. A manual rerun
+verifies the existing immutable files over HTTPS again. After partial success
+only the missing platform is built. Use a fresh dispatch or **Re-run all jobs**
+to recompute the plan. Artifact names include the attempt number. Do not mix
+downloads from separate attempts or delete state to retry a deployment.
 
-The current private workflow has `FLINT_RELEASE_ENABLED=true` for staging
-builds and `FLINT_PUBLISH_ENABLED=false`. Production publication stays off
-until the private signer, publisher, public HTTPS readback and rollback tests
-have all passed.
+A receipt describes activation on disk. A successful delivery also requires
+HTTPS verification of the stable and versioned manifests and all payloads.
+On readback failure inspect the endpoints before any rollback. Previous stable
+metadata is retained by digest outside the web root and earlier releases stay
+immutable. Restoring a pointer does not remove a receipt or allow version reuse.
+
+See [runner setup](../.github/RELEASE-RUNNERS.md).

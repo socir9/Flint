@@ -17,7 +17,10 @@ param(
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'release-android-lib.ps1')
 $policy=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'release-policy.json') -Raw | ConvertFrom-Json
-if($env:FLINT_ANDROID_ORIGIN){$policy.origin=$env:FLINT_ANDROID_ORIGIN.TrimEnd('/')+'/' }
+if($env:FLINT_ANDROID_ORIGIN){
+    if($Mode -eq 'Publish' -or $env:FLINT_ANDROID_ORIGIN -cne 'https://ghostdrive.zapto.org/native/staging/'){throw 'Staging override is build-only'}
+    $policy.origin=$env:FLINT_ANDROID_ORIGIN
+}
 $android=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $repo=[IO.Path]::GetFullPath((Join-Path $android '../..'))
 $originalLocation=Get-Location
@@ -176,7 +179,7 @@ try {
             $tty=if($NonInteractive){'-T'}else{'-t'}
             # Exactly one explicit mutation gate. SSH/sudo auth is never stored here.
             $candidateHash=Get-Sha (Join-Path $ArtifactDirectory 'mobile-update-manifest.json')
-            Invoke-ReleaseTool 'ssh' @($tty,'-o','BatchMode=yes',$Server,($sudo+' python3 '+$remote+'/publish-android.py --mode Publish --bundle '+$remote+'/bundle --candidate-sha256 '+$candidateHash))
+            Invoke-ReleaseTool 'ssh' @($tty,'-o','BatchMode=yes',$Server,($sudo+' python3 '+$remote+'/publish-android.py --mode Publish --bundle '+$remote+'/bundle --candidate-sha256 '+$candidateHash+' --release-sha '+$head))
         }
         Stage 'https' {
             foreach($uri in @($policy.origin+'android/mobile-update-manifest.json',$policy.origin+'android/releases/'+$Version+'/mobile-update-manifest.json',$manifest.url)) {

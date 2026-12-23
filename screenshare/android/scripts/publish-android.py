@@ -15,7 +15,7 @@ import stat
 import uuid
 
 MANIFEST = "mobile-update-manifest.json"
-STATE_PATH = Path(os.environ.get("FLINT_ANDROID_RELEASE_STATE", "/var/lib/flint-publisher/android-release-state.json"))
+STATE_PATH = Path("/var/lib/flint-publisher/android-release-state.json")
 
 
 def digest(path):
@@ -118,19 +118,10 @@ def write_new(path, data):
     os.chmod(path, 0o644)
 
 
-def activate(feed, bundle, policy, state, release_sha):
+def activate(feed, bundle, policy, state, release_sha=None):
     import fcntl
     if os.geteuid() != 0:
         raise ValueError("Publish requires the existing sudo authorization")
-    state_path = STATE_PATH
-    state_path.parent.mkdir(parents=True, exist_ok=True)
-    if state_path.exists():
-        durable = json.loads(state_path.read_text(encoding="utf-8"))
-    else:
-        durable = {"platforms": {}}
-    android = durable.setdefault("platforms", {}).setdefault("android", {})
-    if release_sha in android:
-        return {"duplicate": True, "release_sha": release_sha, "version": android[release_sha]["version"]}
     # Resolve the host's atomic no-replace primitive before any mutation.
     try:
         operation = ctypes.CDLL(None, use_errno=True).renameat2
@@ -165,8 +156,20 @@ def activate(feed, bundle, policy, state, release_sha):
             if refreshed["candidate"] != state["candidate"] or refreshed["current_hash"] != state["current_hash"]:
                 raise ValueError("Handoff/CAS changed during publication")
             state = refreshed
+            if release_sha:
+                if not re.fullmatch("[0-9a-f]{40}", release_sha):
+                    raise ValueError("Invalid source SHA")
+                state_path = STATE_PATH
+                state_path.parent.mkdir(parents=True, exist_ok=True)
+                trusted(state_path.parent)
+                durable = json.loads(state_path.read_bytes()) if state_path.exists() else {"platforms": {}}
+                android = durable["platforms"].setdefault("android", {})
+                if release_sha in android:
+                    if android[release_sha]["manifest_sha256"] != hashlib.sha256(state["candidate"]).hexdigest():
+                        raise ValueError("Release SHA already assigned")
+                    return {"duplicate": True, "version": android[release_sha]["version"]}
             if state["same"]:
-                return
+                return {"duplicate": True, "version": state["new"]["version"]}
             target = state["target"]
             if not target.exists():
                 stage = target.parent / (".pending-" + uuid.uuid4().hex)
@@ -197,11 +200,12 @@ def activate(feed, bundle, policy, state, release_sha):
                 raise ValueError("Stale CAS; immutable files retained, feed preserved")
             os.replace(pending, feed / MANIFEST)
             sync(feed)
-            android[release_sha] = {"version": state["new"]["version"], "manifest_sha256": digest(feed / MANIFEST)}
-            pending_state = state_path.with_name("." + state_path.name + ".tmp")
-            pending_state.write_text(json.dumps(durable, separators=(",", ":")), encoding="utf-8")
-            os.chmod(pending_state, 0o644)
-            os.replace(pending_state, state_path)
+            if release_sha:
+                android[release_sha] = {"version": state["new"]["version"], "manifest_sha256": digest(feed / MANIFEST)}
+                pending_state = state_path.with_name("." + uuid.uuid4().hex)
+                write_new(pending_state, json.dumps(durable, separators=(",", ":")).encode())
+                os.replace(pending_state, state_path)
+                sync(state_path.parent)
         finally:
             os.close(lock)
         if digest(native) != native_hash:
@@ -209,6 +213,7 @@ def activate(feed, bundle, policy, state, release_sha):
     finally:
         os.fchown(web, before.st_uid, before.st_gid)
         os.close(web)
+    return {"duplicate": False}
 
 
 def main():
@@ -219,10 +224,6 @@ def main():
     parser.add_argument("--release-sha", help="Full public main SHA; required for Publish")
     args = parser.parse_args()
     policy = json.loads(Path(__file__).with_name("release-policy.json").read_text())
-    if os.environ.get("FLINT_ANDROID_FEED_DIRECTORY"):
-        policy["feedDirectory"] = os.environ["FLINT_ANDROID_FEED_DIRECTORY"]
-    if os.environ.get("FLINT_ANDROID_ORIGIN"):
-        policy["origin"] = os.environ["FLINT_ANDROID_ORIGIN"].rstrip("/") + "/"
     # No arbitrary privileged destination or signing-identity override.
     if policy["feedDirectory"] != "/var/www/html/orbitchat-native/android" or policy["origin"] != "https://ghostdrive.zapto.org/native/":
         raise ValueError("Existing Android feed contract required")
