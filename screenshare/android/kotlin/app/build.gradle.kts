@@ -12,10 +12,6 @@ val localStack = providers.gradleProperty("flintLocalStack").orNull == "true"
 val localApi = providers.gradleProperty("flintLocalApi").orNull ?: "http://10.0.2.2:8000/api/v1/"
 val localMedia = providers.gradleProperty("flintLocalMedia").orNull ?: "ws://10.0.2.2:7880"
 val localStorage = providers.gradleProperty("flintLocalStorage").orNull ?: "http://10.0.2.2:9000"
-val sharedUpdater by tasks.registering(Sync::class) {
-    from("../../platform/app/src/main/java") { include("dev/flint/AndroidUpdater.java") }
-    into(layout.buildDirectory.dir("generated/updater"))
-}
 android {
     namespace = "dev.flint"
     compileSdk = 35
@@ -24,8 +20,8 @@ android {
         applicationId = "dev.flint"
         minSdk = 28
         targetSdk = 35
-        versionCode = providers.gradleProperty("flintVersionCode").orNull?.toInt() ?: 20250
-        versionName = providers.gradleProperty("flintVersionName").orNull ?: "0.2.50"
+        versionCode = providers.gradleProperty("flintVersionCode").get().toInt()
+        versionName = providers.gradleProperty("flintVersionName").get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["usesCleartextTraffic"] = "false"
     }
@@ -62,21 +58,8 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    sourceSets["main"].res.srcDir("../../platform/app/src/main/res")
-    sourceSets["main"].java.srcDir(layout.buildDirectory.dir("generated/updater"))
 }
-tasks.named("preBuild") { dependsOn(sharedUpdater) }
-val sharedRtc by tasks.registering(Sync::class) {
-    from("../../platform/app/src/main/java") {
-        include("**/*.kt")
-        exclude("**/CallSession.kt")
-    }
-    into(layout.buildDirectory.dir("generated/rtc"))
-}
-kotlin {
-    jvmToolchain(17)
-    sourceSets["main"].kotlin.srcDir(sharedRtc)
-}
+kotlin { jvmToolchain(17) }
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.08.01"))
     implementation("androidx.activity:activity-compose:1.10.1")
@@ -95,6 +78,8 @@ dependencies {
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
     androidTestImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+    testImplementation("org.mockito:mockito-core:5.18.0")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")

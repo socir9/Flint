@@ -90,9 +90,8 @@ jobs:
         # compilers here without spending scan time on dexing or packaging.
         run: >-
           ./gradlew --no-daemon --no-build-cache
-          :compose:app:compileDebugJavaWithJavac :platform:app:compileReleaseJavaWithJavac
-          testClasses :compose:app:compileDebugAndroidTestKotlin
-          :platform:app:compileReleaseAndroidTestJavaWithJavac
+          :compose:app:compileDebugJavaWithJavac :compose:app:compileReleaseJavaWithJavac
+          testClasses :compose:app:compileDebugAndroidTestJavaWithJavac
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:

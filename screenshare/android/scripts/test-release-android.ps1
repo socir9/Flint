@@ -4,16 +4,17 @@ $ErrorActionPreference='Stop'
 function Assert($Condition,[string]$Message){if(-not $Condition){throw $Message}}
 function Reject([scriptblock]$Body){$rejected=$false;try{& $Body|Out-Null}catch{$rejected=$true};Assert $rejected 'Expected rejection'}
 $fixture=Join-Path ([IO.Path]::GetTempPath()) ('flint-release-test-'+[guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path (Join-Path $fixture 'platform/app') -Force|Out-Null
+New-Item -ItemType Directory -Path (Join-Path $fixture 'kotlin') -Force|Out-Null
 try {
-    [IO.File]::WriteAllText((Join-Path $fixture 'Cargo.toml'),"[package]`nversion = `"0.2.23`"`n")
-    [IO.File]::WriteAllText((Join-Path $fixture 'Cargo.lock'),"[[package]]`nname = `"flint-android`"`nversion = `"0.2.23`"`n")
-    [IO.File]::WriteAllText((Join-Path $fixture 'platform/app/build.gradle'),"versionName '0.2.23'`nversionCode 20223`n")
+    $properties=Join-Path $fixture 'kotlin/gradle.properties'
+    [IO.File]::WriteAllText($properties,"flintVersionName=0.2.23`nflintVersionCode=20223`n")
     $code=Resolve-VersionCode (Read-AndroidVersion $fixture) '0.2.24'
     Assert ($code -eq 20224) 'Version code must advance once'
     Set-AndroidVersion $fixture '0.2.24' $code
     $current=Read-AndroidVersion $fixture
-    Assert ($current.Version -ceq '0.2.24') 'All three version files must agree'
+    Assert ($current.Version -ceq '0.2.24' -and $current.VersionCode -eq 20224) 'Both Compose version fields must advance'
+    [IO.File]::AppendAllText($properties,"flintVersionCode=20224`n")
+    Reject { Read-AndroidVersion $fixture }
     Assert ((Resolve-VersionCode $current '0.2.24') -eq $code) 'Retry must be idempotent'
     Reject {Resolve-VersionCode $current '0.2.23'}
     Reject {Resolve-VersionCode $current '0.2.25' 20224}

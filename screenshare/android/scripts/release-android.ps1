@@ -53,7 +53,7 @@ try {
     $mainRepo=Split-Path $common -Parent
     if(-not $Sdk){
         foreach($candidate in @($env:ANDROID_SDK_ROOT,$env:ANDROID_HOME,(Join-Path $env:LOCALAPPDATA 'Android/Sdk'),'I:/ACLib/.tools/sdk')|Where-Object {$_}){
-            $required=@(('platforms/android-'+$policy.sdkVersion+'/android.jar'),('build-tools/'+$policy.buildToolsVersion+'/zipalign.exe'),('ndk/'+$policy.ndkVersion+'/source.properties'))
+            $required=@(('platforms/android-'+$policy.sdkVersion+'/android.jar'),('build-tools/'+$policy.buildToolsVersion+'/zipalign.exe'))
             if(@($required|Where-Object {-not (Test-Path -LiteralPath (Join-Path $candidate $_))}).Count -eq 0){$Sdk=$candidate;break}
         }
     }
@@ -80,12 +80,7 @@ try {
     }
     $tools=@{Java=(Join-Path $JavaHome 'bin/java.exe');Gradle=$Gradle;Signer=(Join-Path $Sdk ('build-tools/'+$policy.buildToolsVersion+'/lib/apksigner.jar'));Zipalign=(Join-Path $Sdk ('build-tools/'+$policy.buildToolsVersion+'/zipalign.exe'));Aapt=(Join-Path $Sdk ('build-tools/'+$policy.buildToolsVersion+'/aapt.exe'))}
     foreach($file in $tools.Values){if(-not (Test-Path -LiteralPath $file -PathType Leaf)){throw ('Required existing tool missing: '+$file)}}
-    $ndk=Join-Path $Sdk ('ndk/'+$policy.ndkVersion)
-    if(-not (Test-Path -LiteralPath (Join-Path $ndk 'toolchains/llvm/prebuilt/windows-x86_64/bin/aarch64-linux-android28-clang.cmd'))){throw 'Configured NDK unavailable'}
     if(-not (Test-Path -LiteralPath (Join-Path $Sdk ('platforms/android-'+$policy.sdkVersion+'/android.jar')))){throw 'Configured Android platform unavailable'}
-    $rust=Invoke-ReleaseTool 'rustc' @('-Vv') -Capture
-    $targetLib=Invoke-ReleaseTool 'rustc' @('--print','target-libdir','--target','aarch64-linux-android') -Capture
-    if(-not (Test-Path -LiteralPath $targetLib)){throw 'Existing Rust aarch64-linux-android target required'}
     if(-not $Server){$Server=$policy.server}
     if($Server -cnotmatch '^[a-zA-Z0-9_.-]+@[a-zA-Z0-9.-]+$'){throw 'Invalid SSH destination'}
     if(-not $ArtifactDirectory){$ArtifactDirectory=Join-Path $android ('artifacts/releases/'+$Version)}
@@ -134,7 +129,7 @@ try {
             $report['ownedDiff']=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($d+"`n"+$patch))).ToLowerInvariant()
         }
     }
-    $identity=[ordered]@{client='kotlin-compose';rust=$rust;ndk=(Get-Sha (Join-Path $ndk 'source.properties'));sdk=(Get-Sha (Join-Path $Sdk 'platforms/android-35/source.properties'));java=$tools.Java;rustflags=$env:RUSTFLAGS;encodedRustflags=$env:CARGO_ENCODED_RUSTFLAGS;recipe=(Get-Sha (Join-Path $PSScriptRoot 'build-native.ps1'))}
+    $identity=[ordered]@{client='kotlin-compose';sdk=(Get-Sha (Join-Path $Sdk 'platforms/android-35/source.properties'));java=$tools.Java;recipe=(Get-Sha (Join-Path $PSScriptRoot 'release-android-lib.ps1'))}
     $fingerprint=Get-ReleaseSourceHash $repo $identity
     $apk=if($ApkPath){[IO.Path]::GetFullPath($ApkPath)}else{Join-Path $ArtifactDirectory ('Flint-'+$Version+'-arm64.apk')}
     $reused=Test-ReusableApk $report $fingerprint $apk
