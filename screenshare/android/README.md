@@ -18,7 +18,15 @@ adapters by path. This is not the supplied demo backend.
 - HTTPS APK updates verify size/hash, package/version and the installed signer
   before handing installation to Android. No signing keys are checked in.
 
-## Build
+## Phone releases
+
+Use the Kotlin/Compose project for the phone updater. The release script builds
+the ARM64 split from `kotlin/app` and passes `flintVersionName` and
+`flintVersionCode` to Gradle. Check the client identity before signing and again
+on the signed package. The legacy Slint APK has the same package and launcher
+and must stay out of the phone feed.
+
+## Legacy Slint development build
 
 Install Rust `aarch64-linux-android`, JDK17, Android SDK35/build tools35,
 NDK27.2.12479018 and Gradle8.11.1. Reuse SDK/Cargo/Gradle caches. Four Cargo jobs,
@@ -49,7 +57,7 @@ future `adb install -r`/Android updates; keep user data.
 ```
 
 `VerifyOnly -ApkPath PATH` checks an existing signed APK without rebuilding or
-claiming its producer JNI provenance. All real modes save one aggregate
+publishing it. All real modes save one aggregate
 `artifacts/releases/VERSION/report.json` (including retries and stage seconds).
 Re-running BuildOnly/Publish reuses an unchanged, hash-verified APK; a changed
 source cannot silently reuse or overwrite an older artifact. Version code advances

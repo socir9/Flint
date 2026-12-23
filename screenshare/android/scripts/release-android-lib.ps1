@@ -95,7 +95,28 @@ function Sign-AndroidApk([string]$Java,[string]$Signer,[string]$KeyStore,[string
         if($child.ExitCode -ne 0){throw 'APK signing failed; existing key/credential required'}
     } finally {[void]$info.Environment.Remove('FLINT_RELEASE_PASSWORD');$secret=$null;if($child){$child.Dispose()}}
 }
+function Assert-ComposeApk([string]$Apk,[string]$Aapt) {
+    # Both clients have the same application ID, launcher and signing certificate.
+    $tree=Invoke-ReleaseTool $Aapt @('dump','xmltree',$Apk,'AndroidManifest.xml') -Capture
+    foreach($component in 'FlintApplication','FlintActivity','MessageConnectionService'){
+        if(-not $tree.Contains('android:name(0x01010003)="dev.flint.'+$component+'"')){
+            throw "Wrong Android client. Missing Compose component $component"
+        }
+    }
+    $archive=[IO.Compression.ZipFile]::OpenRead($Apk)
+    try {
+        if($archive.Entries.FullName -match '/libflint_android\.so$'){throw 'Legacy Slint library in Compose release'}
+    } finally {$archive.Dispose()}
+}
+function Build-ComposeApk([string]$Root,[string]$Version,[int]$Code,$Tools,[string]$Aligned) {
+    Invoke-ReleaseTool $Tools.Gradle @('-p',"$Root/kotlin",':app:assembleRelease','--offline','--no-daemon','--build-cache',
+        "-PflintVersionName=$Version","-PflintVersionCode=$Code")
+    $unsigned="$Root/kotlin/app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk"
+    Assert-ComposeApk $unsigned $Tools.Aapt
+    Invoke-ReleaseTool $Tools.Zipalign @('-P','16','4',$unsigned,$Aligned)
+}
 function Test-AndroidApk([string]$Apk,[string]$Version,[int]$Code,$Tools,$Policy) {
+    Assert-ComposeApk $Apk $Tools.Aapt
     $sig=Invoke-ReleaseTool $Tools.Java @('-jar',$Tools.Signer,'verify','--verbose','--print-certs',$Apk) -Capture
     if($sig -notmatch 'Signer #1 certificate SHA-256 digest: ([a-fA-F0-9]{64})'){throw 'Signer digest missing'}
     if($Matches[1].ToLowerInvariant() -cne $Policy.signerSha256 -or $sig -match 'Signer #2'){throw 'Release signer changed'}

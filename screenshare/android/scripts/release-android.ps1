@@ -134,7 +134,7 @@ try {
             $report['ownedDiff']=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($d+"`n"+$patch))).ToLowerInvariant()
         }
     }
-    $identity=[ordered]@{rust=$rust;ndk=(Get-Sha (Join-Path $ndk 'source.properties'));sdk=(Get-Sha (Join-Path $Sdk 'platforms/android-35/source.properties'));java=$tools.Java;rustflags=$env:RUSTFLAGS;encodedRustflags=$env:CARGO_ENCODED_RUSTFLAGS;recipe=(Get-Sha (Join-Path $PSScriptRoot 'build-native.ps1'))}
+    $identity=[ordered]@{client='kotlin-compose';rust=$rust;ndk=(Get-Sha (Join-Path $ndk 'source.properties'));sdk=(Get-Sha (Join-Path $Sdk 'platforms/android-35/source.properties'));java=$tools.Java;rustflags=$env:RUSTFLAGS;encodedRustflags=$env:CARGO_ENCODED_RUSTFLAGS;recipe=(Get-Sha (Join-Path $PSScriptRoot 'build-native.ps1'))}
     $fingerprint=Get-ReleaseSourceHash $repo $identity
     $apk=if($ApkPath){[IO.Path]::GetFullPath($ApkPath)}else{Join-Path $ArtifactDirectory ('Flint-'+$Version+'-arm64.apk')}
     $reused=Test-ReusableApk $report $fingerprint $apk
@@ -142,25 +142,17 @@ try {
         if(Test-Path -LiteralPath $apk){throw 'Existing APK preserved; use VerifyOnly or a new artifact directory'}
         $report['sourceHash']=$fingerprint
         $env:DISABLE_TELEMETRY='1';$env:JAVA_HOME=$JavaHome;$env:ANDROID_HOME=$Sdk;$env:ANDROID_SDK_ROOT=$Sdk
-        Stage 'rust' { & (Join-Path $PSScriptRoot 'build-native.ps1') -Sdk $Sdk -NdkVersion $policy.ndkVersion -TargetDirectory $TargetDirectory -Jobs $Jobs; if($LASTEXITCODE -ne 0){throw 'Native build failed'} }
-        Stage 'gradle' { Invoke-ReleaseTool $tools.Gradle @('-p',(Join-Path $android 'platform'),'assembleRelease','--offline','--daemon','--build-cache') }
+        $aligned=Join-Path $ArtifactDirectory 'aligned-unsigned.apk'
+        if(Test-Path -LiteralPath $aligned){throw 'Previous aligned input preserved; choose a new artifact directory'}
+        Stage 'gradle' { Build-ComposeApk $android $Version $code $tools $aligned }
         if((Get-ReleaseSourceHash $repo $identity) -cne $fingerprint){throw 'Release inputs changed during build; no signing/publication'}
         Stage 'sign' {
-            $aligned=Join-Path $ArtifactDirectory 'aligned-unsigned.apk'
-            if(Test-Path -LiteralPath $aligned){throw 'Previous aligned input preserved; choose a new artifact directory'}
-            Invoke-ReleaseTool $tools.Zipalign @('-P','16','4',(Join-Path $android 'platform/app/build/outputs/apk/release/app-release-unsigned.apk'),$aligned)
             Sign-AndroidApk $tools.Java $tools.Signer $keyStore $credential $aligned $apk
         }
-    } else {foreach($name in @('rust','gradle','sign')){Skip-Stage $name 'Verified artifact reuse / VerifyOnly; no rebuild or resign'}}
+    } else {foreach($name in @('gradle','sign')){Skip-Stage $name 'Verified artifact reuse / VerifyOnly; no rebuild or resign'}}
     Stage 'verify' {
         $script:manifest=Test-AndroidApk $apk $Version $code $tools $policy
-        if($Mode -ne 'VerifyOnly' -and -not $reused) {
-            $stripped=@(Get-ChildItem -LiteralPath (Join-Path $android 'platform/app/build/intermediates/stripped_native_libs/release') -Filter libflint_android.so -Recurse -File)
-            if($stripped.Count -ne 1){throw 'Expected exactly one Gradle-produced JNI library'}
-            $report['jni']=Test-JniChain (Join-Path $TargetDirectory 'aarch64-linux-android/release/libflint_android.so') (Join-Path $android 'platform/app/src/main/jniLibs/arm64-v8a/libflint_android.so') $stripped[0].FullName $apk
-        } elseif($reused -and $report.ContainsKey('jni')) {
-            if((Get-ApkNativeHash $apk) -cne $report.jni.Packaged -or $report.jni.Input -cne $report.jni.Compiled -or $report.jni.Packaged -cne $report.jni.Transformed){throw 'Recorded JNI chain does not match APK'}
-        } else {$report['jniLimit']='Standalone APK verified; no producer JNI chain available'}
+        $report['client']='kotlin-compose'
         $report['apkSha256']=$manifest.sha256
         $manifestPath=Join-Path $ArtifactDirectory 'mobile-update-manifest.json'
         if(Test-Path -LiteralPath $manifestPath){
