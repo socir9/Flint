@@ -46,7 +46,7 @@ jobs:
       release_sha: ${{ steps.verify.outputs.release_sha }}
     steps:
       - name: Check out trusted main tooling
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: main
           fetch-depth: 0
@@ -92,7 +92,7 @@ jobs:
     timeout-minutes: 120
     steps:
       - name: Check out the exact verified main commit
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ needs.gate.outputs.release_sha }}
           fetch-depth: 1
@@ -157,7 +157,7 @@ jobs:
     timeout-minutes: 120
     steps:
       - name: Check out the exact verified main commit
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ needs.gate.outputs.release_sha }}
           fetch-depth: 1
@@ -200,7 +200,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out the exact verified main commit
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ needs.gate.outputs.release_sha }}
           fetch-depth: 1
@@ -252,7 +252,7 @@ jobs:
     environment: release-signing
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ needs.gate.outputs.release_sha }}
           fetch-depth: 0
@@ -301,7 +301,7 @@ jobs:
     environment: release-publishing
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ needs.gate.outputs.release_sha }}
           persist-credentials: false
