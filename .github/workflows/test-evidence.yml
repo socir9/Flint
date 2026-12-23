@@ -27,5 +27,7 @@ jobs:
           node-version: 22.23.1
       - name: Validate report parser
         run: node --test .github/scripts/test-evidence.test.mjs .github/scripts/verify-machine-evidence.test.mjs
+      - name: Validate release gate scope and check matching
+        run: python -m unittest screenshare/scripts/test_release_gate.py screenshare/android/scripts/test_transfer_update.py -v
       - name: Validate PR structure (not truth of self-reported claims)
         run: node .github/scripts/test-evidence.mjs validate

@@ -15,6 +15,7 @@ import stat
 import uuid
 
 MANIFEST = "mobile-update-manifest.json"
+STATE_PATH = Path("/var/lib/flint-publisher/android-release-state.json")
 
 
 def digest(path):
@@ -117,7 +118,7 @@ def write_new(path, data):
     os.chmod(path, 0o644)
 
 
-def activate(feed, bundle, policy, state):
+def activate(feed, bundle, policy, state, release_sha=None):
     import fcntl
     if os.geteuid() != 0:
         raise ValueError("Publish requires the existing sudo authorization")
@@ -155,8 +156,20 @@ def activate(feed, bundle, policy, state):
             if refreshed["candidate"] != state["candidate"] or refreshed["current_hash"] != state["current_hash"]:
                 raise ValueError("Handoff/CAS changed during publication")
             state = refreshed
+            if release_sha:
+                if not re.fullmatch("[0-9a-f]{40}", release_sha):
+                    raise ValueError("Invalid source SHA")
+                state_path = STATE_PATH
+                state_path.parent.mkdir(parents=True, exist_ok=True)
+                trusted(state_path.parent)
+                durable = json.loads(state_path.read_bytes()) if state_path.exists() else {"platforms": {}}
+                android = durable["platforms"].setdefault("android", {})
+                if release_sha in android:
+                    if android[release_sha]["manifest_sha256"] != hashlib.sha256(state["candidate"]).hexdigest():
+                        raise ValueError("Release SHA already assigned")
+                    return {"duplicate": True, "version": android[release_sha]["version"]}
             if state["same"]:
-                return
+                return {"duplicate": True, "version": state["new"]["version"]}
             target = state["target"]
             if not target.exists():
                 stage = target.parent / (".pending-" + uuid.uuid4().hex)
@@ -187,6 +200,12 @@ def activate(feed, bundle, policy, state):
                 raise ValueError("Stale CAS; immutable files retained, feed preserved")
             os.replace(pending, feed / MANIFEST)
             sync(feed)
+            if release_sha:
+                android[release_sha] = {"version": state["new"]["version"], "manifest_sha256": digest(feed / MANIFEST)}
+                pending_state = state_path.with_name("." + uuid.uuid4().hex)
+                write_new(pending_state, json.dumps(durable, separators=(",", ":")).encode())
+                os.replace(pending_state, state_path)
+                sync(state_path.parent)
         finally:
             os.close(lock)
         if digest(native) != native_hash:
@@ -194,6 +213,7 @@ def activate(feed, bundle, policy, state):
     finally:
         os.fchown(web, before.st_uid, before.st_gid)
         os.close(web)
+    return {"duplicate": False}
 
 
 def main():
@@ -201,6 +221,7 @@ def main():
     parser.add_argument("--mode", choices=["Inspect", "DryRun", "Publish"], default="DryRun")
     parser.add_argument("--bundle", type=Path)
     parser.add_argument("--candidate-sha256", help="Client-verified metadata hash; required for Publish")
+    parser.add_argument("--release-sha", help="Full public main SHA; required for Publish")
     args = parser.parse_args()
     policy = json.loads(Path(__file__).with_name("release-policy.json").read_text())
     # No arbitrary privileged destination or signing-identity override.
@@ -220,7 +241,14 @@ def main():
     if args.mode == "Publish":
         if args.candidate_sha256 != hashlib.sha256(state["candidate"]).hexdigest():
             raise ValueError("Client-verified handoff hash required")
-        activate(feed, args.bundle, policy, state)
+        if not re.fullmatch(r"[0-9a-f]{40}", args.release_sha or ""):
+            raise ValueError("Full release SHA required")
+        result = activate(feed, args.bundle, policy, state, args.release_sha)
+        if result.get("duplicate"):
+            print(json.dumps({"result": "PASS", "mode": args.mode, "already_published": True,
+                              "release_sha": args.release_sha, "version": result["version"],
+                              "rollback_retained": True}))
+            return
     print(json.dumps({"result": "PASS", "mode": args.mode, "version": state["new"]["version"],
                       "already_published": state["same"], "previous": state["old"]["version"], "rollback_retained": True}))
 
