@@ -37,6 +37,18 @@ try {
     Copy-Item -LiteralPath $raw -Destination $input -Force
     [IO.File]::WriteAllText($stripped,'wrong-packaged-code')
     Reject {Test-JniChain $raw $input $stripped $apk}
+    # Both UI variants share the same launcher, signer and package ID.
+    function Invoke-ReleaseTool { $script:tree }
+    $script:tree='android:name(0x01010003)="dev.flint.FlintActivity"'
+    $compose=Join-Path $fixture 'compose.apk'
+    Copy-Item -LiteralPath $apk -Destination $compose
+    $zip=[IO.Compression.ZipFile]::Open($compose,[IO.Compression.ZipArchiveMode]::Update)
+    try{$zip.GetEntry('lib/arm64-v8a/libflint_android.so').Delete();[void]$zip.CreateEntry('classes.dex')}finally{$zip.Dispose()}
+    Reject { Assert-ComposeApk $compose 'fake-aapt' }
+    $script:tree+=' android:name(0x01010003)="dev.flint.FlintApplication" android:name(0x01010003)="dev.flint.MessageConnectionService"'
+    Assert-ComposeApk $compose 'fake-aapt'
+    Reject { Assert-ComposeApk $apk 'fake-aapt' }
+    Write-Output 'PASS: Compose client required and legacy Slint library rejected'
     Write-Output 'PASS: version migration/retry/downgrade and raw -> JNI -> stripped -> APK verification'
 } finally {
     # Only this uniquely owned fixture, never caches or historical artifacts.
