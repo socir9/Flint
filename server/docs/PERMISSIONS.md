@@ -72,6 +72,13 @@ the message, marks attachments `deleted` for the retention cleanup and records
 filenames. Reasons are stored in `server_bans` and moderation audit entries and are not delivered to
 the target or other members.
 
+Direct-conversation message deletion is separate from server moderation: either participant of a
+two-person DM may delete a message authored by either participant through
+`DELETE /api/v1/messages/{message_id}`. The server verifies conversation membership, tombstones the
+message and its attachments, charges the caller's mutation budget, records `message.deleted` with
+the caller as actor, and queues `message.deleted` for both participants. Editing remains
+author-only.
+
 All mutations write a safe audit entry and, where the client needs synchronization, a per-recipient
 transactional outbox row in the same PostgreSQL transaction. Redis delivery cannot expose an event
 that was not durably committed.
