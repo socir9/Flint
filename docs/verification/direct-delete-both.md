@@ -1,6 +1,6 @@
 ## Summary
 
-Either participant in a one-to-one chat can choose **Delete for everyone** on a sent or received message. Confirmation removes the whole message and its attachments for both people. Switching chats dismisses the prompt. **Delete for me** still hides a received message for the current session.
+Either participant in a one-to-one chat can choose **Delete** on a sent or received message. Confirmation removes the whole message and its attachments for both people. Switching chats dismisses the prompt. There is no separate local-only hide action in the current clients.
 
 ## Test Evidence
 
@@ -36,3 +36,13 @@ Updated the OpenAPI description and client and backend coordination notes. Deplo
 ## Acceptance criteria and remaining limitations
 
 Both connected clients received the deletion event and fetched a message with no content. The 23 API cases include sender and recipient deletion of a message containing a PNG and a text file. Both downloads became inaccessible to both users and cleanup processed both objects. Retries preserved a single audit entry. Outsiders cannot delete, edits remain author-only and channel moderation rules are unchanged. Copies already saved outside the chat remain on the device.
+
+## Production rollout (2026-12-25)
+
+The production API was still running `orbitchat-api:integration-bbd03337`, whose OpenAPI lacked the shared DM deletion description and which rejected recipient deletion with `403 message_delete_denied`. The existing `6dc46a49` server change was deployed as `orbitchat-api:integration-bbd03337-dm-delete` (production `bbd03337` source plus `server/src/orbitchat/api/messages.py` and `server/src/orbitchat/messages/service.py`; no migration, database remained at `20261212_0020`).
+
+- Container `orbitchat-production-api-1`: `healthy`, image `sha256:8dee5f774f1ff5421340af76d1ce2d6cbf840b2f4a62c743c3b0ba2e79ba4480`.
+- Live `https://ghostdrive.zapto.org/api/v1/health/ready`: all components `ready`.
+- Live `https://ghostdrive.zapto.org/api/v1/openapi.json`: `DELETE /api/v1/messages/{message_id}` now documents deletion by either DM participant.
+- Backup and rollback: `/home/scr/orbitchat-backups/before-bbd03337-dm-delete-20261225T112729Z/` on the production host; previous image `orbitchat-api:integration-bbd03337` and `previous.compose.json` retained in `/home/scr/flint-deploy-056-dm-delete/`.
+- A live authenticated deletion was not performed against production to avoid creating synthetic accounts and messages; server behavior is covered by the repository integration tests above.
